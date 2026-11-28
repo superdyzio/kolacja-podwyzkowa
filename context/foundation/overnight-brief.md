@@ -9,9 +9,10 @@ Poprzedni przebieg (M-1, kolacja 2026-11-08): `archive/2026-10-27-overnight-{bri
 Cel: zrealizować po kolei elementy roadmapy M-2 (`roadmap.md`, od F-02 do S-30), tyle, ile zmieści się w nocy. Każdy ukończony element zostawia aplikację zieloną i gotową do pokazania.
 
 Element jest done, gdy:
+
 1. `npm test` (z testami DB na lokalnej bazie), `npm run lint`, `npx astro check` i `npm run build` przechodzą;
-2. `npm run smoke` przechodzi na produkcyjnym podglądzie z lokalną bazą, a `npm run demo` wypełnia lokalną apkę (oba według opisu w CLAUDE.md po tym elemencie);
-3. CLAUDE.md opisuje to, co element zmienił (jak w M-1);
+2. `npm run smoke` przechodzi na produkcyjnym podglądzie z lokalną bazą, a `npm run demo` wypełnia lokalną apkę (oba według `docs/architecture/scripts.md` po tym elemencie);
+3. `docs/architecture/<obszar>.md` opisuje to, co element zmienił; `CLAUDE.md` dostaje tylko nową twardą regułę albo nowe polecenie, po jednej linii (jest ładowany w każdej sesji);
 4. zmiana jest zarchiwizowana (`/10x-archive`), a jej status w `roadmap.md` to `done`.
 
 Noc jest done, gdy wszystkie elementy roadmapy są done albo czas się skończył (zasada „Czas” niżej), a `overnight-report.md` jest napisany.
@@ -21,25 +22,25 @@ Noc jest done, gdy wszystkie elementy roadmapy są done albo czas się skończy�
 1. `context/foundation/prd-v2.md`: co budujemy (FR-021..FR-049, US-05..US-10, NFR-011..NFR-023, tabela dostępu, reguła biznesowa). Szczegóły zachowanych FR-001..FR-020 są w `prd.md` (v1).
 2. `context/foundation/roadmap.md`: kolejność, zakres każdego elementu, Unknowns, Risk.
 3. `context/foundation/shape-notes.md`: decyzje użytkownika oraz `## Forward: tech-stack` i `## Forward: technical-roadmap` (uwagi projektowe dla planerów).
-4. `CLAUDE.md`: architektura, konwencje, polecenia.
+4. `CLAUDE.md`: twarde reguły, architektura, konwencje, polecenia; szczegóły obszarów w `docs/architecture/` (indeks na końcu `CLAUDE.md`).
 5. `context/foundation/m2-product-notes.md`: uwagi projektowe. Nieaktualne są tu numeracja backlogu, tabela ról (dwie role) i zakres „S-11” (zamówienia tylko u lokalu). Obowiązuje PRD v2.
 6. `context/foundation/tech-stack.md`: stack (`has_auth: false` przestaje być prawdą po F-03).
 7. Ten plik: zasady przebiegu.
 
 ## Zgody i granice
 
-| Obszar | Wolno | Granica |
-|---|---|---|
-| Git | gałąź `overnight/m2` utworzona z `plan/m2-saas`; commity w konwencji niżej; `git push` tej gałęzi po każdym elemencie (kopia zapasowa) | żadnego merge ani push do `main`, żadnego PR, żadnego force push, `reset --hard` ani `amend` opublikowanych commitów; zły commit cofa `git revert` |
-| Architektura | kierunki zatwierdzone przez użytkownika 2026-11-09: wiele restauracji i wydarzeń, własne konta (e-mail + hasło, scrypt z `node:crypto`, sesje w bazie, ciasteczko HttpOnly, bez e-maili), role właściciel / menedżer / kelner, linki bez logowania jak w v1; szczegóły w ramach planów slice'ów | zmiana stacku, bazy, hostingu albo modelu dostępu spoza PRD v2 = bloker |
-| Zależności | **żadnych nowych** | slice, który naprawdę potrzebuje biblioteki, robi część bez niej albo zapisuje bloker |
-| Pliki w repo | usuwać i zastępować pliki kodu, które plan slice'a zastępuje (np. tworzenie wydarzenia z `/`); każde takie usunięcie wymienione w planie (zgoda z briefu M-1 z 2026-10-26, potwierdzona przez użytkownika 2026-11-09: „no to lecisz z tym wszystkim”) | nigdy nic poza repo; nie usuwaj i nie edytuj ręcznie `.env` ani `.env.aws` (wyjątek: `npm run env:local`); nie ruszaj archiwów w `context/` |
-| Lokalna baza | czyścić i odtwarzać lokalny Supabase w Dockerze (`npx supabase db reset`, `npx supabase migration up`) | nie ruszaj kontenerów Dockera spoza tego projektu |
-| Bazy hostowane | **nic** | nigdy `supabase link`, `db push` ani połączenia z hostowanym projektem; stary projekt (`eaubtfkoehpekdckhnxf`) to archiwum kolacji, a nowy projekt platformy jeszcze nie istnieje |
-| Deploy | **brak** | nigdy `npm run deploy:aws`; `npm run package:lambda` wolno (to tylko build) |
-| AI | wyłącznie atrapa (`AI_PROVIDER=mock`) | **zero płatnych wywołań**; nie czytaj i nie używaj `ANTHROPIC_API_KEY` |
-| Świat zewnętrzny | push gałęzi `overnight/m2` | żadnych e-maili, wiadomości, komentarzy, issue ani PR na GitHubie, publikacji artefaktów |
-| Pytania skilli | odpowiadaj sam opcją rekomendowaną, zgodną ze źródłami prawdy; każdą decyzję zapisz w `overnight-log.md` | nigdy nie wywołuj AskUserQuestion i nie czekaj na użytkownika |
+| Obszar           | Wolno                                                                                                                                                                                                                                                                                           | Granica                                                                                                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Git              | gałąź `overnight/m2` utworzona z `plan/m2-saas`; commity w konwencji niżej; `git push` tej gałęzi po każdym elemencie (kopia zapasowa)                                                                                                                                                          | żadnego merge ani push do `main`, żadnego PR, żadnego force push, `reset --hard` ani `amend` opublikowanych commitów; zły commit cofa `git revert`                                |
+| Architektura     | kierunki zatwierdzone przez użytkownika 2026-11-09: wiele restauracji i wydarzeń, własne konta (e-mail + hasło, scrypt z `node:crypto`, sesje w bazie, ciasteczko HttpOnly, bez e-maili), role właściciel / menedżer / kelner, linki bez logowania jak w v1; szczegóły w ramach planów slice'ów | zmiana stacku, bazy, hostingu albo modelu dostępu spoza PRD v2 = bloker                                                                                                           |
+| Zależności       | **żadnych nowych**                                                                                                                                                                                                                                                                              | slice, który naprawdę potrzebuje biblioteki, robi część bez niej albo zapisuje bloker                                                                                             |
+| Pliki w repo     | usuwać i zastępować pliki kodu, które plan slice'a zastępuje (np. tworzenie wydarzenia z `/`); każde takie usunięcie wymienione w planie (zgoda z briefu M-1 z 2026-10-26, potwierdzona przez użytkownika 2026-11-09: „no to lecisz z tym wszystkim”)                                           | nigdy nic poza repo; nie usuwaj i nie edytuj ręcznie `.env` ani `.env.aws` (wyjątek: `npm run env:local`); nie ruszaj archiwów w `context/`                                       |
+| Lokalna baza     | czyścić i odtwarzać lokalny Supabase w Dockerze (`npx supabase db reset`, `npx supabase migration up`)                                                                                                                                                                                          | nie ruszaj kontenerów Dockera spoza tego projektu                                                                                                                                 |
+| Bazy hostowane   | **nic**                                                                                                                                                                                                                                                                                         | nigdy `supabase link`, `db push` ani połączenia z hostowanym projektem; stary projekt (`eaubtfkoehpekdckhnxf`) to archiwum kolacji, a nowy projekt platformy jeszcze nie istnieje |
+| Deploy           | **brak**                                                                                                                                                                                                                                                                                        | nigdy `npm run deploy:aws`; `npm run package:lambda` wolno (to tylko build)                                                                                                       |
+| AI               | wyłącznie atrapa (`AI_PROVIDER=mock`)                                                                                                                                                                                                                                                           | **zero płatnych wywołań**; nie czytaj i nie używaj `ANTHROPIC_API_KEY`                                                                                                            |
+| Świat zewnętrzny | push gałęzi `overnight/m2`                                                                                                                                                                                                                                                                      | żadnych e-maili, wiadomości, komentarzy, issue ani PR na GitHubie, publikacji artefaktów                                                                                          |
+| Pytania skilli   | odpowiadaj sam opcją rekomendowaną, zgodną ze źródłami prawdy; każdą decyzję zapisz w `overnight-log.md`                                                                                                                                                                                        | nigdy nie wywołuj AskUserQuestion i nie czekaj na użytkownika                                                                                                                     |
 
 **Supabase CLI jest podlinkowany do starego projektu kolacji** (`eaubtfkoehpekdckhnxf`, `supabase/.temp`). Polecenia `supabase` bez flag działają lokalnie i tylko takich wolno używać. Nigdy nie używaj `--linked`, `--db-url` wskazującego poza `127.0.0.1`, `db push`, `db pull`, `link` ani `unlink`. `.env` ma `AI_PROVIDER=anthropic`, dlatego każdy dev server, podgląd, smoke i demo uruchamiaj z `AI_PROVIDER=mock` w środowisku. Zmienna ze środowiska wygrywa z `.env` zarówno w Node (`--env-file`), jak i w Vite.
 
@@ -63,7 +64,7 @@ Subject: `[<model>] <message>`, gdzie `<model>` to model, który faktycznie prac
    - `/10x-plan`, chyba że `context/changes/<change-id>/plan.md` już istnieje i jest zatwierdzony (np. F-02 zaplanowany z użytkownikiem);
    - `/10x-implement` albo `/10x-goal-implement`;
    - `/10x-archive`.
-   Do planu zawsze przekazuj `prd-v2.md`, `roadmap.md`, `shape-notes.md` (oba bloki Forward), `m2-product-notes.md` z zastrzeżeniem z punktu 5 źródeł prawdy oraz ten plik.
+     Do planu zawsze przekazuj `prd-v2.md`, `roadmap.md`, `shape-notes.md` (oba bloki Forward), `m2-product-notes.md` z zastrzeżeniem z punktu 5 źródeł prawdy oraz ten plik.
 4. Po każdym elemencie orkiestrator sam sprawdza definicję „done” (punkty 1–4). Następnie:
    - pushuje gałąź;
    - commituje zmiany w `context/`;
@@ -86,7 +87,7 @@ Subject: `[<model>] <message>`, gdzie `<model>` to model, który faktycznie prac
 ## Domyślne odpowiedzi na typowe pytania skilli
 
 - **Złożoność i fazy:** zgódź się z oceną skilla. Każda faza ma automatyczny check.
-- **Podejście:** najprostsze, które spełnia FR/NFR i powtarza istniejące wzorce z CLAUDE.md (np. `organizerApi` → nowy strażnik, `createLocalStore`, wspólne odpytywanie telefonu gościa). Bez nowych zależności.
+- **Podejście:** najprostsze, które spełnia FR/NFR i powtarza istniejące wzorce z CLAUDE.md i `docs/architecture/` (np. `organizerApi` → nowy strażnik, `createLocalStore`, wspólne odpytywanie telefonu gościa). Bez nowych zależności.
 - **Sprzeczność źródeł:** wygrywa PRD v2, potem roadmapa. Szczególnie zakres klienta: zamówienia zostają u klienta, ceny tylko do odczytu, a reset prób jest dla klienta, pełny reset dla lokalu.
 - **Migracje:**
   - nowe tabele z RLS i `revoke all … from anon, authenticated`;
@@ -121,6 +122,7 @@ Subject: `[<model>] <message>`, gdzie `<model>` to model, który faktycznie prac
 ## Blokery
 
 Gdy coś wymaga użytkownika albo nie przechodzi po 2 próbach naprawy:
+
 1. Dopisz wpis do `overnight-log.md` (sekcja „Blokery”): co, dlaczego, czego potrzeba od użytkownika, co pominięto.
 2. Zostaw gałąź zieloną. Cofnij własne niezacommitowane zmiany kroku (`git restore`) albo zacommitowane (`git revert`). Ewentualnie oznacz test jako `todo` z odnośnikiem do blokera.
 3. Ustaw status elementu w roadmapie na taki, jaki faktycznie ma (np. zostaje `in-progress`). Przejdź do następnego elementu, którego bloker nie dotyczy.
@@ -128,6 +130,7 @@ Gdy coś wymaga użytkownika albo nie przechodzi po 2 próbach naprawy:
 ## Raport poranny
 
 `context/foundation/overnight-report.md`, po polsku, krótko:
+
 - co zrobione: element → FR/US → commity, oraz ostatni zielony commit gałęzi `overnight/m2`;
 - co zablokowane i czego potrzeba od użytkownika;
 - jak uruchomić lokalnie (komendy, w tym nowe: pierwszy administrator platformy, demo, smoke);

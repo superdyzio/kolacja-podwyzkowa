@@ -8,7 +8,7 @@ This file provides guidance to AI Agent when working with code in this repositor
 - Source of truth: `context/foundation/` (`prd-v2.md` — current product, M-2 restaurant platform; `prd.md` — v1, details of the preserved FR-001..FR-020; `roadmap.md`, `tech-stack.md`, `shape-notes.md`; `m2-product-notes.md` holds design notes and loses to `prd-v2.md`). Changes live in `context/changes/<change-id>/`.
 - Unattended (overnight) runs follow `context/foundation/overnight-brief.md` and log decisions, added dependencies and blockers in `context/foundation/overnight-log.md`.
 - UI language: Polish AND English (i18n). Every user-facing text (pages, errors, API messages, confirms, aria labels) exists in both, through the `{ pl, en }` dictionaries described under "Languages"; never hard-code a UI string in one language only. Polish is the default; the restaurant page starts in English.
-- Documentation: what a change does is described in the matching `docs/architecture/<area>.md` (index at the end). This file is loaded into every session: it gets only a new hard rule or a new command, one line each, and stays under ~16 KB.
+- Documentation: what a change does is described in the matching `docs/architecture/<area>.md` (index at the end). This file is loaded into every session: it gets only a new hard rule or a new command, one line each, and stays under ~20 KB.
 
 ## Hard rules
 
@@ -85,7 +85,7 @@ Pre-commit hooks: husky + lint-staged runs `eslint --fix` on `*.{ts,tsx,astro}` 
 
 ### Access model
 
-Three independent kinds of access: link keys for one event (below), staff accounts with a session cookie for the restaurant panel (staff-accounts, after this list) and the per-event waiter's own cookie for one event's floor (event-waiter-access, under „The floor”). A session never opens a key route, a key never opens the panel, and neither cookie ever opens the other's area.
+Three independent kinds of access: link keys for one event (below; `docs/architecture/access.md`), staff accounts with a session cookie for the restaurant panel (staff-accounts) and the per-event waiter's own cookie for one event's floor (event-waiter-access; both in `docs/architecture/staff-panel.md`).
 
 Identity is an unguessable key in the URL path (PRD Access Control, NFR-009): organizer `/o/<key>`, TV `/tv/<key>` (read-only), guest `/g/<key>` (personal link, S-05), restaurant `/r/<key>` (read-only, restaurant-orders). Keys: 18 random bytes, base64url, 24 chars, unique across ALL events (multi-tenant-events): a key resolves to exactly one event, and `access.event.id` is the only event a route may read or write (NFR-012).
 
@@ -95,18 +95,15 @@ Identity is an unguessable key in the URL path (PRD Access Control, NFR-009): or
 - `src/lib/db.ts` — `getDb()`: the only reader of `astro:env/server` (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`); returns `null` when not configured.
 - `src/lib/supabase-client.ts` — `createServiceClient(url, key)` and the `DbClient` type. Business logic takes a `DbClient` parameter and must not import `astro:*`, so Vitest can test it against the local DB.
 - API routes: `organizerApi(locals)` (`src/lib/organizer-api.ts`) does the organizer re-check and returns the DB client; `src/lib/http.ts` has `jsonResponse`, `jsonError`, `readJsonBody` (zod, 400 "Nieprawidłowe dane."; bodies over 1 MiB → 413 without buffering them), `readBodyBytes` (raw upload with a byte cap), `parseId`. Islands share API failure parsing via `src/components/hooks/api-failure.ts`. Validate with `import { z } from "astro/zod"` (zod ships with Astro; no separate dependency).
-- New DB functions: `set search_path = ''`, `revoke execute … from public, anon, authenticated` (Supabase grants EXECUTE to them by default) and an explicit `grant execute … to service_role` (do not rely on the default privileges; review-fixes added the missing grants of the M-2 functions).
 - Supabase errors always throw; `null`/empty results mean "not found".
 - `src/db/database.types.ts` — hand-written `Database` type (generated-types shape); extend it with every migration.
 
 ### Key conventions
 
 - **Path alias**: `@/*` maps to `./src/*` (tsconfig paths; mirrored in `vitest.config.ts`).
-- **Astro components** for static content/layout; **React components** only when interactivity is needed.
 - **Tailwind class merging**: use the `cn()` helper from `@/lib/utils` (clsx + tailwind-merge) for conditional/merged class names. Do not concatenate class strings manually.
 - **shadcn/ui**: components live in `src/components/ui/`, "new-york" style variant. Install new ones with `npx shadcn@latest add [name]`.
-- **API routes**: use uppercase `GET`, `POST` exports; validate input with zod.
-- **Supabase migrations**: `supabase/migrations/` using naming format `YYYYMMDDHHmmss_short_description.sql`. Every new table: `enable row level security`, no policies for `anon`/`authenticated`, and `revoke all on table ... from anon, authenticated` (Supabase grants them by default).
+- **Supabase migrations**: `supabase/migrations/` using naming format `YYYYMMDDHHmmss_short_description.sql` (RLS, revokes and grants: Hard rules — Supabase grants `anon` / `authenticated` table rights and EXECUTE by default).
 - **React**: no Next.js directives ("use client" etc.). Extract hooks to `src/components/hooks/`.
 - **Services/helpers** go in `src/lib/` (or `src/lib/services/` for extracted business logic).
 - **Shared types** (entities, DTOs) go in `src/types.ts`.
@@ -137,18 +134,16 @@ GitHub Actions workflow (`.github/workflows/ci.yml`) on every push and PR to `ma
 
 Read the doc of the area before changing it; the code wins where they disagree (then fix the doc).
 
-| Area                                                                                                          | Doc                                     |
-| ------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| Link keys, guards, what each key may see, rendering behind the proxy                                          | `docs/architecture/access.md`           |
-| Staff accounts, platform panel, team, the floor and per-event waiters, admin support mode, who leads an event | `docs/architecture/staff-panel.md`      |
-| Restaurants and events, venue templates, branding, modules, event scoping, reset                              | `docs/architecture/events.md`           |
-| Guests, groups, import and diets, RSVP, guest links and the guest's phone                                     | `docs/architecture/guests.md`           |
-| Retention, export, privacy notice, guest erasure                                                              | `docs/architecture/privacy.md`          |
-| Menu catalog, orders, delivered pieces, bill drinks                                                           | `docs/architecture/orders.md`           |
-| Venue plan, seating, draw and restore, venue drawing, map search, room prints                                 | `docs/architecture/venue-seating.md`    |
-| TV rooms and the TV spotlight                                                                                 | `docs/architecture/tv.md`               |
-| Guesses and ranking, questions, AI topics, pub quiz                                                           | `docs/architecture/games.md`            |
-| Organizer and staff offline readouts, the service worker                                                      | `docs/architecture/offline.md`          |
-| Product page and legal drafts                                                                                 | `docs/architecture/landing-legal.md`    |
-| Scale limits and measurements, deploy and deploy order notes                                                  | `docs/architecture/scale-and-deploy.md` |
-| Every npm script in full (smoke sections, demo data, deploy steps)                                            | `docs/architecture/scripts.md`          |
+- `docs/architecture/access.md` — Link keys, guards, what each key may see, rendering behind the proxy
+- `docs/architecture/staff-panel.md` — Staff accounts, platform panel, team, the floor and per-event waiters, admin support mode, who leads an event
+- `docs/architecture/events.md` — Restaurants and events, venue templates, branding, modules, event scoping, reset
+- `docs/architecture/guests.md` — Guests, groups, import and diets, RSVP, guest links and the guest's phone
+- `docs/architecture/privacy.md` — Retention, export, privacy notice, guest erasure
+- `docs/architecture/orders.md` — Menu catalog, orders, delivered pieces, bill drinks
+- `docs/architecture/venue-seating.md` — Venue plan, seating, draw and restore, venue drawing, map search, room prints
+- `docs/architecture/tv.md` — TV rooms and the TV spotlight
+- `docs/architecture/games.md` — Guesses and ranking, questions, AI topics, pub quiz
+- `docs/architecture/offline.md` — Organizer and staff offline readouts, the service worker
+- `docs/architecture/landing-legal.md` — Product page and legal drafts
+- `docs/architecture/scale-and-deploy.md` — Scale limits and measurements, deploy and deploy order notes
+- `docs/architecture/scripts.md` — Every npm script in full (smoke sections, demo data, deploy steps)
