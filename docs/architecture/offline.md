@@ -1,6 +1,6 @@
 # Offline readouts
 
-Reference moved out of `CLAUDE.md` on 2026-11-28 with its text unchanged. The hard rules in `CLAUDE.md` come first; where this doc and the code disagree, the code wins and this doc gets fixed. Describe a change to this area here, not in `CLAUDE.md`.
+Reference moved out of `CLAUDE.md` on 2026-11-28 with its text unchanged. The hard rules in `CLAUDE.md` come first; where this doc and the code disagree, the code wins and this doc gets fixed. Describe a change to this area here, not in `CLAUDE.md`. A section the text names („The floor”, „Pub quiz”, „below”, „under Data access”…) may now live in a sibling doc: `grep -rn` in `docs/architecture/`.
 
 ## Organizer offline readout
 

@@ -35,6 +35,7 @@ When adding code:
 - New live guest state is a field of `GuestStateDto` folded into the token's HASHED part — never a new token part, never a second poll; the 204 and 200 paths build the version from the same reads. The phone's islands share the one poll (`useGuestState`).
 - A new `RestaurantViewDto` field reaches the staff offline copy only through both projections and `isStaffReadout` (make it optional or bump `STAFF_READOUT_VERSION`).
 - A new limit goes into the constant AND the DB CHECK; tests read the constant. A new one-time link issuer sets `staff_token.created_by`.
+- Money is integer grosze end to end (`parseAmount` / `formatAmount`), never floats. „Today” comes from `platformToday(now)` / `eventTiming` (Europe/Warsaw; Lambda and Postgres run in UTC), never `toISOString()`. Never write `order_item.delivered` directly (pieces go through `set_order_pieces`). A new organizer page adds `<OfflineSync client:load apiBase=… />`.
 - Never import `src/lib/guest-links/qr.ts` from server code (`dist/server` must not contain `qrcode`).
 
 Database and deploy:

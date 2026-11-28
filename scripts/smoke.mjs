@@ -8477,7 +8477,7 @@ check(
 // limits: 150 guests (the 151st → 400), 3 rooms, 60 tables — 4 rectangular of 30 seats, the rest round of 4 — (a
 // 31-seat table and the 61st table → 400), every guest seated through one draft, published; the TV poll and a guest
 // poll at full size answer 200 with 60 tables and 150 names, then 204 with their own version. The answers' sizes and
-// times are printed (the load estimate in CLAUDE.md is built from `npm run load:local`). The event is deleted.
+// times are printed (the load estimate in docs/architecture/scale-and-deploy.md is built from `npm run load:local`). The event is deleted.
 const e35 = await staffCall(sessionOwner, eventsApiOf(restaurantA.id), {
   method: "POST",
   json: { name: `Skala smoke ${RUN_TAG}`, date: futureDate },

@@ -1,6 +1,6 @@
 # Scale and deploy
 
-Reference moved out of `CLAUDE.md` on 2026-11-28 with its text unchanged. The hard rules in `CLAUDE.md` come first; where this doc and the code disagree, the code wins and this doc gets fixed. Describe a change to this area here, not in `CLAUDE.md`.
+Reference moved out of `CLAUDE.md` on 2026-11-28 with its text unchanged. The hard rules in `CLAUDE.md` come first; where this doc and the code disagree, the code wins and this doc gets fixed. Describe a change to this area here, not in `CLAUDE.md`. A section the text names („The floor”, „Pub quiz”, „below”, „under Data access”…) may now live in a sibling doc: `grep -rn` in `docs/architecture/`.
 
 ## Scale (scale-150, S-19; FR-033, NFR-011, NFR-015)
 
@@ -21,4 +21,5 @@ Every „Deploy:” sub-bullet in these docs says what fails when code reaches a
 - privacy-retention (`docs/architecture/privacy.md`): the first deploy of the code purges the guest data of every event past its restaurant's term (30 days by default) on its next read or panel page view — export what must be kept BEFORE deploying.
 - guest-erasure (`docs/architecture/privacy.md`): its backfill deletes names that guests deleted before the migration left in published snapshots and the „person” TV rows whose guest is gone — export first.
 - pub-quiz (`docs/architecture/games.md`) and rsvp-reset (`docs/architecture/events.md`, Reset): the old code's strict reset schema refuses the new count keys, so deploy the code right after the migration.
+- multi-tenant-events (`docs/architecture/events.md`): it replaces every DB function signature, so it and the code ship together (neither works alone).
 - guest-delivered (`docs/architecture/orders.md`): do not tick „Wydane” between `db push` and the deploy.
