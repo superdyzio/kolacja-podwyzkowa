@@ -1,10 +1,11 @@
+import type { PgClient } from "@/lib/postgres-client";
 import { loadStarterQuestions } from "@/lib/questions/service";
-import type { DbClient } from "@/lib/supabase-client";
+import { errorMessage, one, sqlState } from "@/lib/sql";
 
 // Restaurants and their events (multi-tenant-events). Every event belongs to exactly one restaurant; its organizer,
 // TV and restaurant link keys come from column defaults (18 random bytes in base64url), so creating an event is one
 // plain insert. Functions take the client as a parameter so they can be tested against the local DB without Astro.
-// Supabase errors always throw: a broken DB must never look like "no event" or "no access".
+// DB errors always throw: a broken DB must never look like "no event" or "no access".
 //
 // The restaurant panel creates events through createEvent (restaurant-events, S-11: src/lib/events/service.ts), as do
 // the integration tests; the scripts (npm run event:create, smoke, demo) insert the same rows over PostgREST
@@ -27,18 +28,29 @@ export interface CreatedEventDto {
 
 export type CreateEventResult = { status: "created"; event: CreatedEventDto } | { status: "restaurant-not-found" };
 
-export async function createRestaurant(db: DbClient, name: string): Promise<RestaurantDto> {
-  const { data, error } = await db.from("restaurant").insert({ name: name.trim() }).select("id, name").single();
-  if (error) {
-    throw new Error(`Nie udało się utworzyć restauracji: ${error.message}`);
-  }
+export async function createRestaurant(db: PgClient, name: string): Promise<RestaurantDto> {
+  const data = await db<RestaurantDto[]>`
+    insert into public.restaurant (name) values (${name.trim()}) returning id, name
+  `
+    .then(one)
+    .catch((error: unknown) => {
+      throw new Error(`Nie udało się utworzyć restauracji: ${errorMessage(error)}`);
+    });
   return { id: data.id, name: data.name };
+}
+
+interface CreatedEventRow {
+  id: number;
+  name: string;
+  organizer_key: string;
+  tv_key: string;
+  restaurant_key: string;
 }
 
 // Creates an event of the restaurant and loads the starter question base into it (S-07). `date` ("YYYY-MM-DD") and
 // `expectedGuests` are optional (restaurant-events): omitted, the DB defaults apply (today, none).
 export async function createEvent(
-  db: DbClient,
+  db: PgClient,
   {
     restaurantId,
     name,
@@ -46,21 +58,29 @@ export async function createEvent(
     expectedGuests,
   }: { restaurantId: number; name: string; date?: string; expectedGuests?: number | null },
 ): Promise<CreateEventResult> {
-  const { data, error } = await db
-    .from("event")
-    .insert({
-      restaurant_id: restaurantId,
-      name: name.trim(),
-      ...(date === undefined ? {} : { event_date: date }),
-      ...(expectedGuests === undefined ? {} : { expected_guests: expectedGuests }),
-    })
-    .select("id, name, organizer_key, tv_key, restaurant_key")
-    .single();
-  if (error) {
-    if (error.code === FOREIGN_KEY_VIOLATION) {
-      return { status: "restaurant-not-found" };
-    }
-    throw new Error(`Nie udało się utworzyć wydarzenia: ${error.message}`);
+  // An omitted date or size is left out of the column list, so the column defaults apply (never a null).
+  const values: Record<string, string | number | null> = { restaurant_id: restaurantId, name: name.trim() };
+  if (date !== undefined) {
+    values.event_date = date;
+  }
+  if (expectedGuests !== undefined) {
+    values.expected_guests = expectedGuests;
+  }
+  // The message only (no `cause`): a PostgresError's `detail` would carry the failing row — the event's keys — into
+  // the server log.
+  const data = await db<CreatedEventRow[]>`
+    insert into public.event ${db(values)}
+      returning id, name, organizer_key, tv_key, restaurant_key
+  `
+    .then(one)
+    .catch((error: unknown) => {
+      if (sqlState(error) === FOREIGN_KEY_VIOLATION) {
+        return null;
+      }
+      throw new Error(`Nie udało się utworzyć wydarzenia: ${errorMessage(error)}`);
+    });
+  if (!data) {
+    return { status: "restaurant-not-found" };
   }
 
   // Best effort, as before: the organizer can load the base later („Wczytaj bazę startową”).

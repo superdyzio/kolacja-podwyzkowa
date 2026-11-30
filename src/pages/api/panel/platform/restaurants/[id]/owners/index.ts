@@ -33,7 +33,7 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
     return jsonError(400, ownerInputProblem(owner.reason, locals.locale));
   }
   const result = await addRestaurantOwner(
-    api.db,
+    api.pg,
     id,
     { email: owner.email, displayName: owner.displayName },
     api.staff.accountId,
@@ -41,5 +41,5 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
   if (result.status === "not-found") {
     return denied(locals);
   }
-  return jsonResponse({ restaurants: await listPlatformRestaurants(api.db), owner: result.owner });
+  return jsonResponse({ restaurants: await listPlatformRestaurants(api.pg), owner: result.owner });
 };

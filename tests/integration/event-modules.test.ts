@@ -7,7 +7,7 @@ import { getQuestionList } from "@/lib/questions";
 import { getEventModules, setModuleAvailable, setModuleEnabled, unlockEventModule } from "@/lib/modules";
 import type { DbClient } from "@/lib/supabase-client";
 import { beginSupport, endSupport, getSupportLog } from "@/lib/support";
-import { hasLocalDb, localDb, testTag } from "./helpers";
+import { hasLocalDb, localDb, localPg, testTag } from "./helpers";
 
 // event-modules (S-17): the DB defaults of a new event, the client's switch and the venue's offer (data kept), the
 // access carrying the working modules, and the administrator's unlock inside a support visit only (logged for the
@@ -23,9 +23,9 @@ describe.skipIf(!hasLocalDb)("event modules (integration)", () => {
   const accountIds: number[] = [];
 
   async function newEvent(label: string) {
-    const restaurant = await createRestaurant(db, `Moduły ${label} ${tag}`);
+    const restaurant = await createRestaurant(localPg(), `Moduły ${label} ${tag}`);
     restaurantIds.push(restaurant.id);
-    const created = await createEvent(db, { restaurantId: restaurant.id, name: `Moduły ${label} ${tag}` });
+    const created = await createEvent(localPg(), { restaurantId: restaurant.id, name: `Moduły ${label} ${tag}` });
     if (created.status !== "created") throw new Error(created.status);
     eventIds.push(created.event.id);
     return { restaurantId: restaurant.id, event: created.event };
@@ -33,14 +33,14 @@ describe.skipIf(!hasLocalDb)("event modules (integration)", () => {
 
   async function adminSession(): Promise<StaffSession> {
     const email = `admin-modulow-${tag}@test.stolik`;
-    const created = await createStaffAccount(db, { email, displayName: "Admin modułów", isPlatformAdmin: true });
+    const created = await createStaffAccount(localPg(), { email, displayName: "Admin modułów", isPlatformAdmin: true });
     if (created.status !== "created") throw new Error(created.status);
     accountIds.push(created.id);
-    const link = await issueStaffToken(db, created.id, "invite");
+    const link = await issueStaffToken(localPg(), created.id, "invite");
     if (link.status !== "issued") throw new Error("link");
-    const redeemed = await redeemStaffToken(db, link.token, { password: PASSWORD, repeat: PASSWORD });
+    const redeemed = await redeemStaffToken(localPg(), link.token, { password: PASSWORD, repeat: PASSWORD });
     if (redeemed.status !== "ok") throw new Error(redeemed.status);
-    const session = await getSession(db, redeemed.session.token);
+    const session = await getSession(localPg(), redeemed.session.token);
     if (!session) throw new Error("session");
     return session;
   }
@@ -67,9 +67,9 @@ describe.skipIf(!hasLocalDb)("event modules (integration)", () => {
       tvSpotlight: true,
       pubQuiz: false,
     });
-    const organizer = await resolveAccess(db, "organizer", event.organizerKey);
+    const organizer = await resolveAccess(localPg(), "organizer", event.organizerKey);
     expect(organizer?.event.modules).toEqual(active);
-    const tv = await resolveAccess(db, "tv", event.tvKey);
+    const tv = await resolveAccess(localPg(), "tv", event.tvKey);
     expect(tv?.event.modules.tvSpotlight).toBe(true);
   });
 
@@ -95,7 +95,7 @@ describe.skipIf(!hasLocalDb)("event modules (integration)", () => {
     const { restaurantId, event } = await newEvent("odblokowanie");
     const admin = await adminSession();
     expect(await unlockEventModule(db, admin.sessionId, event.id, "aiTopics", true)).toEqual({ status: "not-found" });
-    const entered = await beginSupport(db, admin, restaurantId, "Odblokowanie tematów AI");
+    const entered = await beginSupport(localPg(), admin, restaurantId, "Odblokowanie tematów AI");
     expect(entered.status).toBe("entered");
     const unlocked = await unlockEventModule(db, admin.sessionId, event.id, "aiTopics", true);
     expect(unlocked.status).toBe("changed");
@@ -105,9 +105,9 @@ describe.skipIf(!hasLocalDb)("event modules (integration)", () => {
     expect(relocked.status === "changed" && relocked.modules.modules.find((m) => m.key === "aiTopics")?.active).toBe(
       false,
     );
-    await endSupport(db, admin.sessionId, restaurantId);
+    await endSupport(localPg(), admin.sessionId, restaurantId);
     expect((await unlockEventModule(db, admin.sessionId, event.id, "aiTopics", true)).status).toBe("not-found");
-    const log = await getSupportLog(db, restaurantId);
+    const log = await getSupportLog(localPg(), restaurantId);
     expect(log.entries.map((entry) => entry.kind)).toEqual(["exit", "lock", "unlock", "enter"]);
     expect(log.entries[2]).toMatchObject({ module: "aiTopics", event: { id: event.id } });
   });

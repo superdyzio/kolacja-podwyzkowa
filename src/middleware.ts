@@ -16,7 +16,7 @@ import {
   SESSION_COOKIE,
   type AuthArea,
 } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { getDb, getPg } from "@/lib/db";
 import {
   classifyWaiterPath,
   clearedWaiterCookie,
@@ -101,7 +101,8 @@ async function guardStaffArea(context: APIContext, next: MiddlewareNext, area: A
 
   const cookieHeader = request.headers.get("cookie");
   const token = readSessionToken(cookieHeader);
-  const db = getDb();
+  // own-postgres: the session and the retention sweep read through postgres.js.
+  const db = getPg();
   locals.staff = db && token ? await getSession(db, token) : null;
 
   // A session cookie that no longer opens anything is cleared on the answers this guard gives itself.
@@ -217,7 +218,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return next();
   }
 
-  const decision = await decideAccess(getDb(), pathname);
+  const decision = await decideAccess(getPg(), pathname);
   switch (decision.kind) {
     case "public":
       return next();

@@ -16,6 +16,7 @@ import {
   deleteTestQuestions,
   hasLocalDb,
   localDb,
+  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -188,12 +189,12 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
     });
 
     it("loading again adds nothing; a deleted starter question comes back on request", async () => {
-      expect(await loadStarterQuestions(db, event.id)).toEqual({ added: 0 });
+      expect(await loadStarterQuestions(localPg(), event.id)).toEqual({ added: 0 });
       const list = await getQuestionList(db, event.id);
       const victim = list.questions.find((question) => question.text === STARTER_QUESTIONS.generyczne[0]);
       expect(await deleteQuestion(db, event.id, victim?.id ?? 0)).toEqual({ status: "deleted" });
       expect((await getQuestionList(db, event.id)).starterMissing).toBe(1);
-      expect(await loadStarterQuestions(db, event.id)).toEqual({ added: 1 });
+      expect(await loadStarterQuestions(localPg(), event.id)).toEqual({ added: 1 });
       expect((await getQuestionList(db, event.id)).starterMissing).toBe(0);
     });
 
@@ -201,7 +202,7 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
       const list = await getQuestionList(db, event.id);
       const moved = list.questions.find((question) => question.text === STARTER_QUESTIONS.refleksyjne[0]);
       await updateQuestion(db, event.id, moved?.id ?? 0, { category: "generyczne" });
-      expect(await loadStarterQuestions(db, event.id)).toEqual({ added: 0 });
+      expect(await loadStarterQuestions(localPg(), event.id)).toEqual({ added: 0 });
       expect((await getQuestionList(db, event.id)).starterMissing).toBe(0);
       await updateQuestion(db, event.id, moved?.id ?? 0, { category: "refleksyjne" });
     });
@@ -212,7 +213,7 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
       }
       expect(await drawQuestion(db, event.id, { category: "refleksyjne", recent: [] })).toBeNull();
       expect(await drawQuestion(db, event.id, { category: "generyczne", recent: [] })).not.toBeNull();
-      expect(await loadStarterQuestions(db, event.id)).toEqual({ added: STARTER_QUESTIONS.refleksyjne.length });
+      expect(await loadStarterQuestions(localPg(), event.id)).toEqual({ added: STARTER_QUESTIONS.refleksyjne.length });
       expect((await drawQuestion(db, event.id, { category: "refleksyjne", recent: [] }))?.category).toBe("refleksyjne");
     });
   });

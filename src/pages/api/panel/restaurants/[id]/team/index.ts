@@ -20,7 +20,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
     return api;
   }
   const answer: TeamAnswerDto = {
-    team: await getTeam(api.db, api.restaurant.id, { accountId: api.staff.accountId, role: api.role }),
+    team: await getTeam(api.pg, api.restaurant.id, { accountId: api.staff.accountId, role: api.role }),
   };
   return jsonResponse(answer);
 };
@@ -38,7 +38,7 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
   if (!person.ok) {
     return jsonError(400, ownerInputProblem(person.reason, locals.locale));
   }
-  const result = await inviteMember(api.db, api.restaurant.id, api.staff.accountId, {
+  const result = await inviteMember(api.pg, api.restaurant.id, api.staff.accountId, {
     email: person.email,
     displayName: person.displayName,
     role: body.data.role,
@@ -53,7 +53,7 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
     return denied(locals);
   }
   const answer: TeamAnswerDto = {
-    team: await teamFor(api.db, api.restaurant.id, api.staff.accountId),
+    team: await teamFor(api.pg, api.restaurant.id, api.staff.accountId),
     invited: result.member,
   };
   return jsonResponse(answer, 201);

@@ -2,9 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAccessKey } from "@/lib/access/keys";
 import { AccessLookupError, decideAccess, resolveAccess } from "@/lib/access/resolve";
 import { createEvent } from "@/lib/event";
+import { createPgClient } from "@/lib/postgres-client";
 import { starterQuestionRows } from "@/lib/questions/seed";
-import { createServiceClient, type DbClient } from "@/lib/supabase-client";
-import { createTestEvent, hasLocalDb, localDb, localDbEnv, releaseTestEvent, type TestEvent } from "./helpers";
+import type { DbClient } from "@/lib/supabase-client";
+import { createTestEvent, hasLocalDb, localDb, localDbEnv, localPg, releaseTestEvent, type TestEvent } from "./helpers";
+import { localPgUrl } from "./local-pg";
 
 // event-modules: an event created now has the new-event defaults (AI topics and the guessing game off).
 const NEW_EVENT_MODULES = {
@@ -35,7 +37,7 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
 
   describe("organizer key", () => {
     it("opens the organizer page with both links available", async () => {
-      const decision = await decideAccess(db, `/o/${event.organizerKey}`);
+      const decision = await decideAccess(localPg(), `/o/${event.organizerKey}`);
       expect(decision).toEqual({
         kind: "granted",
         access: {
@@ -55,13 +57,13 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
 
     it("opens organizer API routes and nested pages", async () => {
       for (const path of [`/api/o/${event.organizerKey}/anything`, `/o/${event.organizerKey}/goscie`]) {
-        const decision = await decideAccess(db, path);
+        const decision = await decideAccess(localPg(), path);
         expect(decision.kind).toBe("granted");
       }
     });
 
     it("does not open the TV view", async () => {
-      expect(await decideAccess(db, `/tv/${event.organizerKey}`)).toEqual({
+      expect(await decideAccess(localPg(), `/tv/${event.organizerKey}`)).toEqual({
         kind: "denied",
         status: 404,
         isApi: false,
@@ -71,7 +73,7 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
 
   describe("TV key", () => {
     it("opens the TV view without exposing any key", async () => {
-      const decision = await decideAccess(db, `/tv/${event.tvKey}`);
+      const decision = await decideAccess(localPg(), `/tv/${event.tvKey}`);
       expect(decision).toEqual({
         kind: "granted",
         access: { role: "tv", event: { id: event.id, name: event.name, modules: NEW_EVENT_MODULES } },
@@ -82,8 +84,8 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
     });
 
     it("cannot reach organizer pages or organizer API routes", async () => {
-      expect(await decideAccess(db, `/o/${event.tvKey}`)).toEqual({ kind: "denied", status: 404, isApi: false });
-      expect(await decideAccess(db, `/api/o/${event.tvKey}/guests`)).toEqual({
+      expect(await decideAccess(localPg(), `/o/${event.tvKey}`)).toEqual({ kind: "denied", status: 404, isApi: false });
+      expect(await decideAccess(localPg(), `/api/o/${event.tvKey}/guests`)).toEqual({
         kind: "denied",
         status: 404,
         isApi: true,
@@ -94,7 +96,7 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
   describe("restaurant key", () => {
     it("opens the restaurant view and its API without exposing any key", async () => {
       for (const path of [`/r/${event.restaurantKey}`, `/api/r/${event.restaurantKey}/orders`]) {
-        const decision = await decideAccess(db, path);
+        const decision = await decideAccess(localPg(), path);
         expect(decision).toEqual({
           kind: "granted",
           access: {
@@ -123,7 +125,7 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
         `/r/${event.tvKey}`,
         `/api/r/${event.organizerKey}/orders`,
       ]) {
-        expect((await decideAccess(db, path)).kind).toBe("denied");
+        expect((await decideAccess(localPg(), path)).kind).toBe("denied");
       }
     });
 
@@ -138,7 +140,7 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
       "denies the malformed key %j on every role",
       async (key) => {
         for (const prefix of ["/o/", "/tv/", "/g/", "/api/o/"]) {
-          const decision = await decideAccess(db, `${prefix}${key}`);
+          const decision = await decideAccess(localPg(), `${prefix}${key}`);
           expect(decision.kind).toBe("denied");
         }
       },
@@ -146,21 +148,21 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
 
     it("denies a well-formed key that belongs to no one", async () => {
       const unknown = generateAccessKey();
-      expect(await decideAccess(db, `/o/${unknown}`)).toEqual({ kind: "denied", status: 404, isApi: false });
-      expect(await decideAccess(db, `/tv/${unknown}`)).toEqual({ kind: "denied", status: 404, isApi: false });
+      expect(await decideAccess(localPg(), `/o/${unknown}`)).toEqual({ kind: "denied", status: 404, isApi: false });
+      expect(await decideAccess(localPg(), `/tv/${unknown}`)).toEqual({ kind: "denied", status: 404, isApi: false });
     });
 
     it("denies the organizer and TV keys on guest paths", async () => {
       for (const path of [`/g/${event.organizerKey}`, `/g/${event.tvKey}`, `/api/g/${event.organizerKey}`]) {
-        expect((await decideAccess(db, path)).kind).toBe("denied");
+        expect((await decideAccess(localPg(), path)).kind).toBe("denied");
       }
     });
   });
 
   describe("public and unconfigured", () => {
     it("treats paths without a key prefix as public", async () => {
-      expect(await decideAccess(db, "/")).toEqual({ kind: "public" });
-      expect(await decideAccess(db, "/api/event")).toEqual({ kind: "public" });
+      expect(await decideAccess(localPg(), "/")).toEqual({ kind: "public" });
+      expect(await decideAccess(localPg(), "/api/event")).toEqual({ kind: "public" });
     });
 
     it("fails keyed paths (→ 500, never the 404 denial) when the DB is not configured", async () => {
@@ -195,7 +197,7 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
         [`/tv/${other.tvKey}`, other.id],
         [`/r/${other.restaurantKey}`, other.id],
       ] as const) {
-        const decision = await decideAccess(db, path);
+        const decision = await decideAccess(localPg(), path);
         expect(decision.kind === "granted" ? decision.access.event.id : null).toBe(eventId);
       }
     });
@@ -213,7 +215,7 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
 
     it("refuses an event of an unknown restaurant and adds nothing", async () => {
       const before = await db.from("event").select("id", { count: "exact", head: true });
-      expect(await createEvent(db, { restaurantId: 2_000_000_000, name: "Nikt" })).toEqual({
+      expect(await createEvent(localPg(), { restaurantId: 2_000_000_000, name: "Nikt" })).toEqual({
         status: "restaurant-not-found",
       });
       const after = await db.from("event").select("id", { count: "exact", head: true });
@@ -223,14 +225,21 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
 
   describe("failures and the public REST API", () => {
     it("throws instead of denying when the DB rejects the service key", async () => {
-      const env = localDbEnv();
+      const env = localPgUrl();
       if (!env) {
         throw new Error("unreachable: suite is skipped without a local DB");
       }
-      const badDb = createServiceClient(env.url, "not-a-valid-service-role-key");
-      await expect(resolveAccess(badDb, "organizer", event.organizerKey)).rejects.toBeInstanceOf(AccessLookupError);
-      await expect(decideAccess(badDb, `/tv/${event.tvKey}`)).rejects.toBeInstanceOf(AccessLookupError);
-      await expect(createEvent(badDb, { restaurantId: event.restaurantId, name: "Nikt" })).rejects.toThrow();
+      // own-postgres: the database refuses the client's credentials (a wrong password), as it refused the bad key.
+      const url = new URL(env);
+      url.password = "not-a-valid-password";
+      const badDb = createPgClient(url.href, { max: 1 });
+      try {
+        await expect(resolveAccess(badDb, "organizer", event.organizerKey)).rejects.toBeInstanceOf(AccessLookupError);
+        await expect(decideAccess(badDb, `/tv/${event.tvKey}`)).rejects.toBeInstanceOf(AccessLookupError);
+        await expect(createEvent(badDb, { restaurantId: event.restaurantId, name: "Nikt" })).rejects.toThrow();
+      } finally {
+        await badDb.end({ timeout: 5 });
+      }
     });
 
     it("never serves the event to anonymous REST requests", async () => {

@@ -86,7 +86,7 @@ import { getTeam } from "@/lib/team/service";
 import { addRoom, addTable, getPlanImage, getVenue, savePlanImage, updateRoom } from "@/lib/venue/service";
 import { findWaiterFloorEvent } from "@/lib/waiter-api";
 import type { DraftSeatDto, EventWaiterIssuedDto } from "@/types";
-import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, TINY_PNG, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, TINY_PNG, type TestEvent } from "./helpers";
 
 // own-postgres, phase 1: golden snapshots of the reads where the port from supabase-js (PostgREST) to postgres.js can
 // drift silently — the 19 embedded joins, the bigint sums, the date predicates fed with `event_date`, the
@@ -107,13 +107,14 @@ import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, TINY_PNG, type 
 //   label; the other version tokens are checked against their recomputation and replaced in the test.
 // Every `now` is fixed on the event's day in 2030, so neither the retention purge nor the calendar changes a snapshot.
 
-// The waiter's floor guard (waiter-api.ts) takes its client from getDb() (astro:env); here it gets the core client.
-const dbModule = vi.hoisted((): { core: unknown } => ({ core: null }));
-vi.mock("@/lib/db", () => ({ getDb: () => dbModule.core, getPg: () => dbModule.core }));
+// The waiter's floor guard (waiter-api.ts) takes its clients from getDb() / getPg() (astro:env); here getPg() gives the
+// core client and getDb() the supabase-js one (both are needed until phase 3).
+const dbModule = vi.hoisted((): { core: unknown; raw: unknown } => ({ core: null, raw: null }));
+vi.mock("@/lib/db", () => ({ getDb: () => dbModule.raw, getPg: () => dbModule.core }));
 
 // own-postgres phase 2 ports the services one area at a time (plan.md, phase 2, a–f) and swaps only the opener of that
 // area here (localDb → localPg): the fixture writes and the reads of an area all go through its client.
-const openCore = localDb; // a. event.ts, access, waiter-api, auth, team
+const openCore = localPg; // a. event.ts, access, waiter-api, auth, team
 const openEvents = localDb; // b. events, branding, venue
 const openGuests = localDb; // c. guests, guest links, RSVP, privacy, export
 const openSeating = localDb; // d. seating, event waiters
@@ -345,6 +346,7 @@ describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
     ordersDb = openOrders();
     gamesDb = openGames();
     dbModule.core = coreDb;
+    dbModule.raw = raw;
 
     event = await createTestEvent(raw, "parytet");
     restaurantId = event.restaurantId;
@@ -503,8 +505,8 @@ describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
       "pytanie startowe",
     );
     want(await deleteQuestion(gamesDb, eventId, starter.id), "deleted");
-    questionResults.reloadAfterDelete = await loadStarterQuestions(gamesDb, eventId);
-    questionResults.reloadAgain = await loadStarterQuestions(gamesDb, eventId);
+    questionResults.reloadAfterDelete = await loadStarterQuestions(localPg(), eventId);
+    questionResults.reloadAgain = await loadStarterQuestions(localPg(), eventId);
 
     // f. The pub quiz: two questions, the first answered and closed, the second open with one answer.
     const q1 = want(

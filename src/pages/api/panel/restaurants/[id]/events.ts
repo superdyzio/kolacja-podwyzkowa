@@ -42,6 +42,7 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
   }
   const result = await createRestaurantEvent(
     api.db,
+    api.pg,
     api.restaurant.id,
     {
       name: input.value.name ?? "",

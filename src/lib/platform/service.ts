@@ -2,12 +2,13 @@ import { issueStaffToken } from "@/lib/auth/service";
 import { tokenTtlMs } from "@/lib/auth/limits";
 import { setPasswordPath } from "@/lib/auth/paths";
 import { generateSecretToken, hashSecretToken } from "@/lib/auth/tokens";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage, maybeOne, rpcRows } from "@/lib/sql";
 import type { OwnerResultDto, PlatformOwnerDto, PlatformRestaurantDto, StaffLinkDto } from "@/types";
 
 // The platform administrator's side of restaurants (platform-restaurants, S-10): the list with counters, a new
 // restaurant with its owner, more owners, the on/off switch and fresh one-time links for owners. Results are status
-// unions; Supabase errors throw. Never reads a restaurant's events, guests or keys — only counts (S-13 brings support
+// unions; DB errors throw. Never reads a restaurant's events, guests or keys — only counts (S-13 brings support
 // access with its log). Server only: issuing links uses node:crypto.
 
 export class PlatformError extends Error {
@@ -17,8 +18,8 @@ export class PlatformError extends Error {
   }
 }
 
-function fail(action: string, error: { message: string }): never {
-  throw new PlatformError(action, error.message);
+function fail(action: string, error: unknown): never {
+  throw new PlatformError(action, errorMessage(error));
 }
 
 function isOwner(value: unknown): value is PlatformOwnerDto {
@@ -34,12 +35,21 @@ function isOwner(value: unknown): value is PlatformOwnerDto {
   );
 }
 
+interface PlatformRestaurantRow {
+  id: number;
+  name: string;
+  created_at: string;
+  disabled_at: string | null;
+  event_count: number;
+  member_count: number;
+  owners: unknown;
+}
+
 // Every restaurant (also the default one from multi-tenant-events), by name in Polish order, then id.
-export async function listPlatformRestaurants(db: DbClient): Promise<PlatformRestaurantDto[]> {
-  const { data, error } = await db.rpc("platform_restaurant_list");
-  if (error) {
-    fail("lista restauracji", error);
-  }
+export async function listPlatformRestaurants(db: PgClient): Promise<PlatformRestaurantDto[]> {
+  const data = await rpcRows<PlatformRestaurantRow>(db, "platform_restaurant_list").catch((error: unknown) =>
+    fail("lista restauracji", error),
+  );
   return data
     .map((row) => ({
       id: row.id,
@@ -71,7 +81,7 @@ export interface OwnerInput {
 // password: its link comes from the operator, npm run platform:admin). `createdBy` null = the operator or a test: a
 // plain invitation without a log row, like every operator link (created_by null).
 async function ownerResult(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   row: OwnerRow,
   email: string,
@@ -106,18 +116,15 @@ export interface CreateRestaurantResult {
 // A new restaurant and its owner in one transaction (create_restaurant_with_owner), then the owner's invitation.
 // `name` and `owner` are already validated (./rules).
 export async function createRestaurantWithOwner(
-  db: DbClient,
+  db: PgClient,
   input: { name: string; owner: OwnerInput },
   createdBy: number | null,
 ): Promise<CreateRestaurantResult> {
-  const { data, error } = await db.rpc("create_restaurant_with_owner", {
+  const data = await rpcRows<OwnerRow & { new_restaurant_id: number }>(db, "create_restaurant_with_owner", {
     p_name: input.name,
     p_email: input.owner.email,
     p_display_name: input.owner.displayName,
-  });
-  if (error) {
-    fail("zakładanie restauracji", error);
-  }
+  }).catch((error: unknown) => fail("zakładanie restauracji", error));
   const row = data.at(0);
   if (!row) {
     throw new PlatformError("zakładanie restauracji", "brak odpowiedzi bazy");
@@ -133,18 +140,20 @@ export type AddOwnerResult = { status: "added"; owner: OwnerResultDto } | { stat
 
 // One more owner of an existing restaurant (an existing member becomes owner).
 export async function addRestaurantOwner(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   owner: OwnerInput,
   createdBy: number | null,
 ): Promise<AddOwnerResult> {
-  const { data, error } = await db.rpc("add_restaurant_owner", {
-    p_restaurant_id: restaurantId,
-    p_email: owner.email,
-    p_display_name: owner.displayName,
-  });
-  if (error) {
-    if (error.message.includes("RESTAURANT_NOT_FOUND")) {
+  let data: OwnerRow[];
+  try {
+    data = await rpcRows<OwnerRow>(db, "add_restaurant_owner", {
+      p_restaurant_id: restaurantId,
+      p_email: owner.email,
+      p_display_name: owner.displayName,
+    });
+  } catch (error) {
+    if (errorMessage(error).includes("RESTAURANT_NOT_FOUND")) {
       return { status: "not-found" };
     }
     fail("dodawanie właściciela", error);
@@ -158,27 +167,25 @@ export async function addRestaurantOwner(
 
 // Switches a restaurant off (its staff lose access; an earlier switch-off time is kept) or on again.
 export async function setRestaurantDisabled(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   disabled: boolean,
 ): Promise<"updated" | "not-found"> {
-  const { data, error } = await db.from("restaurant").select("disabled_at").eq("id", restaurantId).maybeSingle();
-  if (error) {
-    fail("włącznik restauracji", error);
-  }
+  const data = await db<{ disabled_at: string | null }[]>`
+    select disabled_at from public.restaurant where id = ${restaurantId}
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("włącznik restauracji", error));
   if (!data) {
     return "not-found";
   }
   if (disabled === (data.disabled_at !== null)) {
     return "updated";
   }
-  const { error: updateError } = await db
-    .from("restaurant")
-    .update({ disabled_at: disabled ? new Date().toISOString() : null })
-    .eq("id", restaurantId);
-  if (updateError) {
-    fail("włącznik restauracji", updateError);
-  }
+  const disabledAt = disabled ? new Date().toISOString() : null;
+  await db`update public.restaurant set disabled_at = ${disabledAt} where id = ${restaurantId}`.catch(
+    (error: unknown) => fail("włącznik restauracji", error),
+  );
   return "updated";
 }
 
@@ -191,23 +198,26 @@ export type OwnerLinkResult = { status: "issued"; link: StaffLinkDto } | { statu
 // account belongs to, in the same transaction as the token (review-fixes; PRD FR-021, NFR-012: the owner sees every
 // way of the platform administrator into the restaurant's data). `adminId` must be a platform administrator.
 export async function issueOwnerLink(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   accountId: number,
   adminId: number,
 ): Promise<OwnerLinkResult> {
   const token = generateSecretToken();
   const now = Date.now();
-  const { data, error } = await db.rpc("issue_owner_link", {
-    p_restaurant_id: restaurantId,
-    p_admin_id: adminId,
-    p_account_id: accountId,
-    p_token_hash: hashSecretToken(token),
-    p_invite_expires_at: new Date(now + tokenTtlMs("invite")).toISOString(),
-    p_reset_expires_at: new Date(now + tokenTtlMs("reset")).toISOString(),
-  });
-  if (error) {
-    if (error.message.includes("OWNER_NOT_FOUND") || error.message.includes("NOT_ADMIN")) {
+  let data: { link_kind: string; link_expires_at: string }[];
+  try {
+    data = await rpcRows<{ link_kind: string; link_expires_at: string }>(db, "issue_owner_link", {
+      p_restaurant_id: restaurantId,
+      p_admin_id: adminId,
+      p_account_id: accountId,
+      p_token_hash: hashSecretToken(token),
+      p_invite_expires_at: new Date(now + tokenTtlMs("invite")).toISOString(),
+      p_reset_expires_at: new Date(now + tokenTtlMs("reset")).toISOString(),
+    });
+  } catch (error) {
+    const message = errorMessage(error);
+    if (message.includes("OWNER_NOT_FOUND") || message.includes("NOT_ADMIN")) {
       return { status: "not-found" };
     }
     fail("link dla właściciela", error);

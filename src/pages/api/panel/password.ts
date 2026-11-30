@@ -26,7 +26,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
   if (form === "too-large") {
     return jsonError(413, httpMessages(locals.locale).tooLarge);
   }
-  const result = await changePassword(api.db, api.staff, {
+  const result = await changePassword(api.pg, api.staff, {
     current: formField(form, "current"),
     password: formField(form, "password"),
     repeat: formField(form, "repeat"),

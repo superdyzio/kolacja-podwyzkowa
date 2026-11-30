@@ -22,7 +22,7 @@ export const GET: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  return jsonResponse({ restaurants: await listPlatformRestaurants(api.db) });
+  return jsonResponse({ restaurants: await listPlatformRestaurants(api.pg) });
 };
 
 export const POST: APIRoute = async ({ request, locals }) => {
@@ -43,13 +43,13 @@ export const POST: APIRoute = async ({ request, locals }) => {
     return jsonError(400, ownerInputProblem(owner.reason, locals.locale));
   }
   const result = await createRestaurantWithOwner(
-    api.db,
+    api.pg,
     { name: name.name, owner: { email: owner.email, displayName: owner.displayName } },
     api.staff.accountId,
   );
   return jsonResponse(
     {
-      restaurants: await listPlatformRestaurants(api.db),
+      restaurants: await listPlatformRestaurants(api.pg),
       restaurantId: result.restaurantId,
       owner: result.owner,
     },

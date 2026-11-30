@@ -60,7 +60,7 @@ const panel = section ? await findPanelEvent(Astro.locals, Astro.params.id, EVEN
 const support = panel?.support ?? null;
 const access =
   panel && section && !(support && KEY_SECTIONS.includes(section))
-    ? await getClientAccess(panel.db, panel.event.restaurantId, panel.event.id)
+    ? await getClientAccess(panel.pg, panel.event.restaurantId, panel.event.id)
     : null;
 if (!panel || !section || !access) {
   Astro.response.status = 404;

@@ -48,7 +48,7 @@ const ts = supportMessages(locale);
 const tt = teamMessages(locale);
 const team =
   panel && canManageTeam(panel.role)
-    ? await getTeam(panel.db, panel.restaurant.id, { accountId: panel.staff.accountId, role: panel.role })
+    ? await getTeam(panel.pg, panel.restaurant.id, { accountId: panel.staff.accountId, role: panel.role })
     : null;
 const manages = panel ? canManageEvents(panel.role) : false;
 const lists = panel && manages ? await listRestaurantEvents(panel.db, panel.restaurant.id, new Date()) : null;
@@ -92,7 +92,7 @@ const tabs = lists
       { key: "archived", slug: "archiwum", label: te.tabArchived(lists.archived.length), empty: te.emptyArchived },
     ] as const)
   : [];
-const log = panel && SUPPORT_LOG_ROLES.includes(panel.role) ? await getSupportLog(panel.db, panel.restaurant.id) : null;
+const log = panel && SUPPORT_LOG_ROLES.includes(panel.role) ? await getSupportLog(panel.pg, panel.restaurant.id) : null;
 const shown = lists ? lists[tab] : [];
 const emptyText =
   support && tab === "upcoming" ? ts.emptyUpcoming : (tabs.find((candidate) => candidate.key === tab)?.empty ?? "");

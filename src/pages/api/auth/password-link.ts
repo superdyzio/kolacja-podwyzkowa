@@ -10,7 +10,7 @@ import {
   sessionCookie,
   setPasswordPath,
 } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { getPg } from "@/lib/db";
 import { httpMessages, jsonError } from "@/lib/http";
 
 export const prerender = false;
@@ -30,7 +30,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
   const token = formField(form, "token");
   // The redirect target never carries anything but a well-formed token.
   const linkPage = setPasswordPath(isWellFormedSecretToken(token) ? token : "nieprawidlowy");
-  const db = getDb();
+  const db = getPg();
   if (!db) {
     return seeOther(`${linkPage}?blad=baza`);
   }

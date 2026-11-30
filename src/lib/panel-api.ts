@@ -7,12 +7,14 @@ import {
   type RestaurantMembership,
 } from "@/lib/auth/service";
 import { STAFF_ROLES, type StaffRole, type StaffSession } from "@/lib/auth/types";
-import { getDb } from "@/lib/db";
+import { getDb, getPg } from "@/lib/db";
 import { FLOOR_ROLES, isFloorOpen } from "@/lib/floor/rules";
 import { httpMessages, jsonError, parseId } from "@/lib/http";
+import type { PgClient } from "@/lib/postgres-client";
 import { purgeEventGuestData } from "@/lib/privacy/service";
 import { isReadMethod, SUPPORT_ROLE } from "@/lib/support/rules";
 import { recordSupportAccess, type SupportTarget } from "@/lib/support/service";
+import { errorMessage, maybeOne } from "@/lib/sql";
 import { findTemplateRow } from "@/lib/templates/service";
 import type { DbClient } from "@/lib/supabase-client";
 import type { SupportAccessDto } from "@/types";
@@ -34,9 +36,12 @@ import type { SupportAccessDto } from "@/types";
 
 const MAX_INT4 = 2_147_483_647;
 
+// own-postgres (phases 2–3): `pg` (postgres.js) for the ported services next to `db` (supabase-js) for the rest; both
+// must be configured (else the same 503 / null as without a database).
 export interface PanelApi {
   staff: StaffSession;
   db: DbClient;
+  pg: PgClient;
 }
 
 // What a page or route opened: the restaurant (or the event) with the role it is seen with, and `support` when the
@@ -53,10 +58,11 @@ export function panelApi(locals: App.Locals): PanelApi | Response {
     return jsonError(401, authMessages(locals.locale).noSession);
   }
   const db = getDb();
-  if (!db) {
+  const pg = getPg();
+  if (!db || !pg) {
     return jsonError(503, httpMessages(locals.locale).noDatabase);
   }
-  return { staff: locals.staff, db };
+  return { staff: locals.staff, db, pg };
 }
 
 // Restaurant and event ids are int4: anything else is "unknown" (never a database error).
@@ -86,7 +92,7 @@ export function panelPlatformApi(locals: App.Locals): PanelApi | Response {
 async function supportAccess(
   locals: App.Locals,
   staff: StaffSession,
-  db: DbClient,
+  db: PgClient,
   target: SupportTarget,
   roles: readonly StaffRole[],
 ) {
@@ -106,23 +112,24 @@ export async function findPanelRestaurant(
   roles: readonly StaffRole[] = STAFF_ROLES,
 ): Promise<PanelRestaurant | null> {
   const db = getDb();
+  const pg = getPg();
   const staff = locals.staff;
-  if (!staff || !db) {
+  if (!staff || !db || !pg) {
     return null;
   }
   const id = parseIntId(idParam);
   if (id === null) {
     return null;
   }
-  const membership = await findRestaurantMembership(db, staff.accountId, id);
+  const membership = await findRestaurantMembership(pg, staff.accountId, id);
   if (membership) {
-    return roles.includes(membership.role) ? { staff, db, ...membership, support: null } : null;
+    return roles.includes(membership.role) ? { staff, db, pg, ...membership, support: null } : null;
   }
-  const support = await supportAccess(locals, staff, db, { restaurantId: id }, roles);
+  const support = await supportAccess(locals, staff, pg, { restaurantId: id }, roles);
   if (!support) {
     return null;
   }
-  return { staff, db, restaurant: support.restaurant, role: SUPPORT_ROLE, support: support.support };
+  return { staff, db, pg, restaurant: support.restaurant, role: SUPPORT_ROLE, support: support.support };
 }
 
 export async function panelRestaurantApi(
@@ -146,28 +153,30 @@ export async function findPanelEvent(
   roles: readonly StaffRole[] = STAFF_ROLES,
 ): Promise<PanelEvent | null> {
   const db = getDb();
+  const pg = getPg();
   const staff = locals.staff;
-  if (!staff || !db) {
+  if (!staff || !db || !pg) {
     return null;
   }
   const id = parseIntId(idParam);
   if (id === null) {
     return null;
   }
-  const membership = await findEventMembership(db, staff.accountId, id);
+  const membership = await findEventMembership(pg, staff.accountId, id);
   if (membership) {
-    return roles.includes(membership.role) ? { staff, db, ...membership, support: null } : null;
+    return roles.includes(membership.role) ? { staff, db, pg, ...membership, support: null } : null;
   }
-  const support = await supportAccess(locals, staff, db, { eventId: id }, roles);
+  const support = await supportAccess(locals, staff, pg, { eventId: id }, roles);
   if (!support?.event) {
     return null;
   }
   // privacy-retention (S-26): support mode reads past findEventMembership, so it applies the retention itself — an
   // event past its term loses its guests' data before the admin's read (the policy acts, not the admin).
-  await purgeEventGuestData(db, support.event.id, new Date());
+  await purgeEventGuestData(pg, support.event.id, new Date());
   return {
     staff,
     db,
+    pg,
     restaurant: support.restaurant,
     role: SUPPORT_ROLE,
     event: support.event,
@@ -197,19 +206,20 @@ export async function findMemberEvent(
   roles: readonly StaffRole[] = STAFF_ROLES,
 ): Promise<PanelEvent | null> {
   const db = getDb();
+  const pg = getPg();
   const staff = locals.staff;
-  if (!staff || !db) {
+  if (!staff || !db || !pg) {
     return null;
   }
   const id = parseIntId(idParam);
   if (id === null) {
     return null;
   }
-  const membership = await findEventMembership(db, staff.accountId, id);
+  const membership = await findEventMembership(pg, staff.accountId, id);
   if (!membership || !roles.includes(membership.role)) {
     return null;
   }
-  return { staff, db, ...membership, support: null };
+  return { staff, db, pg, ...membership, support: null };
 }
 
 export async function panelMemberEventApi(
@@ -236,7 +246,7 @@ export async function findPanelTemplate(
   roles: readonly StaffRole[] = STAFF_ROLES,
 ): Promise<PanelTemplate | null> {
   const db = getDb();
-  if (!locals.staff || !db) {
+  if (!locals.staff || !db || !getPg()) {
     return null;
   }
   const id = parseIntId(idParam);
@@ -275,32 +285,34 @@ export async function findFloorEvent(
   now: Date = new Date(),
 ): Promise<PanelFloorEvent | null> {
   const db = getDb();
+  const pg = getPg();
   const staff = locals.staff;
-  if (!staff || !db) {
+  if (!staff || !db || !pg) {
     return null;
   }
   const id = parseIntId(idParam);
   if (id === null) {
     return null;
   }
-  const membership = await findEventMembership(db, staff.accountId, id);
+  const membership = await findEventMembership(pg, staff.accountId, id);
   if (!membership || !FLOOR_ROLES.includes(membership.role)) {
     return null;
   }
-  const { data, error } = await db
-    .from("event")
-    .select("event_date, archived_at")
-    .eq("id", id)
-    .eq("restaurant_id", membership.event.restaurantId)
-    .eq("is_template", false)
-    .maybeSingle();
-  if (error) {
-    throw new Error(`Nie udało się odczytać dnia wydarzenia: ${error.message}`);
-  }
+  const data = await pg<{ event_date: string; archived_at: string | null }[]>`
+    select event_date, archived_at
+      from public.event
+      where id = ${id}
+        and restaurant_id = ${membership.event.restaurantId}
+        and is_template = false
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => {
+      throw new Error(`Nie udało się odczytać dnia wydarzenia: ${errorMessage(error)}`);
+    });
   if (!data || !isFloorOpen(data.event_date, data.archived_at, now)) {
     return null;
   }
-  return { staff, db, ...membership, support: null, date: data.event_date };
+  return { staff, db, pg, ...membership, support: null, date: data.event_date };
 }
 
 export async function panelFloorApi(

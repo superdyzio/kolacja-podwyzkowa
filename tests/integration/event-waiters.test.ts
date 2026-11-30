@@ -17,7 +17,7 @@ import {
 } from "@/lib/event-waiters";
 import type { DbClient } from "@/lib/supabase-client";
 import type { EventWaiterIssuedDto } from "@/types";
-import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, testTag, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, testTag, type TestEvent } from "./helpers";
 
 // event-waiter-access (S-21b): per-event waiters — the expiry instant, adding and its refusals, the one-time link and
 // code (consumed together, only inside the floor window), the code throttle, the session, logout, revoke and the
@@ -38,7 +38,7 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
   const today = platformToday(now);
 
   async function eventOn(restaurantId: number, date: string, label: string): Promise<number> {
-    const result = await createEvent(db, { restaurantId, name: `Kelnerzy ${label} ${tag}`, date });
+    const result = await createEvent(localPg(), { restaurantId, name: `Kelnerzy ${label} ${tag}`, date });
     if (result.status !== "created") {
       throw new Error("Nie udało się utworzyć wydarzenia.");
     }
@@ -62,7 +62,7 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
     db = localDb();
     event = await createTestEvent(db, "kelnerzy");
     other = await createTestEvent(db, "kelnerzy-b");
-    const account = await createStaffAccount(db, { email: `kelnerzy-${tag}@test.stolik` });
+    const account = await createStaffAccount(localPg(), { email: `kelnerzy-${tag}@test.stolik` });
     if (account.status === "invalid-email") {
       throw new Error("Nie udało się założyć konta.");
     }

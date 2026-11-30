@@ -1,6 +1,7 @@
 import { compareTableNames } from "@/lib/venue/rules";
 import { generateAccessKey, organizerPath, restaurantPath, tvPath } from "@/lib/access";
 import { createEvent } from "@/lib/event";
+import type { PgClient } from "@/lib/postgres-client";
 import { createEventFromTemplate } from "@/lib/templates/service";
 import type { DbClient } from "@/lib/supabase-client";
 import type { EventCardDto, EventSummaryDto, RestaurantEventListDto } from "@/types";
@@ -117,15 +118,17 @@ export type CreateRestaurantEventResult =
 // A new event of the restaurant (with the starter question base, like every new event). The input is validated.
 // venue-templates (S-15): with `templateId` the event starts with a copy of that template's venue (one transaction);
 // a template of another restaurant or an unknown one → "restaurant-not-found" (the route's identical 404).
+// own-postgres (phases 2–3): `pg` for the already ported createEvent / starter questions, until this area is ported.
 export async function createRestaurantEvent(
   db: DbClient,
+  pg: PgClient,
   restaurantId: number,
   input: { name: string; date: string; expectedGuests: number | null; templateId?: number | null },
   now: Date,
 ): Promise<CreateRestaurantEventResult> {
   let eventId: number;
   if (input.templateId !== undefined && input.templateId !== null) {
-    const fromTemplate = await createEventFromTemplate(db, restaurantId, input.templateId, {
+    const fromTemplate = await createEventFromTemplate(db, pg, restaurantId, input.templateId, {
       name: input.name,
       date: input.date,
       expectedGuests: input.expectedGuests,
@@ -135,7 +138,7 @@ export async function createRestaurantEvent(
     }
     eventId = fromTemplate.eventId;
   } else {
-    const created = await createEvent(db, {
+    const created = await createEvent(pg, {
       restaurantId,
       name: input.name,
       date: input.date,

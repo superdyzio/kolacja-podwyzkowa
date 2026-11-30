@@ -1,3 +1,4 @@
+import type { PgClient } from "@/lib/postgres-client";
 import { loadStarterQuestions } from "@/lib/questions/service";
 import { getSeatOccupancy } from "@/lib/seating/service";
 import type { DbClient } from "@/lib/supabase-client";
@@ -155,9 +156,11 @@ export async function deleteVenueTemplate(
 }
 
 // A new event of the restaurant with a copy of the template's venue (one transaction), then — best effort, like every
-// new event (createEvent) — the starter questions. The input is validated.
+// new event (createEvent) — the starter questions. The input is validated. own-postgres (phases 2–3): `pg` only for
+// the already ported loadStarterQuestions, until this area is ported.
 export async function createEventFromTemplate(
   db: DbClient,
+  pg: PgClient,
   restaurantId: number,
   templateId: number,
   input: { name: string; date: string; expectedGuests: number | null },
@@ -176,7 +179,7 @@ export async function createEventFromTemplate(
     fail("utworzyć wydarzenia z szablonu", error.message);
   }
   try {
-    await loadStarterQuestions(db, data);
+    await loadStarterQuestions(pg, data);
   } catch (seedError) {
     // eslint-disable-next-line no-console -- the only trace of a failed seed (server logs); the event itself is fine
     console.error("Nie udało się wczytać bazy startowej pytań:", seedError);

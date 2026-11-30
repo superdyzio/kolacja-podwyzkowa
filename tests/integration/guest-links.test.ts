@@ -19,6 +19,7 @@ import {
   deleteTestSnapshots,
   hasLocalDb,
   localDb,
+  localPg,
   readGuestAccessEnabled,
   readGuestKeys,
   releaseTestEvent,
@@ -104,7 +105,7 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
     await writeGuestAccessEnabled(db, event.id, true);
     const before = await readGuestKeys(db, [g1, g2]);
     const oldKey = before.get(g1) ?? "";
-    expect((await resolveAccess(db, "guest", oldKey))?.role).toBe("guest");
+    expect((await resolveAccess(localPg(), "guest", oldKey))?.role).toBe("guest");
 
     const result = await revokeGuestKey(db, event.id, g1);
     if (result.status !== "revoked") {
@@ -112,8 +113,8 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
     }
     expect(isWellFormedAccessKey(result.key)).toBe(true);
     expect(result.key).not.toBe(oldKey);
-    expect(await resolveAccess(db, "guest", oldKey)).toBeNull();
-    expect(await resolveAccess(db, "guest", result.key)).toMatchObject({ role: "guest", guest: { id: g1 } });
+    expect(await resolveAccess(localPg(), "guest", oldKey)).toBeNull();
+    expect(await resolveAccess(localPg(), "guest", result.key)).toMatchObject({ role: "guest", guest: { id: g1 } });
 
     const after = await readGuestKeys(db, [g1, g2]);
     expect(after.get(g1)).toBe(result.key);

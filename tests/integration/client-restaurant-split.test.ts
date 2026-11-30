@@ -12,7 +12,7 @@ import {
   setEventPrice,
 } from "@/lib/orders";
 import type { DbClient } from "@/lib/supabase-client";
-import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
 
 // The client / venue split (client-restaurant-split, S-14) against the local DB: the „Lokal prowadzi” switch on the
 // event card and in the organizer access, and the organizer access the panel builds for its own event only. The suite
@@ -39,7 +39,7 @@ describe.skipIf(!hasLocalDb)("client / venue split", () => {
     expect(await updateEvent(db, a.restaurantId, a.id, { venueLeads: true })).toBe("updated");
     const card = await getEventCard(db, a.restaurantId, a.id, new Date());
     expect(card?.venueLeads).toBe(true);
-    const access = await resolveAccess(db, "organizer", a.organizerKey);
+    const access = await resolveAccess(localPg(), "organizer", a.organizerKey);
     expect(access?.role === "organizer" && access.event.venueLeads).toBe(true);
     expect(await updateEvent(db, a.restaurantId, a.id, { venueLeads: false })).toBe("updated");
     expect((await getEventCard(db, a.restaurantId, a.id, new Date()))?.venueLeads).toBe(false);
@@ -53,10 +53,10 @@ describe.skipIf(!hasLocalDb)("client / venue split", () => {
 
   it("builds the organizer access of its own event only", async () => {
     if (!a || !b) throw new Error("no event");
-    const access = await getClientAccess(db, a.restaurantId, a.id);
-    expect(access).toEqual(await resolveAccess(db, "organizer", a.organizerKey));
-    expect(await getClientAccess(db, a.restaurantId, b.id)).toBeNull();
-    expect(await getClientAccess(db, b.restaurantId, 2_000_000_000)).toBeNull();
+    const access = await getClientAccess(localPg(), a.restaurantId, a.id);
+    expect(access).toEqual(await resolveAccess(localPg(), "organizer", a.organizerKey));
+    expect(await getClientAccess(localPg(), a.restaurantId, b.id)).toBeNull();
+    expect(await getClientAccess(localPg(), b.restaurantId, 2_000_000_000)).toBeNull();
   });
 
   it("prices lines by name per event and lets the venue set every line of a name at once", async () => {

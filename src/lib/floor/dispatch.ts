@@ -6,6 +6,7 @@ import { clientRouteHandler } from "@/lib/client-routes/table";
 import { jsonError, jsonResponse, parseId, readJsonBody } from "@/lib/http";
 import { getOrderBoard, markOrderPieces, orderMessages } from "@/lib/orders";
 import { denied } from "@/lib/panel-api";
+import type { PgClient } from "@/lib/postgres-client";
 import type { DbClient } from "@/lib/supabase-client";
 import { floorRouteAllows } from "./rules";
 
@@ -21,12 +22,15 @@ const DeliveredBody = z.strictObject({ delivered: z.boolean() });
 
 export async function runFloorRoute({
   db,
+  pg,
   event,
   locals,
   path,
   request,
 }: {
   db: DbClient;
+  // own-postgres (phases 2–3): the ported client, for getClientAccess.
+  pg: PgClient;
   event: { id: number; restaurantId: number };
   locals: App.Locals;
   path: string | undefined;
@@ -59,7 +63,7 @@ export async function runFloorRoute({
   if (!handler) {
     return denied(locals);
   }
-  const access = await getClientAccess(db, event.restaurantId, event.id);
+  const access = await getClientAccess(pg, event.restaurantId, event.id);
   if (!access) {
     return denied(locals);
   }

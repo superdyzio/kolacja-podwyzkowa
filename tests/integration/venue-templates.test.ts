@@ -24,7 +24,7 @@ import {
   renameVenueTemplate,
 } from "@/lib/templates/service";
 import { getVenue } from "@/lib/venue/service";
-import { createTestEvent, hasLocalDb, localDb, readEventKeys, testTag, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, localPg, readEventKeys, testTag, type TestEvent } from "./helpers";
 
 // venue-templates (S-15): templates are event rows with is_template. Copies share no rows with their source, the update
 // matches rooms and tables by name, and no key, list, counter or event guard ever sees a template. Cleanup: every
@@ -57,11 +57,11 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
   beforeAll(async () => {
     db = localDb();
     event = await createTestEvent(db, "szablony");
-    otherRestaurant = (await createRestaurant(db, `Restauracja obca ${tag}`)).id;
-    const account = await createStaffAccount(db, { email: `szablony-${tag}@test.stolik` });
+    otherRestaurant = (await createRestaurant(localPg(), `Restauracja obca ${tag}`)).id;
+    const account = await createStaffAccount(localPg(), { email: `szablony-${tag}@test.stolik` });
     if (account.status !== "created") throw new Error(account.status);
     accountId = account.id;
-    await addRestaurantMember(db, event.restaurantId, accountId, "owner");
+    await addRestaurantMember(localPg(), event.restaurantId, accountId, "owner");
 
     const plan = await db
       .from("venue_plan")
@@ -179,11 +179,11 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
     expect(data.find((row) => row.id === event.restaurantId)?.event_count).toBe(1);
 
     const keys = await readEventKeys(db, templateId);
-    expect(await resolveAccess(db, "organizer", keys.organizerKey)).toBeNull();
-    expect(await resolveAccess(db, "tv", keys.tvKey)).toBeNull();
-    expect(await resolveAccess(db, "restaurant", keys.restaurantKey)).toBeNull();
-    expect(await findEventMembership(db, accountId, templateId)).toBeNull();
-    expect((await findEventMembership(db, accountId, event.id))?.event.id).toBe(event.id);
+    expect(await resolveAccess(localPg(), "organizer", keys.organizerKey)).toBeNull();
+    expect(await resolveAccess(localPg(), "tv", keys.tvKey)).toBeNull();
+    expect(await resolveAccess(localPg(), "restaurant", keys.restaurantKey)).toBeNull();
+    expect(await findEventMembership(localPg(), accountId, templateId)).toBeNull();
+    expect((await findEventMembership(localPg(), accountId, event.id))?.event.id).toBe(event.id);
 
     // A template never gets the guests' switch (DB check).
     const switched = await db.from("event").update({ guest_access_enabled: true }).eq("id", templateId);
@@ -195,20 +195,25 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
   });
 
   it("the admin's support path never opens a template as an event (and writes no log row for it)", async () => {
-    const created = await createStaffAccount(db, { email: `szablony-admin-${tag}@test.stolik`, isPlatformAdmin: true });
+    const created = await createStaffAccount(localPg(), {
+      email: `szablony-admin-${tag}@test.stolik`,
+      isPlatformAdmin: true,
+    });
     if (created.status !== "created") throw new Error(created.status);
     adminId = created.id;
-    const link = await issueStaffToken(db, created.id, "invite");
+    const link = await issueStaffToken(localPg(), created.id, "invite");
     if (link.status !== "issued") throw new Error("link");
     const password = "haslo-szablonow-123";
-    const redeemed = await redeemStaffToken(db, link.token, { password, repeat: password });
+    const redeemed = await redeemStaffToken(localPg(), link.token, { password, repeat: password });
     if (redeemed.status !== "ok") throw new Error(redeemed.status);
-    const session = await getSession(db, redeemed.session.token);
+    const session = await getSession(localPg(), redeemed.session.token);
     if (!session) throw new Error("session");
-    expect((await beginSupport(db, session, event.restaurantId, "Sprawdzenie szablonów")).status).toBe("entered");
+    expect((await beginSupport(localPg(), session, event.restaurantId, "Sprawdzenie szablonów")).status).toBe(
+      "entered",
+    );
     const request = { method: "GET", path: "/api/panel/events/x" };
-    expect(await recordSupportAccess(db, session.sessionId, { eventId: templateId }, request)).toBeNull();
-    expect((await recordSupportAccess(db, session.sessionId, { eventId: event.id }, request))?.event?.id).toBe(
+    expect(await recordSupportAccess(localPg(), session.sessionId, { eventId: templateId }, request)).toBeNull();
+    expect((await recordSupportAccess(localPg(), session.sessionId, { eventId: event.id }, request))?.event?.id).toBe(
       event.id,
     );
     const rows = await db.from("support_log").select("kind, event_id").eq("restaurant_id", event.restaurantId);
@@ -287,7 +292,7 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
   });
 
   it("creates an event from a template with a copy of its room and the starter questions", async () => {
-    const created = await createEventFromTemplate(db, event.restaurantId, templateId, {
+    const created = await createEventFromTemplate(db, localPg(), event.restaurantId, templateId, {
       name: `Z szablonu ${tag}`,
       date: "2026-12-12",
       expectedGuests: 40,
@@ -304,6 +309,7 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
     expect(questions.count).toBeGreaterThan(0);
     const card = await createRestaurantEvent(
       db,
+      localPg(),
       event.restaurantId,
       { name: `Z szablonu przez panel ${tag}`, date: "2026-12-13", expectedGuests: null, templateId },
       NOW,
@@ -317,14 +323,14 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
       status: "created",
     });
     expect(
-      await createEventFromTemplate(db, otherRestaurant, templateId, {
+      await createEventFromTemplate(db, localPg(), otherRestaurant, templateId, {
         name: "x",
         date: "2026-12-12",
         expectedGuests: null,
       }),
     ).toEqual({ status: "not-found" });
     expect(
-      await createEventFromTemplate(db, event.restaurantId, event.id, {
+      await createEventFromTemplate(db, localPg(), event.restaurantId, event.id, {
         name: "x",
         date: "2026-12-12",
         expectedGuests: null,

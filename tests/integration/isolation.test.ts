@@ -51,6 +51,7 @@ import {
   hasLocalDb,
   localDb,
   localDbEnv,
+  localPg,
   readGuestKeys,
   releaseTestEvent,
   testTag,
@@ -451,7 +452,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
         ["restaurant", event.restaurantKey],
         ["guest", guestKey],
       ] as const) {
-        expect((await resolveAccess(db, role, key))?.event.id).toBe(event.id);
+        expect((await resolveAccess(localPg(), role, key))?.event.id).toBe(event.id);
       }
     }
   });

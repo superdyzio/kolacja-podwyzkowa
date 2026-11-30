@@ -83,9 +83,10 @@ export function parsePasswordHash(stored: string): ParsedHash | null {
 }
 
 // A valid hash of a random password nobody knows, verified when there is no usable stored hash (equal timing).
+const DUMMY_SALT = "a2FsYWN6eWEtcG9kd3l6a293YQ==";
 const DUMMY: ParsedHash = {
   params: DEFAULT_SCRYPT_PARAMS,
-  salt: Buffer.from("a2FsYWN6eWEtcG9kd3l6a293YQ==", "base64"),
+  salt: Buffer.from(DUMMY_SALT, "base64"),
   key: Buffer.alloc(KEY_BYTES, 7),
 };
 

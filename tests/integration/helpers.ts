@@ -1,5 +1,6 @@
 import { createEvent, createRestaurant } from "@/lib/event";
 import { createServiceClient, type DbClient } from "@/lib/supabase-client";
+import { localPg } from "./local-pg";
 
 // Integration tests run only against a LOCAL Supabase (127.0.0.1 / localhost) so they can never touch a hosted
 // database, even if .env points at one. Without local credentials they are skipped (e.g. in the CI lint job).
@@ -71,11 +72,12 @@ export async function readEventKeys(
 }
 
 // A fresh restaurant with one event (with the starter questions, like every new event); remove with
-// releaseTestEvent().
-export async function createTestEvent(db: DbClient, label = "test"): Promise<TestEvent> {
+// releaseTestEvent(). own-postgres (phases 2–3): created through the ported event.ts on localPg() (the same local
+// database); the supabase client parameter stays until the tests move in phase 3.
+export async function createTestEvent(_db: DbClient, label = "test"): Promise<TestEvent> {
   const tag = testTag();
-  const restaurant = await createRestaurant(db, `Restauracja ${label} ${tag}`);
-  const result = await createEvent(db, { restaurantId: restaurant.id, name: `Wydarzenie ${label} ${tag}` });
+  const restaurant = await createRestaurant(localPg(), `Restauracja ${label} ${tag}`);
+  const result = await createEvent(localPg(), { restaurantId: restaurant.id, name: `Wydarzenie ${label} ${tag}` });
   if (result.status !== "created") {
     throw new Error("Nie udało się utworzyć testowego wydarzenia.");
   }

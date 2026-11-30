@@ -20,7 +20,7 @@ import {
 import { publishSeating, seatGuest } from "@/lib/seating";
 import type { DbClient } from "@/lib/supabase-client";
 import { createVenueTemplate } from "@/lib/templates";
-import { createTestSeating, hasLocalDb, localDb, readEventKeys, testTag } from "./helpers";
+import { createTestSeating, hasLocalDb, localDb, localPg, readEventKeys, testTag } from "./helpers";
 
 // privacy-retention (S-26; FR-040, NFR-019): the purge of one event's guest data (what goes, what stays), who is
 // eligible (the term in Warsaw days, templates never, other restaurants' terms), idempotence, the listing, the sweep's
@@ -38,7 +38,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
   const accountIds: number[] = [];
 
   async function restaurant(label: string, days?: number): Promise<number> {
-    const created = await createRestaurant(db, `Retencja ${label} ${tag}`);
+    const created = await createRestaurant(localPg(), `Retencja ${label} ${tag}`);
     restaurantIds.push(created.id);
     if (days !== undefined) {
       expect(await setRestaurantRetention(db, created.id, days)).toBe("updated");
@@ -47,7 +47,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
   }
 
   async function event(restaurantId: number, label: string, date: string): Promise<number> {
-    const result = await createEvent(db, { restaurantId, name: `Retencja ${label} ${tag}`, date });
+    const result = await createEvent(localPg(), { restaurantId, name: `Retencja ${label} ${tag}`, date });
     if (result.status !== "created") throw new Error(result.status);
     return result.event.id;
   }
@@ -174,16 +174,16 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
       guests.set(id, (await addGuest(id, `Gosc ${String(id)}`)).id);
     }
 
-    const listed = await listExpiredGuestDataEvents(db, NOW, { restaurantId: r, limit: 100 });
+    const listed = await listExpiredGuestDataEvents(localPg(), NOW, { restaurantId: r, limit: 100 });
     expect(listed).toEqual([archived, dayAfter]); // oldest first
 
     for (const id of [today, yesterday, lastDay]) {
-      const result = await purgeEventGuestData(db, id, NOW);
+      const result = await purgeEventGuestData(localPg(), id, NOW);
       expect(result.status).toBe("kept");
       expect(await count("guest", id)).toBe(1);
     }
-    expect((await purgeEventGuestData(db, template.template.id, NOW)).status).toBe("not-found");
-    expect((await purgeEventGuestData(db, 2_147_483_000, NOW)).status).toBe("not-found");
+    expect((await purgeEventGuestData(localPg(), template.template.id, NOW)).status).toBe("not-found");
+    expect((await purgeEventGuestData(localPg(), 2_147_483_000, NOW)).status).toBe("not-found");
     {
       const { data, error } = await db.from("event").select("guest_data_purged_at").eq("id", template.template.id);
       if (error) throw new Error(error.message);
@@ -191,18 +191,23 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     }
 
     // The batch takes the listed ones only, one transaction each.
-    const results = await purgeExpiredGuestData(db, NOW, { restaurantId: r, limit: 100 });
+    const results = await purgeExpiredGuestData(localPg(), NOW, { restaurantId: r, limit: 100 });
     expect(results.map((x) => [x.eventId, x.status, x.guests])).toEqual([
       [archived, "purged", 1],
       [dayAfter, "purged", 1],
     ]);
-    expect(await listExpiredGuestDataEvents(db, NOW, { restaurantId: r, limit: 100 })).toEqual([]);
+    expect(await listExpiredGuestDataEvents(localPg(), NOW, { restaurantId: r, limit: 100 })).toEqual([]);
     expect(await count("guest", today)).toBe(1);
     expect(await count("guest", archived)).toBe(0);
 
     // The limit and the yesterday-before-noon edge (the floor window): never purged.
-    expect(await listExpiredGuestDataEvents(db, new Date("2026-11-10T09:00:00Z"), { restaurantId: r })).toEqual([]);
-    const later = await listExpiredGuestDataEvents(db, new Date("2026-11-11T23:30:00Z"), { restaurantId: r, limit: 1 });
+    expect(await listExpiredGuestDataEvents(localPg(), new Date("2026-11-10T09:00:00Z"), { restaurantId: r })).toEqual(
+      [],
+    );
+    const later = await listExpiredGuestDataEvents(localPg(), new Date("2026-11-11T23:30:00Z"), {
+      restaurantId: r,
+      limit: 1,
+    });
     expect(later).toEqual([lastDay]);
   });
 
@@ -213,12 +218,12 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     const b = await event(long, "dlugi", "2026-11-08");
     await addGuest(a, "Krotki");
     await addGuest(b, "Dlugi");
-    expect(await listExpiredGuestDataEvents(db, NOW, { restaurantId: short })).toEqual([a]);
-    expect(await listExpiredGuestDataEvents(db, NOW, { restaurantId: long })).toEqual([]);
-    expect((await purgeEventGuestData(db, b, NOW)).status).toBe("kept");
+    expect(await listExpiredGuestDataEvents(localPg(), NOW, { restaurantId: short })).toEqual([a]);
+    expect(await listExpiredGuestDataEvents(localPg(), NOW, { restaurantId: long })).toEqual([]);
+    expect((await purgeEventGuestData(localPg(), b, NOW)).status).toBe("kept");
     // Shortening the term makes it eligible at once.
     expect(await setRestaurantRetention(db, long, 1)).toBe("updated");
-    expect((await purgeEventGuestData(db, b, NOW)).status).toBe("purged");
+    expect((await purgeEventGuestData(localPg(), b, NOW)).status).toBe("purged");
     // The other restaurant's event was not touched by that.
     expect(await count("guest", a)).toBe(1);
   });
@@ -292,7 +297,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     expect((await previewRetentionChange(db, r, 1, NOW))?.events).toBe(3); // recent too (+ 1 < today)
     // Purged events have nothing left to lose; an unknown restaurant has no preview. Asking purged nothing.
     expect(await count("guest", older)).toBe(1);
-    expect((await purgeEventGuestData(db, older, new Date("2026-12-31T12:00:00Z"))).status).toBe("purged");
+    expect((await purgeEventGuestData(localPg(), older, new Date("2026-12-31T12:00:00Z"))).status).toBe("purged");
     expect((await previewRetentionChange(db, r, 7, NOW))?.events).toBe(1);
     expect(await previewRetentionChange(db, 2_147_483_000, 7, NOW)).toBeNull();
     expect(await count("guest", oldest)).toBe(1);
@@ -318,7 +323,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
       await addGuest(id, `Codzienny B ${String(id)}`);
     }
     // Batches of 2: three events in two batches, then an empty list.
-    const run = await runGuestRetentionJob(db, NOW, { restaurantId: r, batch: 2 });
+    const run = await runGuestRetentionJob(localPg(), NOW, { restaurantId: r, batch: 2 });
     expect(run).toEqual({
       events: 3,
       guests: 6,
@@ -334,16 +339,19 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
       expect(await count("guest", id)).toBe(0);
     }
     expect(await count("guest", kept)).toBe(2);
-    expect(await listExpiredGuestDataEvents(db, NOW, { restaurantId: r })).toEqual([]);
-    expect(await runGuestRetentionJob(db, NOW, { restaurantId: r })).toMatchObject({ events: 0, complete: true });
+    expect(await listExpiredGuestDataEvents(localPg(), NOW, { restaurantId: r })).toEqual([]);
+    expect(await runGuestRetentionJob(localPg(), NOW, { restaurantId: r })).toMatchObject({
+      events: 0,
+      complete: true,
+    });
     // A spent budget purges nothing (the next run goes on).
     await addGuest(expired[0], "Codzienny pozniej");
-    expect(await runGuestRetentionJob(db, NOW, { restaurantId: r, budgetMs: 0 })).toMatchObject({
+    expect(await runGuestRetentionJob(localPg(), NOW, { restaurantId: r, budgetMs: 0 })).toMatchObject({
       events: 0,
       complete: false,
     });
     expect(await count("guest", expired[0])).toBe(1);
-    expect(await runGuestRetentionJob(db, NOW, { restaurantId: r })).toMatchObject({ events: 1, guests: 1 });
+    expect(await runGuestRetentionJob(localPg(), NOW, { restaurantId: r })).toMatchObject({ events: 1, guests: 1 });
   });
 
   it("deletes every guest datum of the event and keeps the venue's records", async () => {
@@ -413,7 +421,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     expect(snapshotIds).toHaveLength(1);
     const logBefore = await supportLogCount();
 
-    const result = await purgeEventGuestData(db, eventId, NOW);
+    const result = await purgeEventGuestData(localPg(), eventId, NOW);
     expect(result).toEqual({
       eventId,
       status: "purged",
@@ -487,7 +495,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     expect(await supportLogCount()).toBe(logBefore);
 
     // Idempotent: nothing left → clean (no lock, same first date).
-    const again = await purgeEventGuestData(db, eventId, new Date("2026-11-20T10:00:00Z"));
+    const again = await purgeEventGuestData(localPg(), eventId, new Date("2026-11-20T10:00:00Z"));
     expect(again.status).toBe("clean");
     expect(again.purgedAt).toBe(result.purgedAt);
     const retention = await getEventRetention(db, eventId);
@@ -500,10 +508,10 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
 
     // A guest added after the purge makes it eligible again; the first purge date stays.
     await addGuest(eventId, "Spozniony");
-    expect(await listExpiredGuestDataEvents(db, NOW, { restaurantId: r })).toEqual([eventId]);
-    const third = await purgeEventGuestData(db, eventId, new Date("2026-11-21T10:00:00Z"));
+    expect(await listExpiredGuestDataEvents(localPg(), NOW, { restaurantId: r })).toEqual([eventId]);
+    const third = await purgeEventGuestData(localPg(), eventId, new Date("2026-11-21T10:00:00Z"));
     expect([third.status, third.guests, third.purgedAt]).toEqual(["purged", 1, result.purgedAt]);
-    expect(await listExpiredGuestDataEvents(db, NOW, { restaurantId: r })).toEqual([]);
+    expect(await listExpiredGuestDataEvents(localPg(), NOW, { restaurantId: r })).toEqual([]);
   });
 
   it("purges before a link key serves anything: the guest's key opens nothing afterwards", async () => {
@@ -515,25 +523,25 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     await setGuestAccess(live, true);
     await setGuestAccess(old, true);
 
-    const liveAccess = await resolveAccess(db, "guest", liveGuest.key, NOW);
+    const liveAccess = await resolveAccess(localPg(), "guest", liveGuest.key, NOW);
     expect(liveAccess?.role).toBe("guest");
     expect(await count("guest", live)).toBe(1);
 
-    expect(await resolveAccess(db, "guest", oldGuest.key, NOW)).toBeNull();
+    expect(await resolveAccess(localPg(), "guest", oldGuest.key, NOW)).toBeNull();
     expect(await count("guest", old)).toBe(0);
 
     // The client's, TV and tablet keys still open the event — with its guests gone.
     await addGuest(old, "Dopisany");
     const keys = await readEventKeys(db, old);
-    const organizer = await resolveAccess(db, "organizer", keys.organizerKey, NOW);
+    const organizer = await resolveAccess(localPg(), "organizer", keys.organizerKey, NOW);
     expect(organizer?.event.id).toBe(old);
     expect((await getGuestList(db, old)).guests).toEqual([]);
-    expect((await resolveAccess(db, "tv", keys.tvKey, NOW))?.event.id).toBe(old);
-    expect((await resolveAccess(db, "restaurant", keys.restaurantKey, NOW))?.event.id).toBe(old);
+    expect((await resolveAccess(localPg(), "tv", keys.tvKey, NOW))?.event.id).toBe(old);
+    expect((await resolveAccess(localPg(), "restaurant", keys.restaurantKey, NOW))?.event.id).toBe(old);
 
     // Inside the term the hook does not even call the database.
     expect(
-      await enforceGuestRetention(db, { eventId: live, eventDate: "2026-11-01", retentionDays: 30 }, NOW),
+      await enforceGuestRetention(localPg(), { eventId: live, eventDate: "2026-11-01", retentionDays: 30 }, NOW),
     ).toBeNull();
   });
 
@@ -541,18 +549,21 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     const r = await restaurant("panel", 30);
     const old = await event(r, "panel", "2026-09-01");
     await addGuest(old, "Panelowy");
-    const created = await createStaffAccount(db, { email: `retencja-${tag}@test.stolik`, displayName: "Retencja" });
+    const created = await createStaffAccount(localPg(), {
+      email: `retencja-${tag}@test.stolik`,
+      displayName: "Retencja",
+    });
     if (created.status !== "created") throw new Error(created.status);
     accountIds.push(created.id);
-    const outsider = await createStaffAccount(db, { email: `obcy-${tag}@test.stolik`, displayName: "Obcy" });
+    const outsider = await createStaffAccount(localPg(), { email: `obcy-${tag}@test.stolik`, displayName: "Obcy" });
     if (outsider.status !== "created") throw new Error(outsider.status);
     accountIds.push(outsider.id);
-    await addRestaurantMember(db, r, created.id, "manager");
+    await addRestaurantMember(localPg(), r, created.id, "manager");
 
-    expect(await findEventMembership(db, outsider.id, old, NOW)).toBeNull();
+    expect(await findEventMembership(localPg(), outsider.id, old, NOW)).toBeNull();
     expect(await count("guest", old)).toBe(1); // an outsider's request never reaches the hook
 
-    const membership = await findEventMembership(db, created.id, old, NOW);
+    const membership = await findEventMembership(localPg(), created.id, old, NOW);
     expect(membership?.event.id).toBe(old);
     expect(await count("guest", old)).toBe(0);
     const { data: account } = await db.from("staff_account").select("id").eq("id", created.id).throwOnError();
@@ -653,7 +664,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
 
     // After the purge: no guests, no published names, no notes; the bill stays.
     const later = new Date("2026-12-06T12:00:00Z");
-    expect((await purgeEventGuestData(db, eventId, later)).status).toBe("purged");
+    expect((await purgeEventGuestData(localPg(), eventId, later)).status).toBe("purged");
     const purged = await getEventExport(db, r, eventId, later);
     expect(purged?.guests).toEqual([]);
     expect(purged?.groups).toEqual([]);
@@ -670,11 +681,11 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     const { data: before } = await db.from("retention_sweep").select("last_run_at").eq("id", 1).single().throwOnError();
     try {
       await db.from("retention_sweep").update({ last_run_at: "2026-11-10T10:00:00Z" }).eq("id", 1).throwOnError();
-      expect(await claimRetentionSweep(db, new Date("2026-11-10T10:05:00Z"), 600_000)).toBe(false);
-      expect(await claimRetentionSweep(db, new Date("2026-11-10T10:10:00Z"), 600_000)).toBe(true);
-      expect(await claimRetentionSweep(db, new Date("2026-11-10T10:10:00Z"), 600_000)).toBe(false);
-      expect(await claimRetentionSweep(db, new Date("2026-11-10T10:19:59Z"), 600_000)).toBe(false);
-      expect(await claimRetentionSweep(db, new Date("2026-11-10T10:20:00Z"), 600_000)).toBe(true);
+      expect(await claimRetentionSweep(localPg(), new Date("2026-11-10T10:05:00Z"), 600_000)).toBe(false);
+      expect(await claimRetentionSweep(localPg(), new Date("2026-11-10T10:10:00Z"), 600_000)).toBe(true);
+      expect(await claimRetentionSweep(localPg(), new Date("2026-11-10T10:10:00Z"), 600_000)).toBe(false);
+      expect(await claimRetentionSweep(localPg(), new Date("2026-11-10T10:19:59Z"), 600_000)).toBe(false);
+      expect(await claimRetentionSweep(localPg(), new Date("2026-11-10T10:20:00Z"), 600_000)).toBe(true);
     } finally {
       await db
         .from("retention_sweep")

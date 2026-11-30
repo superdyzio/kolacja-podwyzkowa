@@ -29,7 +29,7 @@ const handle: APIRoute = async ({ locals, params, request }) => {
   if (!handler) {
     return denied(locals);
   }
-  const access = await getClientAccess(api.db, api.restaurant.id, api.template.id, true);
+  const access = await getClientAccess(api.pg, api.restaurant.id, api.template.id, true);
   if (!access) {
     return denied(locals);
   }

@@ -962,11 +962,11 @@ drafts and bumps the date).
 
 #### Automated
 
-- [x] 1.1 Baseline files exist (schema.sql, privileges.tsv, rpc-inventory.md)
-- [x] 1.2 Snapshot and driver tests pass
-- [x] 1.3 Full suite green
-- [x] 1.4 Lint, types and build pass
-- [x] 1.5 No native module or qrcode in the server bundle
+- [x] 1.1 Baseline files exist (schema.sql, privileges.tsv, rpc-inventory.md) — 808e577
+- [x] 1.2 Snapshot and driver tests pass — 808e577
+- [x] 1.3 Full suite green — 808e577
+- [x] 1.4 Lint, types and build pass — 808e577
+- [x] 1.5 No native module or qrcode in the server bundle — 808e577
 
 ### Phase 2: Port the app code
 

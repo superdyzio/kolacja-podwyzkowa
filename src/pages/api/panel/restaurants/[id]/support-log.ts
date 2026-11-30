@@ -16,5 +16,5 @@ export const GET: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  return jsonResponse(await getSupportLog(api.db, api.restaurant.id));
+  return jsonResponse(await getSupportLog(api.pg, api.restaurant.id));
 };

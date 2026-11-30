@@ -1,3 +1,5 @@
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage } from "@/lib/sql";
 import type { DbClient } from "@/lib/supabase-client";
 import type { QuestionCategory, QuestionDto, QuestionListDto, QuestionRow } from "@/types";
 import { isQuestionCategory, QUESTION_CATEGORIES } from "./categories";
@@ -188,18 +190,15 @@ export async function deleteQuestion(db: DbClient, eventId: number, id: number):
 
 // Adds every starter question that is not in the base yet (by text, in any category). Idempotent; never limited by
 // MAX_QUESTIONS (the starter base is small and known).
-export async function loadStarterQuestions(db: DbClient, eventId: number): Promise<{ added: number }> {
-  const { data, error } = await db
-    .from("question")
-    .upsert(
-      starterQuestionRows().map((row) => ({ ...row, event_id: eventId })),
-      { onConflict: ON_CONFLICT, ignoreDuplicates: true },
-    )
-    .select("id");
-  if (error) {
-    fail("wczytać bazy startowej pytań", error.message);
-  }
-  return { added: data.length };
+export async function loadStarterQuestions(db: PgClient, eventId: number): Promise<{ added: number }> {
+  const rows = starterQuestionRows().map((row) => ({ event_id: eventId, category: row.category, text: row.text }));
+  // `do nothing … returning` gives only the rows it inserted (what the ignoreDuplicates upsert returned).
+  const added = await db`
+    insert into public.question ${db(rows, "event_id", "category", "text")}
+    on conflict (event_id, text_key) do nothing
+    returning id
+  `.catch((error: unknown) => fail("wczytać bazy startowej pytań", errorMessage(error)));
+  return { added: added.length };
 }
 
 // Draws one question of the category (or of all), avoiding the drawer's recent ones; null when there is none.

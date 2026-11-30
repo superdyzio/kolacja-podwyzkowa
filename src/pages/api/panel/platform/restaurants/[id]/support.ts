@@ -30,11 +30,11 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
   if (!reason.ok) {
     return jsonError(400, supportMessages(locals.locale).reasonProblems[reason.problem]);
   }
-  const result = await beginSupport(api.db, api.staff, id, reason.reason);
+  const result = await beginSupport(api.pg, api.staff, id, reason.reason);
   if (result.status === "not-found") {
     return denied(locals);
   }
-  return jsonResponse({ restaurants: await listPlatformRestaurants(api.db), support: result.grant }, 201);
+  return jsonResponse({ restaurants: await listPlatformRestaurants(api.pg), support: result.grant }, 201);
 };
 
 export const DELETE: APIRoute = async ({ locals, params }) => {
@@ -46,10 +46,10 @@ export const DELETE: APIRoute = async ({ locals, params }) => {
   if (id === null) {
     return denied(locals);
   }
-  const restaurants = await listPlatformRestaurants(api.db);
+  const restaurants = await listPlatformRestaurants(api.pg);
   if (!restaurants.some((restaurant) => restaurant.id === id)) {
     return denied(locals);
   }
-  const ended = await endSupport(api.db, api.staff.sessionId, id);
+  const ended = await endSupport(api.pg, api.staff.sessionId, id);
   return jsonResponse({ restaurants, ended });
 };

@@ -22,8 +22,8 @@ export const PATCH: APIRoute = async ({ request, locals, params }) => {
   if (!body.ok) {
     return body.response;
   }
-  if ((await setRestaurantDisabled(api.db, id, body.data.disabled)) === "not-found") {
+  if ((await setRestaurantDisabled(api.pg, id, body.data.disabled)) === "not-found") {
     return denied(locals);
   }
-  return jsonResponse({ restaurants: await listPlatformRestaurants(api.db) });
+  return jsonResponse({ restaurants: await listPlatformRestaurants(api.pg) });
 };

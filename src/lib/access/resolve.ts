@@ -1,6 +1,7 @@
-import type { DbClient } from "@/lib/supabase-client";
 import { effectiveModules, type EventModules } from "@/lib/modules/rules";
+import type { PgClient } from "@/lib/postgres-client";
 import { enforceGuestRetention } from "@/lib/privacy/service";
+import { errorMessage, maybeOne } from "@/lib/sql";
 import { isWellFormedAccessKey } from "./keys";
 import { parseAccessPath, type AccessRole } from "./paths";
 
@@ -75,23 +76,39 @@ export function modulesOf(row: {
 // privacy-retention (S-26; NFR-019): every branch reads the event's date and its restaurant's retention term in the
 // same query; an event past its term is purged (enforceGuestRetention) BEFORE the access is returned, so nothing of
 // its guests is ever served. A guest's key then opens nothing (the guest no longer exists — the identical denial).
-const RETENTION_COLUMNS = "event_date, restaurant(guest_retention_days)";
-
 interface RetentionColumns {
-  id: number;
+  event_id: number;
   event_date: string;
-  restaurant: { guest_retention_days: number };
+  guest_retention_days: number;
+}
+
+interface ModuleColumns {
+  modules_available: string[];
+  modules_enabled: string[];
+  modules_unlocked: string[];
 }
 
 function retentionRow(event: RetentionColumns) {
-  return { eventId: event.id, eventDate: event.event_date, retentionDays: event.restaurant.guest_retention_days };
+  return { eventId: event.event_id, eventDate: event.event_date, retentionDays: event.guest_retention_days };
 }
+
+// The one row of a key lookup, or null. ANY failure — a refused connection or credentials included — is an
+// AccessLookupError (→ 500), never the denial.
+async function lookup<T>(query: Promise<readonly T[]>): Promise<T | null> {
+  try {
+    return maybeOne(await query);
+  } catch (error) {
+    throw new AccessLookupError(errorMessage(error));
+  }
+}
+
+type EventKeyRow = RetentionColumns & ModuleColumns & { name: string };
 
 // Returns null only when no event matches the key. A DB error throws (→ 500), so a misconfigured service key never
 // masquerades as "brak dostępu". A venue template (venue-templates, S-15: an event row with is_template) has keys from
 // the column defaults but never opens: every branch filters it out, so its keys get the identical denial.
 export async function resolveAccess(
-  db: DbClient,
+  db: PgClient,
   role: AccessRole,
   key: string,
   now: Date = new Date(),
@@ -102,17 +119,16 @@ export async function resolveAccess(
 
   switch (role) {
     case "organizer": {
-      const { data, error } = await db
-        .from("event")
-        .select(
-          `id, name, organizer_key, tv_key, restaurant_key, venue_leads, modules_available, modules_enabled, modules_unlocked, ${RETENTION_COLUMNS}`,
-        )
-        .eq("organizer_key", key)
-        .eq("is_template", false)
-        .maybeSingle();
-      if (error) {
-        throw new AccessLookupError(error.message);
-      }
+      const data = await lookup(
+        db<(EventKeyRow & { organizer_key: string; tv_key: string; restaurant_key: string; venue_leads: boolean })[]>`
+          select e.id as event_id, e.name, e.organizer_key, e.tv_key, e.restaurant_key, e.venue_leads,
+                 e.modules_available, e.modules_enabled, e.modules_unlocked, e.event_date, r.guest_retention_days
+            from public.event e
+            join public.restaurant r on r.id = e.restaurant_id
+            where e.organizer_key = ${key}
+              and e.is_template = false
+        `,
+      );
       if (!data) {
         return null;
       }
@@ -120,7 +136,7 @@ export async function resolveAccess(
       return {
         role: "organizer",
         event: {
-          id: data.id,
+          id: data.event_id,
           name: data.name,
           organizerKey: data.organizer_key,
           tvKey: data.tv_key,
@@ -131,64 +147,66 @@ export async function resolveAccess(
       };
     }
     case "tv": {
-      const { data, error } = await db
-        .from("event")
-        .select(`id, name, modules_available, modules_enabled, modules_unlocked, ${RETENTION_COLUMNS}`)
-        .eq("tv_key", key)
-        .eq("is_template", false)
-        .maybeSingle();
-      if (error) {
-        throw new AccessLookupError(error.message);
-      }
+      const data = await lookup(
+        db<EventKeyRow[]>`
+          select e.id as event_id, e.name, e.modules_available, e.modules_enabled, e.modules_unlocked, e.event_date,
+                 r.guest_retention_days
+            from public.event e
+            join public.restaurant r on r.id = e.restaurant_id
+            where e.tv_key = ${key}
+              and e.is_template = false
+        `,
+      );
       if (!data) {
         return null;
       }
       await enforceGuestRetention(db, retentionRow(data), now);
-      return { role: "tv", event: { id: data.id, name: data.name, modules: modulesOf(data) } };
+      return { role: "tv", event: { id: data.event_id, name: data.name, modules: modulesOf(data) } };
     }
     case "restaurant": {
-      const { data, error } = await db
-        .from("event")
-        .select(`id, name, modules_available, modules_enabled, modules_unlocked, ${RETENTION_COLUMNS}`)
-        .eq("restaurant_key", key)
-        .eq("is_template", false)
-        .maybeSingle();
-      if (error) {
-        throw new AccessLookupError(error.message);
-      }
+      const data = await lookup(
+        db<EventKeyRow[]>`
+          select e.id as event_id, e.name, e.modules_available, e.modules_enabled, e.modules_unlocked, e.event_date,
+                 r.guest_retention_days
+            from public.event e
+            join public.restaurant r on r.id = e.restaurant_id
+            where e.restaurant_key = ${key}
+              and e.is_template = false
+        `,
+      );
       if (!data) {
         return null;
       }
       await enforceGuestRetention(db, retentionRow(data), now);
       return {
         role: "restaurant",
-        event: { id: data.id, name: data.name, date: data.event_date, modules: modulesOf(data) },
+        event: { id: data.event_id, name: data.name, date: data.event_date, modules: modulesOf(data) },
       };
     }
     case "guest": {
-      // One round trip: the guest by key with the event's switch embedded (every guest poll pays this lookup).
-      const { data, error } = await db
-        .from("guest")
-        .select(
-          `id, display_name, event(id, name, guest_access_enabled, is_template, modules_available, modules_enabled, modules_unlocked, ${RETENTION_COLUMNS})`,
-        )
-        .eq("access_key", key)
-        .maybeSingle();
-      if (error) {
-        throw new AccessLookupError(error.message);
-      }
+      // One round trip: the guest by key with the event's switch joined (every guest poll pays this lookup).
+      const data = await lookup(
+        db<(EventKeyRow & { id: number; display_name: string; guest_access_enabled: boolean; is_template: boolean })[]>`
+          select g.id, g.display_name, e.id as event_id, e.name, e.guest_access_enabled, e.is_template,
+                 e.modules_available, e.modules_enabled, e.modules_unlocked, e.event_date, r.guest_retention_days
+            from public.guest g
+            join public.event e on e.id = g.event_id
+            join public.restaurant r on r.id = e.restaurant_id
+            where g.access_key = ${key}
+        `,
+      );
       // venue-templates: a template never has guests (nor the switch, a DB check), and never opens anyway.
-      if (!data?.event.guest_access_enabled || data.event.is_template) {
+      if (!data?.guest_access_enabled || data.is_template) {
         return null;
       }
       // privacy-retention: past its term the event's guests are deleted now — this one included.
-      const purge = await enforceGuestRetention(db, retentionRow(data.event), now);
+      const purge = await enforceGuestRetention(db, retentionRow(data), now);
       if (purge && purge.status !== "kept") {
         return null;
       }
       return {
         role: "guest",
-        event: { id: data.event.id, name: data.event.name, modules: modulesOf(data.event) },
+        event: { id: data.event_id, name: data.name, modules: modulesOf(data) },
         guest: { id: data.id, displayName: data.display_name },
       };
     }
@@ -197,7 +215,7 @@ export async function resolveAccess(
 
 // Decides what the middleware does with a request path: public routes pass through; keyed routes are granted only
 // for a matching key of the right role. Malformed, unknown and cross-role keys get the same denial.
-export async function decideAccess(db: DbClient | null, pathname: string): Promise<AccessDecision> {
+export async function decideAccess(db: PgClient | null, pathname: string): Promise<AccessDecision> {
   const path = parseAccessPath(pathname);
   if (!path) {
     return { kind: "public" };

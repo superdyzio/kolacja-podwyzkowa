@@ -85,6 +85,27 @@ export async function rpcVoid(db: PgQueryable, name: string, args: RpcArgs = {})
   return null;
 }
 
+// ---- Errors ----------------------------------------------------------------------------------------------------------
+// A query throws (PostgREST's `{ error }` is gone): services catch, test these and re-throw their own error class.
+
+// The text of whatever was thrown: a PostgresError's server message (a RAISE's own text, e.g. "ACCOUNT_NOT_FOUND"), a
+// connection failure's, or a `{ message }` object's.
+export function errorMessage(error: unknown): string {
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
+    return error.message;
+  }
+  return String(error);
+}
+
+// The SQLSTATE of a PostgresError ("23505", "23503", "P0001", …), else null (a connection error's `code` such as
+// "ECONNREFUSED" is not one).
+export function sqlState(error: unknown): string | null {
+  if (typeof error === "object" && error !== null && "code" in error && typeof error.code === "string") {
+    return /^[0-9A-Z]{5}$/.test(error.code) ? error.code : null;
+  }
+  return null;
+}
+
 // Exactly one row, like supabase-js `.single()`; 0 or more rows throw.
 export function one<T>(rows: readonly T[]): T {
   if (rows.length !== 1) {

@@ -8,6 +8,7 @@ import {
   hasLocalDb,
   localDb,
   localDbEnv,
+  localPg,
   readGuestAccessEnabled,
   readGuestKeys,
   releaseTestEvent,
@@ -94,9 +95,9 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
   describe("access matrix", () => {
     it("denies a guest key while guest access is off", async () => {
       await writeGuestAccessEnabled(db, event.id, false);
-      expect(await resolveAccess(db, "guest", keys[0])).toBeNull();
-      expect(await decideAccess(db, `/g/${keys[0]}`)).toEqual({ kind: "denied", status: 404, isApi: false });
-      expect(await decideAccess(db, `/api/g/${keys[0]}/state`)).toEqual({
+      expect(await resolveAccess(localPg(), "guest", keys[0])).toBeNull();
+      expect(await decideAccess(localPg(), `/g/${keys[0]}`)).toEqual({ kind: "denied", status: 404, isApi: false });
+      expect(await decideAccess(localPg(), `/api/g/${keys[0]}/state`)).toEqual({
         kind: "denied",
         status: 404,
         isApi: true,
@@ -105,7 +106,7 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
 
     it("grants the guest's own identity, and no keys, while guest access is on", async () => {
       await writeGuestAccessEnabled(db, event.id, true);
-      const access = await resolveAccess(db, "guest", keys[0]);
+      const access = await resolveAccess(localPg(), "guest", keys[0]);
       expect(access).toEqual({
         role: "guest",
         // event-modules: a test event has the new-event defaults (AI topics and the guessing game off).
@@ -127,15 +128,15 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
       for (const key of [...keys, event.organizerKey, event.tvKey]) {
         expect(serialized).not.toContain(key);
       }
-      expect((await decideAccess(db, `/g/${keys[1]}`)).kind).toBe("granted");
-      expect((await decideAccess(db, `/api/g/${keys[1]}/state`)).kind).toBe("granted");
+      expect((await decideAccess(localPg(), `/g/${keys[1]}`)).kind).toBe("granted");
+      expect((await decideAccess(localPg(), `/api/g/${keys[1]}/state`)).kind).toBe("granted");
     });
 
     it("denies unknown and malformed guest keys and other roles' keys on guest paths", async () => {
       await writeGuestAccessEnabled(db, event.id, true);
       for (const key of [generateAccessKey(), "garbage", event.organizerKey, event.tvKey]) {
-        expect(await resolveAccess(db, "guest", key)).toBeNull();
-        expect((await decideAccess(db, `/g/${key}`)).kind).toBe("denied");
+        expect(await resolveAccess(localPg(), "guest", key)).toBeNull();
+        expect((await decideAccess(localPg(), `/g/${key}`)).kind).toBe("denied");
       }
     });
 
@@ -149,7 +150,7 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
         `/tv/${keys[0]}`,
         `/api/tv/${keys[0]}/seating`,
       ]) {
-        expect((await decideAccess(db, path)).kind).toBe("denied");
+        expect((await decideAccess(localPg(), path)).kind).toBe("denied");
       }
     });
 
@@ -160,8 +161,8 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
       if (error) {
         throw new Error(error.message);
       }
-      expect(await resolveAccess(db, "guest", keys[1])).toBeNull();
-      expect((await resolveAccess(db, "guest", replacement))?.role).toBe("guest");
+      expect(await resolveAccess(localPg(), "guest", keys[1])).toBeNull();
+      expect((await resolveAccess(localPg(), "guest", replacement))?.role).toBe("guest");
       keys[1] = replacement;
     });
 
@@ -176,7 +177,7 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
         throw new Error(error.message);
       }
       await deleteTestGuests(db, [data.id]);
-      expect(await resolveAccess(db, "guest", data.access_key)).toBeNull();
+      expect(await resolveAccess(localPg(), "guest", data.access_key)).toBeNull();
     });
   });
 
