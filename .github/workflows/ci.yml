@@ -19,15 +19,31 @@ jobs:
       - run: npx astro sync
       - run: npm run lint
       - run: npx astro check
-      - name: Unit tests (DB integration tests skip without a local Supabase)
+      - name: Unit tests (DB integration tests skip without a local database)
         run: npm test
       - run: npm run build
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
   smoke:
     runs-on: ubuntu-latest
+    # Our own PostgreSQL 17 with the production settings (ICU en-US, UTC) on the port of the local compose.yaml. The
+    # credentials are the fixed LOCAL-ONLY ones of compose.yaml and scripts/db-setup.mjs: this database lives and dies
+    # with the job.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_local
+          POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=en-US --locale=C.UTF-8
+          TZ: UTC
+        ports:
+          - 55432:5432
+        # Over TCP: on a fresh volume the image first runs a temporary server on the unix socket only.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,12 +51,37 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Supabase CLI comes from devDependencies (version pinned by package-lock.json), same as local development.
-      - name: Start local Supabase (database, REST and gateway only)
-        run: npx supabase start -x gotrue,realtime,storage-api,imgproxy,studio,postgres-meta,mailpit,edge-runtime,logflare,vector,supavisor
-      - name: Write local Supabase credentials to .env
-        run: npm run env:local
-      - name: Unit and DB integration tests
+      # The superuser's connection for the two psql steps only (the app, the tests and the smoke use .env below).
+      - name: Provision kp_local (roles, database, schemas, default privileges) with the runner's psql
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "55432"
+          PGUSER: postgres
+          PGPASSWORD: postgres_local
+        run: |
+          psql --version
+          psql -X -v ON_ERROR_STOP=1 -v db=kp_local -d postgres -f db/provision.sql
+      - name: Set the local passwords of kp_owner and kp_app
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "55432"
+          PGUSER: postgres
+          PGPASSWORD: postgres_local
+        run: |
+          psql -X -q -v ON_ERROR_STOP=1 -d postgres <<'SQL'
+          alter role kp_owner password 'kp_owner_local';
+          alter role kp_app password 'kp_app_local';
+          SQL
+      # .env is read by the migrations, the tests (Vitest) and the preview, as locally.
+      - name: Write the local database URLs to .env
+        run: |
+          {
+            echo "DATABASE_URL=postgres://kp_app:kp_app_local@127.0.0.1:55432/kp_local"
+            echo "MIGRATION_DATABASE_URL=postgres://kp_owner:kp_owner_local@127.0.0.1:55432/kp_local"
+          } > .env
+      - run: npm run db:migrate
+      - run: npm run db:status
+      - name: Unit and DB integration tests (as kp_app on kp_local)
         run: npm test
       - run: npm run build
       # One throwaway RETENTION_TOKEN for this job's preview AND smoke (the next step's two commands get it through $GITHUB_ENV), so
@@ -49,11 +90,9 @@ jobs:
       - name: Generate a throwaway RETENTION_TOKEN for the preview and the smoke
         run: echo "RETENTION_TOKEN=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       # The smoke creates its own two restaurants and events in the local database from .env (the tests above leave
-      # theirs behind; no empty database needed) and refuses any non-local SUPABASE_URL.
+      # theirs behind; no empty database needed) and refuses any database that is not local.
       - name: Run the access smoke test against the production preview
         run: |
           npm run preview -- --port 4321 &
-          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:4321/ && break; sleep 1; done
+          for _ in $(seq 1 60); do curl -sf -o /dev/null http://localhost:4321/ && break; sleep 1; done
           BASE_URL=http://localhost:4321 npm run smoke
-      - if: always()
-        run: npx supabase stop --no-backup
