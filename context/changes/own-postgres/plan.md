@@ -139,7 +139,9 @@ What exists today (from `frame.md`, verified 2026-11-28/29):
 The chosen option against each heading of the brief:
 
 1. **Cost.**
-   - VPS: 0 extra. If the load test fails on 1 GB, the next plan (1C_4G, +10–15 PLN a month) needs the user's yes.
+   - VPS: 0 extra. If the load test still fails after the two levers, the plan is picked by the failure type:
+     memory-bound (swap, OOM) → 1C_4G (60 PLN a month); CPU-bound (the vCPU at 100%) → 2C_4G (80 PLN). Either needs
+     the user's yes.
    - S3: Standard in eu-central-1, a few MB kept 14 days. Cents (estimate).
    - Domain: yearly, bought by the user.
    - The seohost backup add-on is not needed.
@@ -555,8 +557,10 @@ invocation: `psql -v ON_ERROR_STOP=1 -v db=<name> -f db/provision.sql`.
   - the `extensions` schema is owned by kp_owner, with `create extension if not exists pgcrypto with schema extensions`;
   - `usage` on `public` and `extensions` is granted to kp_app;
   - the `kp_meta` schema is owned by kp_owner, with `usage` for kp_app;
-  - default privileges for kp_owner in `public`: DML on tables and `usage, select` on sequences to kp_app, and EXECUTE
-    on functions revoked from public. EXECUTE is granted per function by the migrations, as the hard rule says.
+  - default privileges for kp_owner in `public`: DML on tables and `usage, select` on sequences to kp_app;
+  - a GLOBAL default (`alter default privileges for role kp_owner revoke execute on functions from public`, with no
+    `in schema`): a per-schema entry cannot revoke the built-in PUBLIC EXECUTE, so it would be a silent no-op. EXECUTE is
+    granted per function by the migrations, as the hard rule says, and the privilege test checks that PUBLIC has none.
 
 #### 2. Migrations moved and edited in place
 
@@ -854,8 +858,9 @@ Every doc and both legal drafts describe our own Postgres on the VPS.
   - "After deploy": journalctl and `top` instead of CloudWatch;
   - Deploy order notes: "on an empty database all migrations apply; the data-changing notes concern a database with
     data".
-- **`access.md`, „Rendering behind the proxy”:** Node listens only on 127.0.0.1, and the proxy overwrites the
-  forwarded headers.
+- **`access.md`, „Rendering behind the proxy”:** Node listens only on 127.0.0.1, so the internet reaches it only through
+  the proxy, which overwrites the forwarded headers. Other local processes on the shared box can still call it directly
+  with their own headers; that changes only the answer they get themselves (nothing stores the request's origin).
 - **`privacy.md`:** the timer, the backups and their 14 days, and the after-restore steps.
 - **`scripts.md`:** every changed or new script.
 - **`landing-legal.md`:** the processors.
@@ -926,7 +931,7 @@ drafts and bumps the date).
 - The unknown is the shared vCPU under 200 pollers (about 80 req/s); the load test decides. Fallbacks, in order:
   1. the two levers (16 → 7 queries on the 200 path);
   2. `MemoryMax` and the pool size tuned from the measurement;
-  3. a bigger plan, with the user's yes.
+  3. a bigger plan, chosen by the failure type (memory-bound → 1C_4G, CPU-bound → 2C_4G), with the user's yes.
 
 ## Migration Notes
 

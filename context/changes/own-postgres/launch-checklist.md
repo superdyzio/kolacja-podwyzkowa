@@ -52,7 +52,7 @@ Never touched by any step below: the old Supabase project `eaubtfkoehpekdckhnxf`
 
 - [ ] CLAUDE: P1 Baselines and driver foundation → P2 Port the app code → P3 Port the tests and scripts → P4 Own Postgres,
   Supabase removed. Each phase is committed green and pushed. Verify: `npm run lint`, `npx astro check`, `npm test`
-  (on `kp_local`), `npm run build`, smoke against the preview.
+  (P1–P3 on the local Supabase Postgres on 54322, P4 on `kp_local`), `npm run build`, smoke against the preview.
 - [ ] YOU, V2 provisioning. **Adjust after the V1 output.** Ubuntu/Debian shown. Run them one by one:
 
 ```
@@ -110,7 +110,8 @@ Goal: 1 event, 200 phones, no 5xx, every phone sees the publish within 5 s. Meas
 - [ ] CLAUDE reads the output against the target and records it in `plan.md` and `scale-and-deploy.md`.
   **On failure:** first the two free levers in `docs/architecture/scale-and-deploy.md` („Levers”: pass the version reads
   into `getGuestState`, cache `guestDrawing` per snapshot), then re-measure. If it still fails, CLAUDE asks you about a
-  bigger seohost plan (2C_4G = 80 PLN a month; that is money).
+  bigger seohost plan, chosen by the failure type: memory-bound (swap, OOM) → 1C_4G (60 PLN a month), CPU-bound (the
+  vCPU at 100%) → 2C_4G (80 PLN). That is money.
 - [ ] YOU clean up: `sudo systemctl stop kolacja-load`, `sudo -u postgres dropdb kp_load_local`, remove
   `/srv/kolacja/load` and `/etc/kolacja/load.env`.
 
@@ -144,8 +145,9 @@ Goal: 1 event, 200 phones, no 5xx, every phone sees the publish within 5 s. Meas
     gets 403. The same request with `Origin: https://<domain>` is not refused by the origin check.
   - Body limit: a 6 MB POST gets 413 from the proxy. YOU upload a real ~4 MB plan photo in a test event and it passes.
 - Why this works: `astro.config.mjs` sets `security.allowedDomains: [{ protocol: "https" }]`, so Astro trusts
-  `X-Forwarded-Proto: https` and any `X-Forwarded-Host`. That is safe only because Node listens on `127.0.0.1:4321`:
-  only the proxy reaches it. Caddy, or the vhost's `proxy_set_header` lines, replace whatever the client sent. The trust
+  `X-Forwarded-Proto: https` and any `X-Forwarded-Host`. Node listens on `127.0.0.1:4321`, so
+  the internet reaches it only through the proxy. Other local processes on the shared box can call it directly with their
+  own headers, but that changes only the answer they get themselves. Caddy, or the vhost's `proxy_set_header` lines, replace whatever the client sent. The trust
   feeds `Astro.url.origin` (QR codes, guest links), the CSRF check and the cookie `Secure` flag.
 
 ## 7. Database: provision, then all 39 migrations (YOU)
@@ -177,6 +179,8 @@ backfill, the default restaurant, reset keys, „Wydane”) act on existing data
 
 ## 9. Deploy (YOU)
 
+- [ ] YOU, prerequisites (finalised in P5): `.env.vps` with `VPS_SSH` and `MIGRATION_DATABASE_URL` (the 55433 tunnel from
+  section 7 open; the password via `read -rs PGPASSWORD; export PGPASSWORD`, never in the file).
 - [ ] YOU: `npm run deploy:vps`. It refuses when the `kp_prod` ledger lacks a repo migration. It builds, rsyncs
   `/srv/kolacja/releases/<git-sha>`, switches `/srv/kolacja/current`, restarts `kolacja.service`, checks health on
   127.0.0.1:4321 and runs the retention dryRun (exit 1 when that fails).
