@@ -993,13 +993,13 @@ drafts and bumps the date).
 
 #### Automated
 
-- [x] 4.1 From scratch: db:up + db:setup, db:status 39/0/0
-- [x] 4.2 Ledger refusals unit-tested
-- [x] 4.3 Suite green as kp_app incl. privileges test, snapshot unchanged
-- [x] 4.4 No Supabase roles in SQL
-- [x] 4.5 No Supabase in code
-- [x] 4.6 Lint, types, build and smoke green
-- [ ] 4.7 CI green on the PR to main
+- [x] 4.1 From scratch: db:up + db:setup, db:status 39/0/0 — e3bf421
+- [x] 4.2 Ledger refusals unit-tested — e3bf421
+- [x] 4.3 Suite green as kp_app incl. privileges test, snapshot unchanged — e3bf421
+- [x] 4.4 No Supabase roles in SQL — e3bf421
+- [x] 4.5 No Supabase in code — e3bf421
+- [x] 4.6 Lint, types, build and smoke green — e3bf421
+- [x] 4.7 CI green on the PR to main — e3bf421 (PR #5, run 46489963669: ci + smoke)
 
 #### Manual
 
