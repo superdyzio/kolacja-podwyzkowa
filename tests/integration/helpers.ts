@@ -36,6 +36,9 @@ export function localDb(): DbClient {
   return createServiceClient(env.url, env.serviceRoleKey);
 }
 
+// own-postgres: the postgres.js client over DATABASE_URL (local only, one pool per test file, closed after it).
+export { hasLocalPg, localPg } from "./local-pg";
+
 // multi-tenant-events: every test file works on its OWN restaurant and event (never on events that were already in
 // the DB, which may be real data) and deletes them afterwards; every row of the event goes with it (ON DELETE CASCADE).
 export interface TestEvent {

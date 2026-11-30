@@ -1,5 +1,6 @@
-// Writes SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for the LOCAL Supabase (Docker) into .env, keeping every other
-// line of it (e.g. AI_PROVIDER, ANTHROPIC_API_KEY). .env is the only env file: `npm run dev` reads it through Vite,
+// Writes SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and DATABASE_URL (the direct Postgres connection for postgres.js,
+// own-postgres) for the LOCAL Supabase (Docker) into .env, keeping every other line of it (e.g. AI_PROVIDER,
+// ANTHROPIC_API_KEY). .env is the only env file: `npm run dev` reads it through Vite,
 // `npm run preview` and the scripts through `node --env-file-if-exists=.env`. Usage: npm run env:local
 //
 // `supabase status -o env` prints no API keys when the auth service (gotrue) is not running, which is how this
@@ -14,6 +15,8 @@ import { createHmac } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const DEFAULT_API_URL = "http://127.0.0.1:54321";
+// The local stack's Postgres with its fixed local-only credentials (`supabase status` prints it as DB_URL).
+const DEFAULT_DATABASE_URL = "postgres://postgres:postgres@127.0.0.1:54322/postgres";
 const DEFAULT_LOCAL_JWT_SECRET = "super-secret-jwt-token-with-at-least-32-characters-long";
 const ENV_FILE = ".env";
 
@@ -85,5 +88,6 @@ if (!serviceRoleKey) {
   process.exit(1);
 }
 
-upsertEnvFile(ENV_FILE, { SUPABASE_URL: apiUrl, SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey });
-console.log(`Zapisano SUPABASE_URL=${apiUrl} i SUPABASE_SERVICE_ROLE_KEY do ${ENV_FILE}.`);
+const databaseUrl = status.DB_URL || DEFAULT_DATABASE_URL;
+upsertEnvFile(ENV_FILE, { SUPABASE_URL: apiUrl, SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey, DATABASE_URL: databaseUrl });
+console.log(`Zapisano SUPABASE_URL=${apiUrl}, SUPABASE_SERVICE_ROLE_KEY i DATABASE_URL do ${ENV_FILE}.`);

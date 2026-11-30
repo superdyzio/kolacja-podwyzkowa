@@ -12,7 +12,8 @@ Never touched by any step below: the old Supabase project `eaubtfkoehpekdckhnxf`
 ## 0. Status of the „Kroki po M-2” handover (checked 2026-11-30)
 
 - [x] M-2 closed (2026-11-11, `roadmap.md` `milestone_status: done`, commit 963000f).
-- [ ] PR #4 `overnight/m2` → `main`: **open** (`gh pr view 4`: `mergedAt: null`).
+- [ ] PR #4 `overnight/m2` → `main`: **open**, superseded. Its commits ship in the one PR `feature/own-postgres` → `main`
+  (decided 2026-11-30).
 - [ ] Manual checklist (`overnight-report.md`, „Ręczna checklista” runs 1 and 2): **open**.
 - [ ] Lawyer (S-30 points): **open**. No DPA with the restaurant yet.
 - [ ] Demo (real plan and menu, demo date, steps 1–7): **open**.
@@ -20,14 +21,13 @@ Never touched by any step below: the old Supabase project `eaubtfkoehpekdckhnxf`
 - [ ] Deploy: **open**. Changed since the handover: no Supabase, no Lambda. The app and Postgres run on the seohost VPS.
   The empty database gets all 39 migrations (section 7), not 22.
 
-## 1. Merge and approve (the "no code until I approve the plan" gate)
+## 1. Approve and open the PR (the "no code until I approve the plan" gate)
 
-- [ ] YOU merge PR #4 on GitHub (CI is green).
-- [ ] CLAUDE rebases `feature/own-postgres` onto main and pushes:
-  `git fetch origin && git rebase --onto origin/main overnight/m2 feature/own-postgres && git push --force-with-lease`.
-  After a merge commit this is a no-op. After a squash it drops the M-2 commits.
-  Verify: `git log --oneline origin/main..feature/own-postgres` shows only own-postgres commits.
-- [ ] YOU read `plan-brief.md` and `plan.md` and approve them. CLAUDE writes no code before this.
+- [x] YOU approve `plan-brief.md` and `plan.md` (2026-11-30). PR #4 is not merged on its own: `feature/own-postgres` stays
+  on top of `overnight/m2`, and one PR `feature/own-postgres` → `main` carries M-2 and this change.
+- [ ] CLAUDE opens that PR as a draft, so CI runs on every pushed phase.
+- [ ] YOU merge it when phases 1–6 are done, with a merge commit (not a squash). GitHub then also shows PR #4 as merged;
+  after a squash merge #4 stays open, and you close it.
 
 ## 2. VPS track V1: read-only check (YOU, can run today)
 
@@ -122,7 +122,7 @@ Goal: 1 event, 200 phones, no 5xx, every phone sees the publish within 5 s. Meas
   `deploy:aws` removed.
 - [ ] P6 Docs and legal: CLAUDE.md, `tech-stack.md`, the README deploy section, `docs/architecture/*`, both legal drafts
   and `LEGAL_DRAFT_DATE`.
-- [ ] CLAUDE verifies: the full suite, the smoke and the build are green. CLAUDE opens a PR `feature/own-postgres` → `main`.
+- [ ] CLAUDE verifies: the full suite, the smoke and the build are green, and CI is green on the PR from section 1.
   YOU merge it.
 
 ## 6. Domain (YOU buy, CLAUDE checks)

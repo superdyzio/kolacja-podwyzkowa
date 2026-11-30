@@ -99,8 +99,8 @@ age and upload to S3.
 4. Backups, after I read your AWS plan and you approve the bucket and the key.
 
 **Prerequisites:**
-- you merge PR #4, and the branch then sits on main;
-- you approve this plan, including the new `postgres` dependency;
+- done 2026-11-30: you approved this plan, including the new `postgres` dependency; one PR `feature/own-postgres` →
+  `main` carries M-2 (PR #4) and this change, and you merge it;
 - you run the read-only VPS check and `aws login --profile mikusia`.
 
 **Estimated effort:** about 4–6 implementation sessions for phases 1–6, plus your VPS work.

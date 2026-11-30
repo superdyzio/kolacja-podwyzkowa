@@ -1,8 +1,8 @@
 # Own Postgres for the M-2 platform — Implementation Plan
 
 > Brief: `plan-brief.md` · Frame: `frame.md` · Launch steps: `launch-checklist.md` (all in this folder).
-> Gate: no code before the user approves this plan and has merged PR #4. This branch (`feature/own-postgres`) then gets
-> rebased onto main.
+> Gate: the user approved this plan on 2026-11-30. PR #4 is not merged separately: `feature/own-postgres` stays on top of
+> `overnight/m2`, and one PR `feature/own-postgres` → `main` carries M-2 and this change. The user merges it.
 
 ## Overview
 
@@ -962,11 +962,11 @@ drafts and bumps the date).
 
 #### Automated
 
-- [ ] 1.1 Baseline files exist (schema.sql, privileges.tsv, rpc-inventory.md)
-- [ ] 1.2 Snapshot and driver tests pass
-- [ ] 1.3 Full suite green
-- [ ] 1.4 Lint, types and build pass
-- [ ] 1.5 No native module or qrcode in the server bundle
+- [x] 1.1 Baseline files exist (schema.sql, privileges.tsv, rpc-inventory.md)
+- [x] 1.2 Snapshot and driver tests pass
+- [x] 1.3 Full suite green
+- [x] 1.4 Lint, types and build pass
+- [x] 1.5 No native module or qrcode in the server bundle
 
 ### Phase 2: Port the app code
 
