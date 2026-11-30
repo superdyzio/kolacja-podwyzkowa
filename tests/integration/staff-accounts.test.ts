@@ -18,8 +18,9 @@ import {
   redeemStaffToken,
   type StaffSession,
 } from "@/lib/auth";
-import type { DbClient } from "@/lib/supabase-client";
-import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, testTag, type TestEvent } from "./helpers";
+import type { PgClient } from "@/lib/postgres-client";
+import { one } from "@/lib/sql";
+import { createTestEvent, hasLocalDb, localPg, releaseTestEvent, testTag, type TestEvent } from "./helpers";
 
 // staff-accounts (F-03): accounts, one-time links, login with throttling, sessions, password change and memberships
 // on the local DB. Every account, restaurant and login_attempt key used here is the test's own and is deleted after.
@@ -28,7 +29,7 @@ const PASSWORD = "pierwsze-haslo-123";
 const NEW_PASSWORD = "drugie-haslo-456";
 
 describe.skipIf(!hasLocalDb)("staff accounts (integration)", () => {
-  let db: DbClient;
+  let db: PgClient;
   let eventA: TestEvent | undefined;
   let eventB: TestEvent | undefined;
   const tag = testTag();
@@ -74,22 +75,16 @@ describe.skipIf(!hasLocalDb)("staff accounts (integration)", () => {
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     eventA = await createTestEvent(db, "konta A");
     eventB = await createTestEvent(db, "konta B");
   });
 
   afterAll(async () => {
     if (accountIds.length > 0) {
-      await db.from("staff_account").delete().in("id", accountIds);
+      await db`delete from public.staff_account where id = any(${accountIds})`;
     }
-    await db
-      .from("login_attempt")
-      .delete()
-      .in(
-        "key_hash",
-        emails.map((address) => loginKeyHash(address)),
-      );
+    await db`delete from public.login_attempt where key_hash = any(${emails.map((address) => loginKeyHash(address))})`;
     await releaseTestEvent(db, eventA);
     await releaseTestEvent(db, eventB);
   });
@@ -129,13 +124,10 @@ describe.skipIf(!hasLocalDb)("staff accounts (integration)", () => {
   it("refuses unknown, malformed, expired and superseded links alike", async () => {
     const created = await account("wygasly");
     const expiredToken = generateSecretToken();
-    const inserted = await db.from("staff_token").insert({
-      account_id: created.id,
-      kind: "invite",
-      token_hash: hashSecretToken(expiredToken),
-      expires_at: new Date(Date.now() - 1000).toISOString(),
-    });
-    expect(inserted.error).toBeNull();
+    await db`
+      insert into public.staff_token (account_id, kind, token_hash, expires_at)
+        values (${created.id}, 'invite', ${hashSecretToken(expiredToken)}, ${new Date(Date.now() - 1000).toISOString()})
+    `;
     const first = await issueStaffToken(localPg(), created.id, "invite");
     const second = await issueStaffToken(localPg(), created.id, "reset");
     if (first.status !== "issued" || second.status !== "issued") throw new Error("link");
@@ -215,12 +207,10 @@ describe.skipIf(!hasLocalDb)("staff accounts (integration)", () => {
   it("expired and garbage session tokens resolve to nobody", async () => {
     const person = await activeAccount("wygasla-sesja");
     const token = generateSecretToken();
-    const inserted = await db.from("staff_session").insert({
-      account_id: person.id,
-      token_hash: hashSecretToken(token),
-      expires_at: new Date(Date.now() - 1000).toISOString(),
-    });
-    expect(inserted.error).toBeNull();
+    await db`
+      insert into public.staff_session (account_id, token_hash, expires_at)
+        values (${person.id}, ${hashSecretToken(token)}, ${new Date(Date.now() - 1000).toISOString()})
+    `;
     expect(await getSession(localPg(), token)).toBeNull();
     expect(await getSession(localPg(), generateSecretToken())).toBeNull();
     expect(await getSession(localPg(), "garbage")).toBeNull();
@@ -310,22 +300,24 @@ describe.skipIf(!hasLocalDb)("staff accounts (integration)", () => {
     const person = await activeAccount("usuwany");
     await addRestaurantMember(localPg(), eventA.restaurantId, person.id, "manager");
     await issueStaffToken(localPg(), person.id, "reset");
-    const deleted = await db.from("staff_account").delete().eq("id", person.id);
-    expect(deleted.error).toBeNull();
+    await db`delete from public.staff_account where id = ${person.id}`;
     for (const table of ["staff_session", "staff_token", "restaurant_member"] as const) {
-      const { count } = await db.from(table).select("*", { count: "exact", head: true }).eq("account_id", person.id);
+      const { count } = one(
+        await db<
+          { count: number }[]
+        >`select count(*) as count from public.${db(table)} where account_id = ${person.id}`,
+      );
       expect(count).toBe(0);
     }
 
-    const restaurant = await db
-      .from("restaurant")
-      .insert({ name: `Restauracja konta ${tag}` })
-      .select("id")
-      .single();
-    if (restaurant.error) throw new Error(restaurant.error.message);
+    const restaurant = one(
+      await db<
+        { id: number }[]
+      >`insert into public.restaurant (name) values (${`Restauracja konta ${tag}`}) returning id`,
+    );
     const member = await account("czlonek");
-    await addRestaurantMember(localPg(), restaurant.data.id, member.id, "waiter");
-    await db.from("restaurant").delete().eq("id", restaurant.data.id);
+    await addRestaurantMember(localPg(), restaurant.id, member.id, "waiter");
+    await db`delete from public.restaurant where id = ${restaurant.id}`;
     expect(await getMemberships(localPg(), member.id)).toEqual([]);
   });
 });

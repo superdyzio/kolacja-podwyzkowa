@@ -10,14 +10,13 @@ import {
   setGuessIntakeOpen,
   submitGuestGuess,
 } from "@/lib/guesses";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
 import type { GuessBoardDto } from "@/types";
 import {
   createTestEvent,
   createTestGuests,
   deleteTestGuests,
   hasLocalDb,
-  localDb,
   localPg,
   readGuessSettings,
   releaseTestEvent,
@@ -33,13 +32,13 @@ const UNKNOWN_ID = 999_999_999_999;
 // test's own guests; the intake switch and the correct amount are put back after every test, and only the test's own
 // guests (and with them their guesses) are deleted.
 describe.skipIf(!hasLocalDb)("guess services", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let original: GuessSettings;
   const guestIds: number[] = [];
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     original = await readGuessSettings(db, event.id);
   });
@@ -151,8 +150,7 @@ describe.skipIf(!hasLocalDb)("guess services", () => {
   it("lists an absent guest without a guess as missing (marked) and ranks an absent guest's guess", async () => {
     const { ids } = await guests(2);
     const [g1 = 0, g2 = 0] = ids;
-    const { error } = await db.from("guest").update({ is_absent: true }).in("id", ids);
-    expect(error).toBeNull();
+    await db`update public.guest set is_absent = true where id = any(${ids})`;
     await saveGuessByOrganizer(localPg(), event.id, g2, 1_000);
     await setCorrectAmount(localPg(), event.id, 1_000);
     const board = await getGuessBoard(localPg(), event.id);

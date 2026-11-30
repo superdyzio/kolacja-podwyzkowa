@@ -5,14 +5,14 @@
 // touches venue templates, events inside their term (the noon window after the event included), staff accounts or the
 // administrator's support log.
 //
-// Works against the database of .env (or the SUPABASE_* variables given on the command line) and prints its host
-// first; a non-local database needs --remote, and there the run stops unless this machine's clock agrees with the
-// server's within MAX_CLOCK_SKEW_MS (the term is decided by the time this script sends).
+// Works against the database of .env (or the DATABASE_URL given on the command line) and prints its host first; a
+// non-local database needs --remote, and there the run stops unless this machine's clock agrees with the database
+// server's `now()` within MAX_CLOCK_SKEW_MS (the term is decided by the time this script sends).
 //
 // Usage: npm run retention -- [--dry-run] [--restaurant-id <id>] [--limit <n>] [--remote]
 
 import { parseArgs } from "node:util";
-import { clockSkewProblem, PlatformError, purgeExpiredGuestData, readDbEnv, serverClockSkew } from "./lib/platform.mjs";
+import { clockSkewProblem, openDb, PlatformError, purgeExpiredGuestData, serverClockSkew } from "./lib/platform.mjs";
 
 const USAGE = "Użycie: npm run retention -- [--dry-run] [--restaurant-id <id>] [--limit <liczba>] [--remote]";
 
@@ -52,25 +52,28 @@ const restaurantId = positiveInt(options["restaurant-id"], "--restaurant-id");
 const limit = positiveInt(options.limit, "--limit") ?? 1000;
 const dryRun = options["dry-run"] === true;
 
-try {
-  const env = readDbEnv();
-  console.log(`Baza: ${env.host}`);
-  if (!env.local && !options.remote) {
-    fail("To nie jest lokalna baza. Jeśli naprawdę chcesz usunąć dane gości w tej bazie, dodaj --remote.");
+// The whole run; the pool is closed in the `finally` below.
+async function run(opened) {
+  const { db } = opened;
+  console.log(`Baza: ${opened.host}`);
+  if (!opened.local && !options.remote) {
+    throw new PlatformError(
+      "To nie jest lokalna baza. Jeśli naprawdę chcesz usunąć dane gości w tej bazie, dodaj --remote.",
+    );
   }
-  if (!env.local) {
+  if (!opened.local) {
     // The database re-checks the term with the time this script sends: a hosted run trusts this machine's clock only
     // when it agrees with the server's.
-    const problem = clockSkewProblem(await serverClockSkew(env));
+    const problem = clockSkewProblem(await serverClockSkew(db));
     if (problem) {
-      fail(problem);
+      throw new PlatformError(problem);
     }
   }
   const now = new Date();
-  const events = await purgeExpiredGuestData(env, { restaurantId, limit, dryRun, now });
+  const events = await purgeExpiredGuestData(db, { restaurantId, limit, dryRun, now });
   if (events.length === 0) {
     console.log("Brak wydarzeń po terminie z danymi gości — nic do usunięcia.");
-    process.exit(0);
+    return;
   }
   console.log(
     dryRun
@@ -96,6 +99,16 @@ try {
   if (!dryRun) {
     console.log(`Razem usuniętych gości: ${String(guests)}`);
   }
+}
+
+let db = null;
+try {
+  const opened = await openDb();
+  db = opened.db;
+  await run(opened);
 } catch (error) {
-  fail(error instanceof PlatformError ? error.message : String(error));
+  console.error(error instanceof PlatformError ? error.message : String(error));
+  process.exitCode = 1;
+} finally {
+  await db?.end({ timeout: 5 });
 }

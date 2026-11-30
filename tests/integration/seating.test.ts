@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { PgClient } from "@/lib/postgres-client";
 import {
   getAssignments,
   getSeatOccupancy,
@@ -11,7 +12,6 @@ import {
   setPinned,
   unseatGuest,
 } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
 import type { SeatAssignmentDto, SeatingSnapshot } from "@/types";
 import {
   createTestEvent,
@@ -19,7 +19,6 @@ import {
   createTestSeating,
   deleteTestSnapshots,
   hasLocalDb,
-  localDb,
   localPg,
   releaseTestEvent,
   testTag,
@@ -30,13 +29,13 @@ import {
 const UNKNOWN_ID = 999_999_999_999;
 
 describe.skipIf(!hasLocalDb)("seating service", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let seating: TestSeating | null = null;
   const createdSnapshots: number[] = [];
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
   });
 
@@ -176,7 +175,7 @@ describe.skipIf(!hasLocalDb)("seating service", () => {
     await seatGuest(localPg(), event.id, g1, t1, 1);
     await seatGuest(localPg(), event.id, g2, t2, 4);
     await seatGuest(localPg(), event.id, g3, t2, 5);
-    await db.from("guest").update({ is_absent: true }).eq("id", g3);
+    await db`update public.guest set is_absent = true where id = ${g3}`;
 
     const first = await publish();
     const snap = await snapshot(first);
@@ -203,13 +202,9 @@ describe.skipIf(!hasLocalDb)("seating service", () => {
 
     const changes: (() => Promise<unknown>)[] = [
       () => seatGuest(localPg(), event.id, g1, t1, 3),
-      async () =>
-        db
-          .from("guest")
-          .update({ display_name: `Nowa ${testTag()}` })
-          .eq("id", g2),
-      async () => db.from("guest").update({ is_absent: true }).eq("id", g1),
-      async () => db.from("venue_table").update({ pos_x: 0.77 }).eq("id", t1),
+      () => db`update public.guest set display_name = ${`Nowa ${testTag()}`} where id = ${g2}`,
+      () => db`update public.guest set is_absent = true where id = ${g1}`,
+      () => db`update public.venue_table set pos_x = 0.77 where id = ${t1}`,
     ];
     for (const change of changes) {
       await change();
@@ -228,8 +223,8 @@ describe.skipIf(!hasLocalDb)("seating service", () => {
     await seatGuest(localPg(), event.id, g1, t1, 1);
     await seatGuest(localPg(), event.id, g2, t2, 2);
     const id = await publish();
-    await db.from("guest").delete().eq("id", g1);
-    await db.from("venue_table").delete().eq("id", t2);
+    await db`delete from public.guest where id = ${g1}`;
+    await db`delete from public.venue_table where id = ${t2}`;
 
     // guest-erasure: G1's seat and name are gone from the snapshot (counted in erasedSeats); T2's copy stays.
     const snap = await snapshot(id);

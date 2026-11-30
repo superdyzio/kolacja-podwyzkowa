@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { DbClient } from "@/lib/supabase-client";
-import { createTestEvent, hasLocalDb, localDb, localDbEnv, releaseTestEvent, testTag, type TestEvent } from "./helpers";
+import type { PgClient } from "@/lib/postgres-client";
+import { one } from "@/lib/sql";
+import { createTestEvent, hasLocalDb, localDbEnv, localPg, releaseTestEvent, testTag, type TestEvent } from "./helpers";
 
 // The browser never talks to the database: anonymous REST requests must not see the plan, rooms or tables, and
 // must not be able to create a room.
 describe.skipIf(!hasLocalDb)("venue schema is closed to browser roles", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let restUrl: string;
   const tag = testTag();
@@ -14,7 +15,7 @@ describe.skipIf(!hasLocalDb)("venue schema is closed to browser roles", () => {
   let roomId: number | null = null;
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     const env = localDbEnv();
     if (!env) {
@@ -22,36 +23,29 @@ describe.skipIf(!hasLocalDb)("venue schema is closed to browser roles", () => {
     }
     restUrl = `${env.url}/rest/v1`;
 
-    const { data: room, error } = await db
-      .from("venue_room")
-      .insert({ event_id: event.id, name: roomName })
-      .select("id")
-      .single();
-    if (error) {
-      throw new Error(error.message);
-    }
+    const room = one(
+      await db<{ id: number }[]>`
+        insert into public.venue_room ${db({ event_id: event.id, name: roomName })} returning id
+      `,
+    );
     roomId = room.id;
-    const { error: tableError } = await db.from("venue_table").insert({
-      event_id: event.id,
-      room_id: room.id,
-      name: tableName,
-      seat_count: 8,
-      shape: "round",
-      pos_x: 0.5,
-      pos_y: 0.5,
-    });
-    if (tableError) {
-      throw new Error(tableError.message);
-    }
+    await db`
+      insert into public.venue_table ${db({
+        event_id: event.id,
+        room_id: room.id,
+        name: tableName,
+        seat_count: 8,
+        shape: "round",
+        pos_x: 0.5,
+        pos_y: 0.5,
+      })}
+    `;
   });
 
   afterAll(async () => {
     if (roomId !== null) {
       // The table goes with its room.
-      const { error } = await db.from("venue_room").delete().eq("id", roomId);
-      if (error) {
-        throw new Error(error.message);
-      }
+      await db`delete from public.venue_room where id = ${roomId}`;
     }
     await releaseTestEvent(db, event);
   });
@@ -83,10 +77,7 @@ describe.skipIf(!hasLocalDb)("venue schema is closed to browser roles", () => {
       });
       expect(response.ok).toBe(false);
     }
-    const { data, error } = await db.from("venue_room").select("id").eq("name", intruder);
-    if (error) {
-      throw new Error(error.message);
-    }
-    expect(data).toEqual([]);
+    const data = await db<{ id: number }[]>`select id from public.venue_room where name = ${intruder}`;
+    expect([...data]).toEqual([]);
   });
 });

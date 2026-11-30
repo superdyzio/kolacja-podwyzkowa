@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
 import {
   MAX_PLAN_BYTES,
   MAX_ROOMS,
@@ -22,7 +22,6 @@ import {
   deleteTestPlan,
   deleteTestRooms,
   hasLocalDb,
-  localDb,
   localPg,
   planExists,
   releaseTestEvent,
@@ -55,7 +54,7 @@ function pngLikePayload(length: number): Uint8Array {
 }
 
 describe.skipIf(!hasLocalDb)("venue service", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   // The plan is a singleton: its cases run only when no real plan exists before the suite.
   let planWasPresent = true;
@@ -63,7 +62,7 @@ describe.skipIf(!hasLocalDb)("venue service", () => {
   const createdRooms: number[] = [];
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     planWasPresent = await planExists(db, event.id);
   });
@@ -289,10 +288,10 @@ describe.skipIf(!hasLocalDb)("venue service", () => {
         pos_x: 0.5,
         pos_y: 0.5,
       }));
-      const { error } = await db.from("venue_table").insert(rows);
-      if (error) {
-        throw new Error(error.message);
-      }
+      await db`
+        insert into public.venue_table
+        ${db(rows, "event_id", "room_id", "name", "seat_count", "shape", "pos_x", "pos_y")}
+      `;
       expect(await addTable(localPg(), event.id, fields(hall.id, `L${tag} extra`))).toEqual({
         status: "too-many",
         limit: MAX_TABLES,

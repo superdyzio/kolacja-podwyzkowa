@@ -2,15 +2,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getGuestState } from "@/lib/guest-links/service";
 import { addGuests, getGuestList, updateGuest } from "@/lib/guests";
 import { getOrderBoard, getRestaurantView } from "@/lib/orders";
+import type { PgClient } from "@/lib/postgres-client";
 import { resetEvent } from "@/lib/reset/service";
 import { publishSeating, seatGuest } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
+import { errorMessage, one } from "@/lib/sql";
 import { getTvScreen } from "@/lib/tv-spotlight/service";
 import {
   createTestEvent,
   createTestSeating,
   hasLocalDb,
-  localDb,
   localPg,
   releaseTestEvent,
   testTag,
@@ -23,7 +23,7 @@ import {
 // order board and the tablet (whose polling token covers them), and the boundary — the guest's state (their own and a
 // tablemate's) and the TV never contain a diet. Two events of their own; deleted afterwards.
 describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", () => {
-  let db: DbClient;
+  let db: PgClient;
   let eventA: TestEvent;
   let eventB: TestEvent;
   let seating: TestSeating;
@@ -31,7 +31,7 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
   const NOTE = `alergia na seler ${tag}`;
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     eventA = await createTestEvent(db, "diety A");
     eventB = await createTestEvent(db, "diety B");
     seating = await createTestSeating(db, eventA.id, tag, [{ seatCount: 4, shape: "round" }], 3);
@@ -45,16 +45,18 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
   it("gives existing guests no diet and refuses unknown tags and long notes in the DB", async () => {
     const list = await getGuestList(localPg(), eventA.id);
     expect(list.guests.every((guest) => guest.diets.length === 0 && guest.dietNote === null)).toBe(true);
-    const unknown = await db
-      .from("guest")
-      .insert({ event_id: eventA.id, display_name: `Keto ${tag}`, diets: ["keto"] });
-    expect(unknown.error?.message).toMatch(/guest_diets_known/);
-    const long = await db
-      .from("guest")
-      .insert({ event_id: eventA.id, display_name: `Długa ${tag}`, diet_note: "x".repeat(121) });
-    expect(long.error?.message).toMatch(/guest_diet_note_length/);
-    const empty = await db.from("guest").insert({ event_id: eventA.id, display_name: `Pusta ${tag}`, diet_note: "" });
-    expect(empty.error?.message).toMatch(/guest_diet_note_length/);
+    // The error text an insert fails with (undefined when it succeeds).
+    const insert = (row: Record<string, string | number | string[]>) =>
+      db`insert into public.guest ${db(row)}`.then(
+        () => undefined,
+        (error: unknown) => errorMessage(error),
+      );
+    const unknown = await insert({ event_id: eventA.id, display_name: `Keto ${tag}`, diets: ["keto"] });
+    expect(unknown).toMatch(/guest_diets_known/);
+    const long = await insert({ event_id: eventA.id, display_name: `Długa ${tag}`, diet_note: "x".repeat(121) });
+    expect(long).toMatch(/guest_diet_note_length/);
+    const empty = await insert({ event_id: eventA.id, display_name: `Pusta ${tag}`, diet_note: "" });
+    expect(empty).toMatch(/guest_diet_note_length/);
   });
 
   it("adds guests with diets all-or-nothing", async () => {
@@ -158,11 +160,12 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
   it("loses the diets with the guests in the reset", async () => {
     const result = await resetEvent(localPg(), eventA.id, ["guests"]);
     expect(result.status).toBe("reset");
-    const { count } = await db
-      .from("guest")
-      .select("id", { count: "exact", head: true })
-      .eq("event_id", eventA.id)
-      .or("diet_note.not.is.null,diets.neq.{}");
+    const { count } = one(
+      await db<{ count: number }[]>`
+        select count(*) as count from public.guest
+        where event_id = ${eventA.id} and (diet_note is not null or diets <> '{}')
+      `,
+    );
     expect(count).toBe(0);
     expect((await getRestaurantView(localPg(), eventA.id)).diets.guests).toBe(0);
   });

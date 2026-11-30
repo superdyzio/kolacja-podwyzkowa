@@ -7,8 +7,9 @@ import {
   rotateRestaurantKey,
   updateOrderItem,
 } from "@/lib/orders";
+import type { PgClient } from "@/lib/postgres-client";
 import { publishSeating, seatGuest } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
+import { errorMessage, one } from "@/lib/sql";
 import type { OrderBoardDto } from "@/types";
 import {
   createTestEvent,
@@ -17,7 +18,6 @@ import {
   deleteTestGuests,
   deleteTestSnapshots,
   hasLocalDb,
-  localDb,
   localPg,
   releaseTestEvent,
   testTag,
@@ -28,7 +28,7 @@ import {
 // The food order and the restaurant link (restaurant-orders) against the local DB. The suite works only on the
 // lines, guests, tables and snapshot it creates and deletes them again; the restaurant key it rotates is put back.
 describe.skipIf(!hasLocalDb)("restaurant orders", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let seating: TestSeating | null = null;
   let snapshotId: number | null = null;
@@ -37,11 +37,8 @@ describe.skipIf(!hasLocalDb)("restaurant orders", () => {
   const lineIds: number[] = [];
 
   async function readRestaurantKey(): Promise<string> {
-    const { data, error } = await db.from("event").select("restaurant_key").eq("id", event.id).single();
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data.restaurant_key;
+    return one(await db<{ restaurant_key: string }[]>`select restaurant_key from public.event where id = ${event.id}`)
+      .restaurant_key;
   }
 
   function mine(board: OrderBoardDto) {
@@ -49,7 +46,7 @@ describe.skipIf(!hasLocalDb)("restaurant orders", () => {
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     restaurantKey = await readRestaurantKey();
     seating = await createTestSeating(
@@ -70,14 +67,14 @@ describe.skipIf(!hasLocalDb)("restaurant orders", () => {
   });
 
   afterAll(async () => {
-    await db.from("order_item").delete().in("id", lineIds);
-    await db.from("order_item").delete().like("name", `%${tag}`);
+    await db`delete from public.order_item where id = any(${lineIds})`;
+    await db`delete from public.order_item where name like ${`%${tag}`}`;
     if (snapshotId !== null) {
       await deleteTestSnapshots(db, [snapshotId]);
     }
     await cleanupTestSeating(db, seating);
     if (restaurantKey) {
-      await db.from("event").update({ restaurant_key: restaurantKey }).eq("id", event.id);
+      await db`update public.event set restaurant_key = ${restaurantKey} where id = ${event.id}`;
     }
     await releaseTestEvent(db, event);
   });
@@ -188,7 +185,13 @@ describe.skipIf(!hasLocalDb)("restaurant orders", () => {
     if (!seating) {
       throw new Error("no seating");
     }
-    const both = await db.from("order_item").insert({
+    // The error text an insert fails with (undefined when it succeeds).
+    const insert = (row: Record<string, string | number>) =>
+      db`insert into public.order_item ${db(row)}`.then(
+        () => undefined,
+        (error: unknown) => errorMessage(error),
+      );
+    const both = await insert({
       event_id: event.id,
       name: `Oba ${tag}`,
       quantity: 1,
@@ -196,11 +199,9 @@ describe.skipIf(!hasLocalDb)("restaurant orders", () => {
       guest_id: seating.guestIds[0],
       table_id: seating.tableIds[0],
     });
-    expect(both.error?.message).toContain("order_item_one_place");
-    const zero = await db
-      .from("order_item")
-      .insert({ event_id: event.id, name: `Zero ${tag}`, quantity: 0, unit_price_grosze: 100 });
-    expect(zero.error?.message).toContain("order_item_quantity_range");
+    expect(both).toContain("order_item_one_place");
+    const zero = await insert({ event_id: event.id, name: `Zero ${tag}`, quantity: 0, unit_price_grosze: 100 });
+    expect(zero).toContain("order_item_quantity_range");
   });
 
   it("rotates the restaurant key", async () => {

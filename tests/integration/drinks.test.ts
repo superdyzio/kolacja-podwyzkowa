@@ -9,33 +9,32 @@ import {
   MAX_DRINK_ITEMS,
   updateDrinkItem,
 } from "@/lib/orders";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage, one, sqlState } from "@/lib/sql";
 import type { DrinkItemDto } from "@/types";
-import {
-  createTestEvent,
-  hasLocalDb,
-  localDb,
-  localDbEnv,
-  localPg,
-  releaseTestEvent,
-  testTag,
-  type TestEvent,
-} from "./helpers";
+import { createTestEvent, hasLocalDb, localDbEnv, localPg, releaseTestEvent, testTag, type TestEvent } from "./helpers";
 
 // The drinks on the bill (bill-drinks) against the local DB. The suite works only on the drinks it creates (names end
 // with its tag) and deletes them again.
 describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let restUrl: string;
   const tag = testTag();
+
+  // The SQLSTATE an insert fails with, null when it succeeds (an error without one gives its text instead).
+  const insertCode = (row: Record<string, string | number>) =>
+    db`insert into public.drink_item ${db(row)}`.then(
+      () => null,
+      (error: unknown) => sqlState(error) ?? errorMessage(error),
+    );
 
   function mine(drinks: readonly DrinkItemDto[]): DrinkItemDto[] {
     return drinks.filter((drink) => drink.name.endsWith(tag));
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     const env = localDbEnv();
     if (!env) {
@@ -45,7 +44,7 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
   });
 
   afterAll(async () => {
-    await db.from("drink_item").delete().like("name", `%${tag}`);
+    await db`delete from public.drink_item where name like ${`%${tag}`}`;
     await releaseTestEvent(db, event);
   });
 
@@ -99,12 +98,10 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
   });
 
   it("stops at the line limit", async () => {
-    const { count, error } = await db
-      .from("drink_item")
-      .select("id", { count: "exact", head: true })
-      .eq("event_id", event.id);
-    expect(error).toBeNull();
-    const missing = MAX_DRINK_ITEMS - (count ?? 0);
+    const { count } = one(
+      await db<{ count: number }[]>`select count(*) as count from public.drink_item where event_id = ${event.id}`,
+    );
+    const missing = MAX_DRINK_ITEMS - count;
     if (missing > 0) {
       const rows = Array.from({ length: missing }, (_, index) => ({
         event_id: event.id,
@@ -112,13 +109,12 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
         quantity: 1,
         unit_price_grosze: 500,
       }));
-      const filled = await db.from("drink_item").insert(rows);
-      expect(filled.error).toBeNull();
+      await db`insert into public.drink_item ${db(rows, "event_id", "name", "quantity", "unit_price_grosze")}`;
     }
     expect(await addDrinkItem(localPg(), event.id, { name: `Sok ${tag}`, quantity: 1, unitPriceGrosze: 900 })).toEqual({
       status: "too-many",
     });
-    await db.from("drink_item").delete().like("name", `Woda % ${tag}`);
+    await db`delete from public.drink_item where name like ${`Woda % ${tag}`}`;
   });
 
   it("keeps the DB bounds", async () => {
@@ -129,13 +125,11 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
       { name: `Piwo ${tag}`, quantity: 1, unit_price_grosze: -1 },
       { name: `Piwo ${tag}`, quantity: 1, unit_price_grosze: 10_000_001 },
     ]) {
-      const { error } = await db.from("drink_item").insert({ ...row, event_id: event.id });
-      expect(error?.code).toBe("23514");
+      expect(await insertCode({ ...row, event_id: event.id })).toBe("23514");
     }
-    const { error } = await db
-      .from("drink_item")
-      .insert({ event_id: event.id, name: `Piwo ${tag}`, quantity: 999, unit_price_grosze: 0 });
-    expect(error).toBeNull();
+    expect(
+      await insertCode({ event_id: event.id, name: `Piwo ${tag}`, quantity: 999, unit_price_grosze: 0 }),
+    ).toBeNull();
   });
 
   it("gives browser roles nothing", async () => {

@@ -5,13 +5,12 @@ import { createMockProvider } from "@/lib/ai-topics/mock-provider";
 import { MOCK_TOPICS, MOCK_TOPICS_EN } from "@/lib/ai-topics/mock-topics";
 import { AiProviderError, type AiGeneration, type AiTopicProvider } from "@/lib/ai-topics/provider";
 import { generateTopic, getAiTopicUsage, getGuestAiQuota } from "@/lib/ai-topics/service";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
 import {
   createTestEvent,
   createTestGuests,
   deleteTestGuests,
   hasLocalDb,
-  localDb,
   localPg,
   releaseTestEvent,
   testTag,
@@ -22,7 +21,7 @@ import {
 // (tests/setup/no-ai-network.ts blocks the Anthropic host). Attempts created here (ids above the max seen before each
 // test) and the tagged test guests are deleted afterwards; limits are passed relative to the current usage.
 describe.skipIf(!hasLocalDb)("AI topic generation", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let maxIdBefore = 0;
   const guestIds: number[] = [];
@@ -44,38 +43,42 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
   }
 
   async function rowsSince() {
-    const { data, error } = await db
-      .from("ai_topic")
-      .select(
-        "id, requester, guest_id, category, status, finished_at, model, input_tokens, output_tokens, failure_kind, http_status",
-      )
-      .eq("event_id", event.id)
-      .gt("id", maxIdBefore)
-      .order("id");
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data;
+    const data = await db<
+      {
+        id: number;
+        requester: string;
+        guest_id: number | null;
+        category: string;
+        status: string;
+        finished_at: string | null;
+        model: string | null;
+        input_tokens: number | null;
+        output_tokens: number | null;
+        failure_kind: string | null;
+        http_status: number | null;
+      }[]
+    >`
+      select id, requester, guest_id, category, status, finished_at, model, input_tokens, output_tokens, failure_kind,
+        http_status
+      from public.ai_topic
+      where event_id = ${event.id} and id > ${maxIdBefore}
+      order by id
+    `;
+    return [...data];
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
   });
 
   beforeEach(async () => {
-    const { data, error } = await db.from("ai_topic").select("id").order("id", { ascending: false }).limit(1);
-    if (error) {
-      throw new Error(error.message);
-    }
+    const data = await db<{ id: number }[]>`select id from public.ai_topic order by id desc limit 1`;
     maxIdBefore = data.at(0)?.id ?? 0;
   });
 
   afterEach(async () => {
-    const { error } = await db.from("ai_topic").delete().eq("event_id", event.id).gt("id", maxIdBefore);
-    if (error) {
-      throw new Error(error.message);
-    }
+    await db`delete from public.ai_topic where event_id = ${event.id} and id > ${maxIdBefore}`;
     await deleteTestGuests(db, guestIds.splice(0));
   });
 
@@ -339,8 +342,7 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
     });
     expect((await getAiTopicUsage(localPg(), event.id)).lastFailureHint).toBe("Dostawca AI niedostępny.");
     const id = (await rowsSince()).at(0)?.id ?? 0;
-    const { error } = await db.from("ai_topic").update({ failure_kind: null }).eq("id", id);
-    expect(error).toBeNull();
+    await db`update public.ai_topic set failure_kind = null where id = ${id}`;
     expect((await getAiTopicUsage(localPg(), event.id)).lastFailureHint).toBe("Przyczyna nie została zapisana.");
     expect((await getAiTopicUsage(localPg(), event.id, "en")).lastFailureHint).toBe("The cause was not recorded.");
   });

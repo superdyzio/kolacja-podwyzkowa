@@ -1,15 +1,17 @@
 // Prints every event (restaurant · event name, id) with its organizer, TV and restaurant links — the recovery path
 // when a link is lost (multi-tenant-events: there are many events now).
-// Usage: npm run links            (reads SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY from .env, if present)
-//        BASE_URL=https://twoja-domena SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npm run links
-// The links are secret: do not paste the output anywhere public.
+// Usage: npm run links            (reads DATABASE_URL from .env, if present)
+//        BASE_URL=https://twoja-domena DATABASE_URL=... npm run links
+// Read-only. The links are secret: do not paste the output anywhere public.
 
-import { listEvents, PlatformError, printEventLinks, readDbEnv } from "./lib/platform.mjs";
+import { listEvents, openDb, PlatformError, printEventLinks } from "./lib/platform.mjs";
 
 const baseUrl = process.env.BASE_URL ?? "http://localhost:4321";
 
+let db = null;
 try {
-  const events = await listEvents(readDbEnv());
+  ({ db } = await openDb());
+  const events = await listEvents(db);
   if (events.length === 0) {
     console.log("Nie ma jeszcze wydarzeń. Utwórz je: npm run event:create");
   }
@@ -22,5 +24,7 @@ try {
   }
 } catch (error) {
   console.error(error instanceof PlatformError ? error.message : String(error));
-  process.exit(1);
+  process.exitCode = 1;
+} finally {
+  await db?.end({ timeout: 5 });
 }

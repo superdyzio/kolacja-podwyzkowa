@@ -7,16 +7,16 @@
 //   npm run load:local -- [--phones 200] [--events 1] [--seconds 25] [--keep]
 //
 // Needs a running server (`AI_PROVIDER=mock npm run preview`) on a LOCAL address (BASE_URL, default
-// http://localhost:4321) with the LOCAL Supabase in .env; refuses anything else. It creates its own restaurants and
-// events and deletes them at the end (`--keep` leaves them and prints their links: a full-size event for manual checks).
-// Zero dependencies on purpose.
+// http://localhost:4321) with the LOCAL database in .env (DATABASE_URL); refuses anything else. It creates its own
+// restaurants and events and deletes them at the end (`--keep` leaves them and prints their links: a full-size event for
+// manual checks). The database through scripts/lib/platform.mjs (postgres.js, run with --experimental-strip-types).
 
 import { Buffer } from "node:buffer";
 /* global AbortSignal -- Node 22 has it globally, like fetch */
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { URL } from "node:url";
-import { PlatformError, createEvent, createRestaurant, printEventLinks, readDbEnv } from "./lib/platform.mjs";
+import { PlatformError, createEvent, createRestaurant, openDb, printEventLinks } from "./lib/platform.mjs";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:4321";
 const POLL_MS = 2500;
@@ -68,9 +68,9 @@ function expectStatus(result, status, what) {
 
 // One full-size event: 150 guests, 3 rooms, 60 tables (4 × 30 rectangular + 56 × 4 round), everyone seated and
 // published, guest links on. Returns its keys, the guests' keys and the seat list (for the changed draft later).
-async function fillEvent(env, index, tag) {
-  const restaurant = await createRestaurant(env, `Restauracja obciążenia ${tag}-${String(index + 1)}`);
-  const event = await createEvent(env, restaurant.id, `Obciążenie 150 ${tag}-${String(index + 1)}`);
+async function fillEvent(db, index, tag) {
+  const restaurant = await createRestaurant(db, `Restauracja obciążenia ${tag}-${String(index + 1)}`);
+  const event = await createEvent(db, restaurant.id, `Obciążenie 150 ${tag}-${String(index + 1)}`);
   const api = `/api/o/${event.organizerKey}`;
   const names = Array.from({ length: 150 }, (_, guest) => `Gość ${String(guest + 1)}`);
   const guests = expectStatus(
@@ -133,13 +133,21 @@ async function main() {
   if (!["localhost", "127.0.0.1"].includes(base.hostname)) {
     throw new PlatformError(`Ten skrypt mierzy tylko lokalny serwer, a BASE_URL wskazuje ${base.host}.`);
   }
-  const env = readDbEnv({ requireLocal: true });
+  const { db } = await openDb({ requireLocal: true });
+  try {
+    await measure(db);
+  } finally {
+    await db.end({ timeout: 5 });
+  }
+}
+
+async function measure(db) {
   const tag = Math.random().toString(16).slice(2, 8);
   console.log(`Wypełniam ${String(EVENTS)} wydarzenie(a) do limitów (150 gości, 60 stolików, 4 × 30 miejsc)…`);
   const events = [];
   try {
     for (let index = 0; index < EVENTS; index++) {
-      events.push(await fillEvent(env, index, tag));
+      events.push(await fillEvent(db, index, tag));
     }
 
     // Every request of every poller: { kind, status, ms, bytes }.
@@ -261,23 +269,12 @@ async function main() {
         console.log(`  Gość:        ${new URL(`/g/${event.guestKeys[0]}`, BASE_URL).href}`);
       }
     } else {
-      // Each DELETE must answer 2xx with exactly its one row (return=representation); anything else is reported with
-      // the ids left in the local database (never thrown here: it would hide the measurement's own error).
-      const headers = {
-        apikey: env.serviceRoleKey,
-        Authorization: `Bearer ${env.serviceRoleKey}`,
-        Prefer: "return=representation",
-      };
+      // Each DELETE must remove exactly its one row; anything else is reported with the ids left in the local
+      // database (never thrown here: it would hide the measurement's own error).
       const removeRow = async (table, id) => {
         try {
-          const response = await fetch(`${env.url}/rest/v1/${table}?id=eq.${String(id)}`, {
-            method: "DELETE",
-            headers,
-          });
-          const rows = await response.json().catch(() => null);
-          return response.ok && Array.isArray(rows) && rows.length === 1
-            ? null
-            : `${table} ${String(id)}: HTTP ${String(response.status)}${Array.isArray(rows) ? `, usunięto wierszy: ${String(rows.length)}` : ""}`;
+          const rows = await db`delete from public.${db(table)} where id = ${id} returning id`;
+          return rows.length === 1 ? null : `${table} ${String(id)}: usunięto wierszy: ${String(rows.length)}`;
         } catch (error) {
           return `${table} ${String(id)}: ${error instanceof Error ? error.message : String(error)}`;
         }

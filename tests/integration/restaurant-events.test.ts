@@ -13,10 +13,11 @@ import {
 import { saveGuessByOrganizer } from "@/lib/guesses";
 import { createGroup } from "@/lib/guests";
 import { addDrinkItem, addOrderItem } from "@/lib/orders";
+import type { PgClient } from "@/lib/postgres-client";
 import { publishSeating, seatGuest } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
+import { one } from "@/lib/sql";
 import type { EventCardDto } from "@/types";
-import { createTestSeating, hasLocalDb, localDb, localPg, readEventKeys, testTag } from "./helpers";
+import { createTestSeating, hasLocalDb, localPg, readEventKeys, testTag } from "./helpers";
 
 // A restaurant's events (restaurant-events, S-11) against the local DB: create, list, card, edit, archive, rotate and
 // delete, always scoped by the restaurant. The suite creates two restaurants of its own and deletes them with every
@@ -35,7 +36,7 @@ const EVENT_TABLES = [
 ] as const;
 
 describe.skipIf(!hasLocalDb)("restaurant events", () => {
-  let db: DbClient;
+  let db: PgClient;
   let restaurant: RestaurantDto;
   let other: RestaurantDto;
   const tag = testTag();
@@ -43,11 +44,10 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
   const now = new Date("2026-11-10T12:00:00Z");
 
   async function countRows(table: (typeof EVENT_TABLES)[number], eventId: number): Promise<number> {
-    const { count, error } = await db.from(table).select("*", { count: "exact", head: true }).eq("event_id", eventId);
-    if (error) {
-      throw new Error(error.message);
-    }
-    return count ?? 0;
+    const { count } = one(
+      await db<{ count: number }[]>`select count(*) as count from public.${db(table)} where event_id = ${eventId}`,
+    );
+    return count;
   }
 
   async function create(name: string, date: string, expectedGuests: number | null = null): Promise<EventCardDto> {
@@ -64,15 +64,15 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     restaurant = await createRestaurant(localPg(), `Restauracja wydarzeń ${tag}`);
     other = await createRestaurant(localPg(), `Restauracja obca ${tag}`);
   });
 
   afterAll(async () => {
     const ids = [restaurant.id, other.id].filter((id) => typeof id === "number");
-    await db.from("event").delete().in("restaurant_id", ids);
-    await db.from("restaurant").delete().in("id", ids);
+    await db`delete from public.event where restaurant_id = any(${ids})`;
+    await db`delete from public.restaurant where id = any(${ids})`;
   });
 
   it("creates an event with its date and expected guests, the starter questions and three fresh links", async () => {
@@ -108,18 +108,16 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
   });
 
   it("gives an event created without a date today's date in Warsaw (the column default)", async () => {
-    const { data, error } = await db
-      .from("event")
-      .insert({ restaurant_id: restaurant.id, name: `Bez daty ${tag}` })
-      .select("id, event_date, expected_guests, archived_at")
-      .single();
-    if (error) {
-      throw new Error(error.message);
-    }
+    const data = one(
+      await db<{ id: number; event_date: string; expected_guests: number | null; archived_at: string | null }[]>`
+        insert into public.event ${db({ restaurant_id: restaurant.id, name: `Bez daty ${tag}` })}
+        returning id, event_date, expected_guests, archived_at
+      `,
+    );
     expect(data.event_date).toBe(platformToday(new Date()));
     expect(data.expected_guests).toBeNull();
     expect(data.archived_at).toBeNull();
-    await db.from("event").delete().eq("id", data.id);
+    await db`delete from public.event where id = ${data.id}`;
   });
 
   it("lists upcoming (today first), past and archived events of the restaurant only", async () => {
@@ -268,11 +266,12 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
     for (const table of EVENT_TABLES) {
       expect(await countRows(table, doomed.id)).toBe(0);
     }
-    const snapshotSeats = await db
-      .from("seating_snapshot_seat")
-      .select("*", { count: "exact", head: true })
-      .eq("snapshot_id", published.status === "published" ? published.snapshotId : -1);
-    expect(snapshotSeats.error).toBeNull();
+    const snapshotSeats = one(
+      await db<{ count: number }[]>`
+        select count(*) as count from public.seating_snapshot_seat
+        where snapshot_id = ${published.status === "published" ? published.snapshotId : -1}
+      `,
+    );
     expect(snapshotSeats.count).toBe(0);
     expect(await getEventCard(localPg(), restaurant.id, doomed.id, now)).toBeNull();
     expect(await resolveAccess(localPg(), "organizer", doomedKeys.organizerKey)).toBeNull();

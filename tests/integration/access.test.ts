@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAccessKey } from "@/lib/access/keys";
 import { AccessLookupError, decideAccess, resolveAccess } from "@/lib/access/resolve";
 import { createEvent } from "@/lib/event";
-import { createPgClient } from "@/lib/postgres-client";
+import { createPgClient, type PgClient } from "@/lib/postgres-client";
 import { starterQuestionRows } from "@/lib/questions/seed";
-import type { DbClient } from "@/lib/supabase-client";
-import { createTestEvent, hasLocalDb, localDb, localDbEnv, localPg, releaseTestEvent, type TestEvent } from "./helpers";
+import { one } from "@/lib/sql";
+import { createTestEvent, hasLocalDb, localDbEnv, localPg, releaseTestEvent, type TestEvent } from "./helpers";
 import { localPgUrl } from "./local-pg";
 
 // event-modules: an event created now has the new-event defaults (AI topics and the guessing game off).
@@ -19,13 +19,13 @@ const NEW_EVENT_MODULES = {
 };
 
 describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   // A second event (multi-tenant-events): its keys open only itself.
   let other: TestEvent;
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db, "access");
     other = await createTestEvent(db, "access-other");
   });
@@ -204,22 +204,22 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
 
     it("loads the starter questions into a new event (S-07)", async () => {
       for (const created of [event, other]) {
-        const { count, error } = await db
-          .from("question")
-          .select("id", { count: "exact", head: true })
-          .eq("event_id", created.id);
-        expect(error).toBeNull();
+        const { count } = one(
+          await db<{ count: number }[]>`select count(*) as count from public.question where event_id = ${created.id}`,
+        );
         expect(count).toBe(starterQuestionRows().length);
       }
     });
 
     it("refuses an event of an unknown restaurant and adds nothing", async () => {
-      const before = await db.from("event").select("id", { count: "exact", head: true });
+      const countEvents = async () =>
+        one(await db<{ count: number }[]>`select count(*) as count from public.event`).count;
+      const before = await countEvents();
       expect(await createEvent(localPg(), { restaurantId: 2_000_000_000, name: "Nikt" })).toEqual({
         status: "restaurant-not-found",
       });
-      const after = await db.from("event").select("id", { count: "exact", head: true });
-      expect(after.count).toBe(before.count);
+      const after = await countEvents();
+      expect(after).toBe(before);
     });
   });
 

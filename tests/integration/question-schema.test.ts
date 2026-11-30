@@ -1,11 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage, maybeOne, sqlState } from "@/lib/sql";
 import {
   createTestEvent,
   deleteTestQuestions,
   hasLocalDb,
-  localDb,
   localDbEnv,
+  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -15,7 +16,7 @@ import {
 // categories through the generated text_key, the upsert-ignore the services rely on, and nothing for browser roles.
 // Only the test's own (tagged) questions are touched; the event's real questions are left alone.
 describe.skipIf(!hasLocalDb)("question schema", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let restUrl: string;
   const tag = testTag();
@@ -24,7 +25,7 @@ describe.skipIf(!hasLocalDb)("question schema", () => {
   const tagged = (text: string) => `${text} ${tag}?`;
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     const env = localDbEnv();
     if (!env) {
@@ -41,16 +42,21 @@ describe.skipIf(!hasLocalDb)("question schema", () => {
     await releaseTestEvent(db, event);
   });
 
+  // The inserted row, or the SQLSTATE the insert failed with.
   async function insert(category: string, text: string) {
-    const result = await db
-      .from("question")
-      .insert({ event_id: event.id, category, text })
-      .select("id, text_key")
-      .maybeSingle();
-    if (result.data) {
-      created.push(result.data.id);
+    try {
+      const data = maybeOne(
+        await db<{ id: number; text_key: string }[]>`
+          insert into public.question ${db({ event_id: event.id, category, text })} returning id, text_key
+        `,
+      );
+      if (data) {
+        created.push(data.id);
+      }
+      return { data, error: null };
+    } catch (error) {
+      return { data: null, error: { code: sqlState(error), message: errorMessage(error) } };
     }
-    return result;
   }
 
   it("stores a question with its lowercase key", async () => {
@@ -84,19 +90,17 @@ describe.skipIf(!hasLocalDb)("question schema", () => {
 
   it("upsert with ignoreDuplicates returns only the rows it really added", async () => {
     expect((await insert("generyczne", tagged("Już jest"))).error).toBeNull();
-    const { data, error } = await db
-      .from("question")
-      .upsert(
-        [
-          { event_id: event.id, category: "generyczne", text: tagged("już JEST") },
-          { event_id: event.id, category: "refleksyjne", text: tagged("Nowe") },
-        ],
-        { onConflict: "event_id,text_key", ignoreDuplicates: true },
-      )
-      .select("id, category, text");
-    expect(error).toBeNull();
-    created.push(...(data ?? []).map((row) => row.id));
-    expect(data?.map((row) => row.text)).toEqual([tagged("Nowe")]);
+    const rows = [
+      { event_id: event.id, category: "generyczne", text: tagged("już JEST") },
+      { event_id: event.id, category: "refleksyjne", text: tagged("Nowe") },
+    ];
+    const data = await db<{ id: number; category: string; text: string }[]>`
+      insert into public.question ${db(rows, "event_id", "category", "text")}
+      on conflict (event_id, text_key) do nothing
+      returning id, category, text
+    `;
+    created.push(...data.map((row) => row.id));
+    expect(data.map((row) => row.text)).toEqual([tagged("Nowe")]);
   });
 
   it("gives browser roles no questions", async () => {
@@ -116,7 +120,7 @@ describe.skipIf(!hasLocalDb)("question schema", () => {
       });
       expect(write.ok).toBe(false);
     }
-    const { data } = await db.from("question").select("id").eq("text", tagged("Od przeglądarki"));
-    expect(data).toEqual([]);
+    const data = await db<{ id: number }[]>`select id from public.question where text = ${tagged("Od przeglądarki")}`;
+    expect([...data]).toEqual([]);
   });
 });

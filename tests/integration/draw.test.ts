@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, type TestContext } from "vitest";
 import { createGroup } from "@/lib/guests/service";
+import type { PgClient } from "@/lib/postgres-client";
 import {
   createRandom,
   drawSeating,
@@ -17,7 +18,7 @@ import {
   seatGuest,
   setPinned,
 } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
+import { errorMessage, json, one, rpcVoid, sqlState } from "@/lib/sql";
 import type { SeatAssignmentDto } from "@/types";
 import {
   createTestEvent,
@@ -25,7 +26,6 @@ import {
   createTestSeating,
   deleteTestSnapshots,
   hasLocalDb,
-  localDb,
   localDbEnv,
   localPg,
   releaseTestEvent,
@@ -40,13 +40,13 @@ const UNKNOWN_ID = 999_999_999_999;
 // guest, so these tests run only when the event holds no guests but their own — otherwise they skip (real data is
 // never touched).
 describe.skipIf(!hasLocalDb)("draw: history, drafts and restore", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let seating: TestSeating | null = null;
   const createdSnapshots: number[] = [];
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
   });
 
@@ -66,15 +66,12 @@ describe.skipIf(!hasLocalDb)("draw: history, drafts and restore", () => {
     guestCount: number,
   ): Promise<TestSeating> {
     seating = await createTestSeating(db, event.id, testTag(), tables, guestCount);
-    const { count, error } = await db
-      .from("guest")
-      .select("id", { count: "exact", head: true })
-      .eq("event_id", event.id)
-      .not("id", "in", `(${seating.guestIds.join(",")})`);
-    if (error) {
-      throw new Error(error.message);
-    }
-    if ((count ?? 0) > 0) {
+    const { count } = one(
+      await db<{ count: number }[]>`
+        select count(*) as count from public.guest where event_id = ${event.id} and id <> all(${seating.guestIds})
+      `,
+    );
+    if (count > 0) {
       ctx.skip();
     }
     return seating;
@@ -128,8 +125,8 @@ describe.skipIf(!hasLocalDb)("draw: history, drafts and restore", () => {
     expect(ours(history.pairs)).toEqual(["1-2", "1-3", "1-4", "2-3", "2-4", "3-4", "5-6"]);
 
     // A later shape change does not rewrite history; a deleted guest's pairs disappear.
-    await db.from("venue_table").update({ shape: "rectangular" }).eq("id", t1);
-    await db.from("guest").delete().eq("id", g6);
+    await db`update public.venue_table set shape = 'rectangular' where id = ${t1}`;
+    await db`delete from public.guest where id = ${g6}`;
     expect(ours((await getNeighbourHistory(localPg(), event.id)).pairs)).toEqual([
       "1-2",
       "1-3",
@@ -157,7 +154,7 @@ describe.skipIf(!hasLocalDb)("draw: history, drafts and restore", () => {
     await seatGuest(localPg(), event.id, g4, t2, 2);
     await setPinned(localPg(), event.id, g4, true);
     await seatGuest(localPg(), event.id, g5, t2, 3);
-    await db.from("guest").update({ is_absent: true }).in("id", [g4, g5]);
+    await db`update public.guest set is_absent = true where id = any(${[g4, g5]})`;
     await publish();
     const version = await getSeatingVersion(localPg(), event.id);
 
@@ -234,14 +231,17 @@ describe.skipIf(!hasLocalDb)("draw: history, drafts and restore", () => {
     await seatGuest(localPg(), event.id, g2, t1, 2);
     const before = rows(await getAssignments(localPg(), event.id));
 
-    const { error } = await db.rpc("replace_seating", {
+    const code = await rpcVoid(db, "replace_seating", {
       p_event_id: event.id,
-      p_seats: [
+      p_seats: json([
         { guest_id: g3, table_id: t1, seat: 3 },
         { guest_id: g2, table_id: t1, seat: 1 },
-      ],
-    });
-    expect(error?.code).toBe("23505");
+      ]),
+    }).then(
+      () => null,
+      (error: unknown) => sqlState(error) ?? errorMessage(error),
+    );
+    expect(code).toBe("23505");
     expect(rows(await getAssignments(localPg(), event.id))).toEqual(before);
     expect(
       await replaceSeating(localPg(), event.id, [
@@ -300,8 +300,8 @@ describe.skipIf(!hasLocalDb)("draw: history, drafts and restore", () => {
     expect(rows(await getAssignments(localPg(), event.id))).toEqual(firstRows);
 
     // The venue changed since: seat 6 of T1 is gone and T2 was deleted.
-    await db.from("venue_table").update({ seat_count: 5 }).eq("id", t1);
-    await db.from("venue_table").delete().eq("id", t2);
+    await db`update public.venue_table set seat_count = 5 where id = ${t1}`;
+    await db`delete from public.venue_table where id = ${t2}`;
     const pruned = await restoreSnapshot(localPg(), event.id, first);
     expect(pruned.status).toBe("restored");
     const notice = pruned.status === "restored" ? pruned.notice : "";

@@ -17,6 +17,7 @@ import {
   updateDrinkItem,
   updateOrderItem,
 } from "@/lib/orders";
+import type { PgClient } from "@/lib/postgres-client";
 import { addQuestions, deleteQuestion, getQuestionList, updateQuestion } from "@/lib/questions";
 import { getResetPreview, RESET_PARTS, resetEvent } from "@/lib/reset";
 import {
@@ -32,7 +33,7 @@ import {
   setPinned,
   unseatGuest,
 } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
+import { errorMessage, json, rpcValue, rpcVoid, sqlState } from "@/lib/sql";
 import { getTvScreenVersion, getTvSpotlight, hideTvSpotlight, showOnTv } from "@/lib/tv-spotlight";
 import {
   addTable,
@@ -49,7 +50,6 @@ import {
   createTestEvent,
   createTestSeating,
   hasLocalDb,
-  localDb,
   localDbEnv,
   localPg,
   readGuestKeys,
@@ -81,9 +81,16 @@ interface Fixture {
 const fast = createMockProvider({ delayMs: () => 0 });
 
 describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", () => {
-  let db: DbClient;
+  let db: PgClient;
   let a: Fixture;
   let b: Fixture;
+
+  // The SQLSTATE a statement fails with, null when it succeeds (an error without one gives its text instead).
+  const codeOf = (query: Promise<unknown>) =>
+    query.then(
+      () => null,
+      (error: unknown) => sqlState(error) ?? errorMessage(error),
+    );
 
   // Guests 0..2 seated at the round table (0 and 1 a group), guest 3 without a seat; a plan, a published snapshot,
   // a guess, a question, an order line with a delivered piece, a drink, an AI attempt and a TV spotlight.
@@ -195,7 +202,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     a = await fill("A");
     b = await fill("B");
   });
@@ -321,23 +328,28 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     const [tableB] = b.seating.tableIds;
     const [a0] = a.seating.guestIds;
     const [tableA] = a.seating.tableIds;
-    const message = async (call: PromiseLike<{ error: { message: string } | null }>) => (await call).error?.message;
+    // The error text a call fails with (undefined when it succeeds).
+    const message = (call: Promise<unknown>) =>
+      call.then(
+        () => undefined,
+        (error: unknown) => errorMessage(error),
+      );
 
     expect(
-      await message(db.rpc("seat_guest", { p_event_id: id, p_guest_id: guestB, p_table_id: tableA, p_seat: 5 })),
+      await message(rpcVoid(db, "seat_guest", { p_event_id: id, p_guest_id: guestB, p_table_id: tableA, p_seat: 5 })),
     ).toBe("GUEST_NOT_FOUND");
-    expect(await message(db.rpc("seat_guest", { p_event_id: id, p_guest_id: a0, p_table_id: tableB, p_seat: 5 }))).toBe(
-      "TABLE_NOT_FOUND",
-    );
-    expect(await message(db.rpc("create_guest_group", { p_event_id: id, p_guest_ids: [a0, b3] }))).toBe(
-      "GUEST_NOT_FOUND",
-    );
-    expect(await message(db.rpc("save_guest_guess", { p_event_id: id, p_guest_id: guestB, p_amount_grosze: 1 }))).toBe(
+    expect(
+      await message(rpcVoid(db, "seat_guest", { p_event_id: id, p_guest_id: a0, p_table_id: tableB, p_seat: 5 })),
+    ).toBe("TABLE_NOT_FOUND");
+    expect(await message(rpcValue(db, "create_guest_group", { p_event_id: id, p_guest_ids: [a0, b3] }))).toBe(
       "GUEST_NOT_FOUND",
     );
     expect(
+      await message(rpcVoid(db, "save_guest_guess", { p_event_id: id, p_guest_id: guestB, p_amount_grosze: 1 })),
+    ).toBe("GUEST_NOT_FOUND");
+    expect(
       await message(
-        db.rpc("save_guest_guess_with_place", {
+        rpcVoid(db, "save_guest_guess_with_place", {
           p_event_id: id,
           p_guest_id: guestB,
           p_amount_grosze: 1,
@@ -348,7 +360,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     for (const guestId of [null, a0]) {
       expect(
         await message(
-          db.rpc("set_order_pieces", {
+          rpcVoid(db, "set_order_pieces", {
             p_event_id: id,
             p_item_id: b.lineId,
             p_pieces: null,
@@ -360,7 +372,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     }
     expect(
       await message(
-        db.rpc("reserve_ai_topic", {
+        rpcValue(db, "reserve_ai_topic", {
           p_event_id: id,
           p_guest_id: guestB,
           p_category: "generyczne",
@@ -370,12 +382,14 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
       ),
     ).toBe("GUEST_NOT_FOUND");
     const assignmentsOfA = await getAssignments(localPg(), id);
-    const replaced = await db.rpc("replace_seating", {
-      p_event_id: id,
-      // B's guest 3 has no seat (a seated one would hit the one-seat-per-guest key first).
-      p_seats: [{ guest_id: b3, table_id: tableA, seat: 6 }],
-    });
-    expect(replaced.error?.code).toBe("23503");
+    const replaced = await codeOf(
+      rpcVoid(db, "replace_seating", {
+        p_event_id: id,
+        // B's guest 3 has no seat (a seated one would hit the one-seat-per-guest key first).
+        p_seats: json([{ guest_id: b3, table_id: tableA, seat: 6 }]),
+      }),
+    );
+    expect(replaced).toBe("23503");
     expect(await getAssignments(localPg(), id)).toEqual(assignmentsOfA);
 
     expect(await everything(b)).toEqual(before);
@@ -388,22 +402,24 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     const [tableB] = b.seating.tableIds;
     const [, , , a3] = a.seating.guestIds;
     const [tableA] = a.seating.tableIds;
+    const insertCode = (table: string, row: Record<string, string | number>) =>
+      codeOf(db`insert into public.${db(table)} ${db(row)}`);
     const codes = [
       // B's guest 3 has no seat (a seated one would hit the one-seat-per-guest key first).
-      await db.from("seat_assignment").insert({ event_id: id, guest_id: b3, table_id: tableA, seat: 6 }),
-      await db.from("seat_assignment").insert({ event_id: id, guest_id: a3, table_id: tableB, seat: 6 }),
-      await db
-        .from("order_item")
-        .insert({ event_id: id, name: "x", quantity: 1, unit_price_grosze: 1, guest_id: guestB }),
-      await db
-        .from("order_item")
-        .insert({ event_id: id, name: "x", quantity: 1, unit_price_grosze: 1, table_id: tableB }),
-      await db.from("order_piece").insert({ event_id: id, order_item_id: b.lineId, piece: 2, marked_by: "organizer" }),
-      await db
-        .from("order_piece")
-        .insert({ event_id: id, order_item_id: a.lineId, piece: 2, marked_by: "guest", guest_id: guestB }),
-      await db.from("ai_topic").insert({ event_id: id, requester: "guest", guest_id: guestB, category: "generyczne" }),
-      await db.from("venue_table").insert({
+      await insertCode("seat_assignment", { event_id: id, guest_id: b3, table_id: tableA, seat: 6 }),
+      await insertCode("seat_assignment", { event_id: id, guest_id: a3, table_id: tableB, seat: 6 }),
+      await insertCode("order_item", { event_id: id, name: "x", quantity: 1, unit_price_grosze: 1, guest_id: guestB }),
+      await insertCode("order_item", { event_id: id, name: "x", quantity: 1, unit_price_grosze: 1, table_id: tableB }),
+      await insertCode("order_piece", { event_id: id, order_item_id: b.lineId, piece: 2, marked_by: "organizer" }),
+      await insertCode("order_piece", {
+        event_id: id,
+        order_item_id: a.lineId,
+        piece: 2,
+        marked_by: "guest",
+        guest_id: guestB,
+      }),
+      await insertCode("ai_topic", { event_id: id, requester: "guest", guest_id: guestB, category: "generyczne" }),
+      await insertCode("venue_table", {
         event_id: id,
         room_id: b.seating.roomId,
         name: `Obcy ${a.tag}`,
@@ -412,15 +428,15 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
         pos_x: 0.5,
         pos_y: 0.5,
       }),
-      await db.from("guest").update({ group_id: b.groupId }).eq("id", a3),
-    ].map((result) => result.error?.code);
+      await codeOf(db`update public.guest set group_id = ${b.groupId} where id = ${a3}`),
+    ];
     expect(codes).toEqual(Array.from({ length: codes.length }, () => "23503"));
 
     // The one accepted gap (plan-review F3): guess.guest_id keeps its single-column foreign key (PostgREST's guest →
     // guess one-to-one embed), so only the service and the DB functions guard it (see the test above).
-    const stray = await db.from("guess").insert({ event_id: id, guest_id: b1, amount_grosze: 1 });
-    expect(stray.error).toBeNull();
-    await db.from("guess").delete().eq("guest_id", b1).eq("event_id", id);
+    const stray = await insertCode("guess", { event_id: id, guest_id: b1, amount_grosze: 1 });
+    expect(stray).toBeNull();
+    await db`delete from public.guess where guest_id = ${b1} and event_id = ${id}`;
 
     expect(await everything(b)).toEqual(before);
   });

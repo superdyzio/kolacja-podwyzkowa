@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addGuests, deleteGuest } from "@/lib/guests";
 import { addMenuItem, setEventMenu, updateMenuItem } from "@/lib/menu/service";
 import { addOrderItem } from "@/lib/orders";
+import type { PgClient } from "@/lib/postgres-client";
 import { moveRsvpToOrders, previewRsvpOrders } from "@/lib/rsvp/orders-service";
 import { saveRsvpByOrganizer, updateRsvpSettings } from "@/lib/rsvp/service";
-import type { DbClient } from "@/lib/supabase-client";
-import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
 
 // „Przenieś wybory do zamówień” (the PR #4 review's RSVP extras): one order line per coming guest with a dish, like
 // POST /orders (menu gate, the venue's price, course and catalog item), skipping who already has the dish — idempotent,
@@ -23,7 +23,7 @@ interface LineRow {
 }
 
 describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
-  let db: DbClient;
+  let db: PgClient;
   let a: TestEvent;
   let b: TestEvent;
   const guest: Record<string, number> = {};
@@ -31,19 +31,17 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
   let foreignGuest = 0;
 
   async function lines(eventId: number): Promise<LineRow[]> {
-    const { data, error } = await db
-      .from("order_item")
-      .select("name, quantity, unit_price_grosze, course, menu_item_id, guest_id, table_id, note")
-      .eq("event_id", eventId)
-      .order("id");
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data;
+    const data = await db<LineRow[]>`
+      select name, quantity, unit_price_grosze, course, menu_item_id, guest_id, table_id, note
+      from public.order_item
+      where event_id = ${eventId}
+      order by id
+    `;
+    return [...data];
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     a = await createTestEvent(db, "rsvp orders A");
     b = await createTestEvent(db, "rsvp orders B");
     const added = await addGuests(localPg(), a.id, [

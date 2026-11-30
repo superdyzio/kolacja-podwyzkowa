@@ -297,7 +297,7 @@ function tokenOfPath(path: string, prefix: string): string {
 }
 
 describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
-  // Fixture bookkeeping only (createTestEvent / releaseTestEvent / clean-up); the test helpers move in phase 3.
+  // Only for the mocked getDb() (the waiter's floor guard still checks it); everything else runs on postgres.js.
   let raw: DbClient;
   let coreDb: ReturnType<typeof openCore>;
   let eventsDb: ReturnType<typeof openEvents>;
@@ -348,7 +348,7 @@ describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
     dbModule.core = coreDb;
     dbModule.raw = raw;
 
-    event = await createTestEvent(raw, "parytet");
+    event = await createTestEvent(coreDb, "parytet");
     restaurantId = event.restaurantId;
     eventId = event.id;
 
@@ -630,17 +630,11 @@ describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
 
   afterAll(async () => {
     if (pagingEventId !== undefined) {
-      const deleted = await raw.from("event").delete().eq("id", pagingEventId);
-      if (deleted.error) {
-        throw new Error(deleted.error.message);
-      }
+      await coreDb`delete from public.event where id = ${pagingEventId}`;
     }
-    await releaseTestEvent(raw, event);
+    await releaseTestEvent(coreDb, event);
     if (accountIds.length > 0) {
-      const deleted = await raw.from("staff_account").delete().in("id", accountIds);
-      if (deleted.error) {
-        throw new Error(deleted.error.message);
-      }
+      await coreDb`delete from public.staff_account where id = any(${accountIds})`;
     }
   });
 

@@ -10,14 +10,15 @@ import {
 } from "@/lib/menu/service";
 import { addOrderItem, getOrderBoard, getRestaurantView } from "@/lib/orders/service";
 import { priceForNewLine } from "@/lib/orders/prices-service";
-import type { DbClient } from "@/lib/supabase-client";
-import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage } from "@/lib/sql";
+import { createTestEvent, hasLocalDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
 
 // menu-catalog-courses (S-16): the catalog is per restaurant, an event offers none / all / some of it, an item of
 // another restaurant never reaches an event, and a catalog change never moves the bill of lines already ordered.
 
 describe.skipIf(!hasLocalDb)("menu catalog (integration)", () => {
-  let db: DbClient;
+  let db: PgClient;
   let a: TestEvent;
   let b: TestEvent;
   const ids: Record<string, number> = {};
@@ -36,7 +37,7 @@ describe.skipIf(!hasLocalDb)("menu catalog (integration)", () => {
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     a = await createTestEvent(db, "menu A");
     b = await createTestEvent(db, "menu B");
     ids.rosol = await add(a, "Rosół", "soup", 1_800);
@@ -86,10 +87,12 @@ describe.skipIf(!hasLocalDb)("menu catalog (integration)", () => {
     expect((await setEventMenu(localPg(), a.id, "reduced", [ids.tatar, ids.foreign])).status).toBe("not-found");
     expect((await getAvailableMenu(localPg(), a.id)).map((item) => item.name)).toEqual(["Rosół", "Woda"]);
     // The composite key refuses it even past the function.
-    const direct = await db
-      .from("event_menu_item")
-      .insert({ event_id: a.id, restaurant_id: a.restaurantId, menu_item_id: ids.foreign });
-    expect(direct.error).not.toBeNull();
+    const row = { event_id: a.id, restaurant_id: a.restaurantId, menu_item_id: ids.foreign };
+    const direct = await db`insert into public.event_menu_item ${db(row)}`.then(
+      () => null,
+      (error: unknown) => errorMessage(error),
+    );
+    expect(direct).not.toBeNull();
   });
 
   it("snapshots the price and course on the line: a catalog change never moves the bill", async () => {

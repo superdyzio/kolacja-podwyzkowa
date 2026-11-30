@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { generateAccessKey, isWellFormedAccessKey } from "@/lib/access/keys";
 import { decideAccess, resolveAccess } from "@/lib/access/resolve";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage, one, sqlState } from "@/lib/sql";
 import {
   createTestEvent,
   deleteTestGuests,
   hasLocalDb,
-  localDb,
   localDbEnv,
   localPg,
   readGuestAccessEnabled,
@@ -24,7 +24,7 @@ const CHECK_VIOLATION = "23514";
 // paths only while guest access is on, and never another role's paths. Tests use their own guests and put the
 // shared guest-access switch back after every test.
 describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let originalEnabled = false;
   const tag = testTag();
@@ -32,18 +32,26 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
   let ids: number[] = [];
   let keys: string[] = [];
 
+  // The SQLSTATE a statement fails with, null when it succeeds (an error without one gives its text instead).
+  const codeOf = (query: Promise<unknown>) =>
+    query.then(
+      () => null,
+      (error: unknown) => sqlState(error) ?? errorMessage(error),
+    );
+
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     originalEnabled = await readGuestAccessEnabled(db, event.id);
     // Inserted without a key on purpose: the column default must provide one.
-    const { data, error } = await db
-      .from("guest")
-      .insert(names.map((display_name) => ({ event_id: event.id, display_name })))
-      .select("id, display_name");
-    if (error) {
-      throw new Error(error.message);
-    }
+    const data = await db<{ id: number; display_name: string }[]>`
+      insert into public.guest ${db(
+        names.map((display_name) => ({ event_id: event.id, display_name })),
+        "event_id",
+        "display_name",
+      )}
+      returning id, display_name
+    `;
     ids = names.map((name) => data.find((row) => row.display_name === name)?.id ?? 0);
     const keyById = await readGuestKeys(db, ids);
     keys = ids.map((id) => keyById.get(id) ?? "");
@@ -70,24 +78,21 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
     });
 
     it("has a key for every guest in the database (existing guests were backfilled)", async () => {
-      const { data, error } = await db.from("guest").select("access_key");
-      if (error) {
-        throw new Error(error.message);
-      }
+      const data = await db<{ access_key: string }[]>`select access_key from public.guest`;
       expect(data.every((row) => isWellFormedAccessKey(row.access_key))).toBe(true);
       expect(new Set(data.map((row) => row.access_key)).size).toBe(data.length);
     });
 
     it("refuses a duplicate key", async () => {
-      const { error } = await db.from("guest").update({ access_key: keys[0] }).eq("id", ids[1]);
-      expect(error?.code).toBe(UNIQUE_VIOLATION);
+      const code = await codeOf(db`update public.guest set access_key = ${keys[0]} where id = ${ids[1]}`);
+      expect(code).toBe(UNIQUE_VIOLATION);
     });
 
     it.each(["short", "AbCdEfGhIjKlMnOpQrStUv+/", `${"A".repeat(24)}=`])(
       "refuses the malformed key %j",
       async (bad) => {
-        const { error } = await db.from("guest").update({ access_key: bad }).eq("id", ids[1]);
-        expect(error?.code).toBe(CHECK_VIOLATION);
+        const code = await codeOf(db`update public.guest set access_key = ${bad} where id = ${ids[1]}`);
+        expect(code).toBe(CHECK_VIOLATION);
       },
     );
   });
@@ -157,10 +162,7 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
     it("kills the old link as soon as the key is replaced", async () => {
       await writeGuestAccessEnabled(db, event.id, true);
       const replacement = generateAccessKey();
-      const { error } = await db.from("guest").update({ access_key: replacement }).eq("id", ids[1]);
-      if (error) {
-        throw new Error(error.message);
-      }
+      await db`update public.guest set access_key = ${replacement} where id = ${ids[1]}`;
       expect(await resolveAccess(localPg(), "guest", keys[1])).toBeNull();
       expect((await resolveAccess(localPg(), "guest", replacement))?.role).toBe("guest");
       keys[1] = replacement;
@@ -168,14 +170,12 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
 
     it("denies the link of a deleted guest", async () => {
       await writeGuestAccessEnabled(db, event.id, true);
-      const { data, error } = await db
-        .from("guest")
-        .insert({ event_id: event.id, display_name: `Klucz ${tag} C` })
-        .select("id, access_key")
-        .single();
-      if (error) {
-        throw new Error(error.message);
-      }
+      const data = one(
+        await db<{ id: number; access_key: string }[]>`
+          insert into public.guest ${db({ event_id: event.id, display_name: `Klucz ${tag} C` })}
+          returning id, access_key
+        `,
+      );
       await deleteTestGuests(db, [data.id]);
       expect(await resolveAccess(localPg(), "guest", data.access_key)).toBeNull();
     });

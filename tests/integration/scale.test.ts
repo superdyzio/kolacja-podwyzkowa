@@ -1,19 +1,27 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { DbClient } from "@/lib/supabase-client";
 import { MAX_PREDICTED_PLACE, saveGuessByOrganizer } from "@/lib/guesses";
 import { MAX_GUESTS, addGuests } from "@/lib/guests";
+import type { PgClient } from "@/lib/postgres-client";
 import { getLatestSnapshot, publishSeating, seatGuest } from "@/lib/seating";
+import { errorMessage } from "@/lib/sql";
 import { MAX_SEATS, MAX_TABLES, addRoom, addTable } from "@/lib/venue";
-import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
 
 // scale-150 (S-19, FR-033): one event at the new limits — 150 guests, a 30-seat table among 60 tables, a published
 // snapshot of it and a place prediction of 150 — and one more of each refused by the app or by the DB CHECK.
 describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent | undefined;
 
+  // The error text a statement fails with, null when it succeeds.
+  const failure = (query: Promise<unknown>) =>
+    query.then(
+      () => null,
+      (error: unknown) => errorMessage(error),
+    );
+
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db, "scale");
   });
 
@@ -57,16 +65,18 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
     });
     expect(tooBig).toEqual({ status: "invalid", problem: { field: "seatCount" } });
     // The DB CHECK refuses 31 seats even past the app.
-    const direct = await db.from("venue_table").insert({
-      event_id: eventId,
-      room_id: roomId,
-      name: "CHECK",
-      seat_count: 31,
-      shape: "round",
-      pos_x: 0.2,
-      pos_y: 0.2,
-    });
-    expect(direct.error?.message ?? "").toContain("venue_table_seat_count");
+    const direct = await failure(
+      db`insert into public.venue_table ${db({
+        event_id: eventId,
+        room_id: roomId,
+        name: "CHECK",
+        seat_count: 31,
+        shape: "round",
+        pos_x: 0.2,
+        pos_y: 0.2,
+      })}`,
+    );
+    expect(direct ?? "").toContain("venue_table_seat_count");
 
     // The rest up to 60 tables in one insert, then the 61st is refused.
     const rows = Array.from({ length: MAX_TABLES - 1 }, (_, index) => ({
@@ -78,8 +88,13 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
       pos_x: 0.5,
       pos_y: 0.5,
     }));
-    const inserted = await db.from("venue_table").insert(rows);
-    expect(inserted.error).toBeNull();
+    const inserted = await failure(
+      db`
+        insert into public.venue_table
+        ${db(rows, "event_id", "room_id", "name", "seat_count", "shape", "pos_x", "pos_y")}
+      `,
+    );
+    expect(inserted).toBeNull();
     expect(
       await addTable(localPg(), eventId, { roomId, name: "S61", seatCount: 4, shape: "round", x: 0.3, y: 0.3 }),
     ).toEqual({
@@ -105,10 +120,9 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
     expect(await saveGuessByOrganizer(localPg(), eventId, guests[0].id, 150_000, MAX_GUESTS)).toEqual({
       status: "saved",
     });
-    const tooFar = await db
-      .from("guess")
-      .update({ predicted_place: MAX_GUESTS + 1 })
-      .eq("guest_id", guests[0].id);
-    expect(tooFar.error?.message ?? "").toContain("guess_predicted_place_range");
+    const tooFar = await failure(
+      db`update public.guess set predicted_place = ${MAX_GUESTS + 1} where guest_id = ${guests[0].id}`,
+    );
+    expect(tooFar ?? "").toContain("guess_predicted_place_range");
   });
 });

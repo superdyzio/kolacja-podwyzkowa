@@ -15,9 +15,10 @@ import {
   redeemWaiterLink,
   waiterCodeKeyHash,
 } from "@/lib/event-waiters";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { one } from "@/lib/sql";
 import type { EventWaiterIssuedDto } from "@/types";
-import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, testTag, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localPg, releaseTestEvent, testTag, type TestEvent } from "./helpers";
 
 // event-waiter-access (S-21b): per-event waiters — the expiry instant, adding and its refusals, the one-time link and
 // code (consumed together, only inside the floor window), the code throttle, the session, logout, revoke and the
@@ -28,7 +29,7 @@ function tokenOf(path: string): string {
 }
 
 describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent | undefined;
   let other: TestEvent | undefined;
   let staffId = 0;
@@ -59,7 +60,7 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db, "kelnerzy");
     other = await createTestEvent(db, "kelnerzy-b");
     const account = await createStaffAccount(localPg(), { email: `kelnerzy-${tag}@test.stolik` });
@@ -71,12 +72,12 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
 
   afterAll(async () => {
     if (extraEvents.length > 0) {
-      await db.from("event").delete().in("id", extraEvents);
+      await db`delete from public.event where id = any(${extraEvents})`;
     }
     await releaseTestEvent(db, event);
     await releaseTestEvent(db, other);
     if (staffId) {
-      await db.from("staff_account").delete().eq("id", staffId);
+      await db`delete from public.staff_account where id = ${staffId}`;
     }
   });
 
@@ -107,14 +108,14 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
     const body = JSON.stringify(list);
     expect(body).not.toContain(tokenOf(waiter.path));
     expect(body).not.toContain(waiter.code);
-    const stored = await db
-      .from("event_waiter")
-      .select("created_by, link_hash, code_hash")
-      .eq("id", waiter.id)
-      .single();
-    expect(stored.data?.created_by).toBe(staffId);
-    expect(stored.data?.link_hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(stored.data?.link_hash).not.toContain(tokenOf(waiter.path));
+    const stored = one(
+      await db<{ created_by: number | null; link_hash: string | null; code_hash: string | null }[]>`
+        select created_by, link_hash, code_hash from public.event_waiter where id = ${waiter.id}
+      `,
+    );
+    expect(stored.created_by).toBe(staffId);
+    expect(stored.link_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(stored.link_hash).not.toContain(tokenOf(waiter.path));
   });
 
   it("refuses an archived event, a past one, another restaurant's, a template and the limit", async () => {
@@ -122,11 +123,11 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
     const past = await eventOn(restaurantId, addDays(today, -2), "przeszłe");
     expect((await add(past)).status).toBe("closed");
     const archived = await eventOn(restaurantId, today, "archiwum");
-    await db.from("event").update({ archived_at: new Date().toISOString() }).eq("id", archived);
+    await db`update public.event set archived_at = ${new Date().toISOString()} where id = ${archived}`;
     expect((await add(archived)).status).toBe("closed");
     expect((await add(other?.id ?? 0)).status).toBe("not-found");
     const template = await eventOn(restaurantId, today, "szablon");
-    await db.from("event").update({ is_template: true }).eq("id", template);
+    await db`update public.event set is_template = true where id = ${template}`;
     expect((await add(template)).status).toBe("not-found");
     expect(await getEventWaiters(localPg(), restaurantId, template, new Date())).toBeNull();
     const full = await eventOn(restaurantId, today, "limit");
@@ -184,9 +185,13 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
     expect(await findWaiterLink(localPg(), tokenOf(waiter.path), new Date())).toBeNull();
     expect((await redeemWaiterLink(localPg(), tokenOf(waiter.path), new Date())).status).toBe("invalid");
     expect((await redeemWaiterCode(localPg(), waiter.code, new Date())).status).toBe("invalid");
-    const stored = await db.from("event_waiter").select("redeemed_at, link_hash").eq("id", waiter.id).single();
-    expect(stored.data?.redeemed_at).toBeNull();
-    expect(stored.data?.link_hash).not.toBeNull();
+    const stored = one(
+      await db<{ redeemed_at: string | null; link_hash: string | null }[]>`
+        select redeemed_at, link_hash from public.event_waiter where id = ${waiter.id}
+      `,
+    );
+    expect(stored.redeemed_at).toBeNull();
+    expect(stored.link_hash).not.toBeNull();
   });
 
   it("throttles a waiter's code after 10 tries, even the right one, and a malformed code costs nothing", async () => {
@@ -204,7 +209,7 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
       expect(refused.retryAfterSeconds).toBeGreaterThan(0);
     }
     expect((await redeemWaiterCode(localPg(), "nie-kod", new Date())).status).toBe("invalid");
-    await db.from("login_attempt").delete().eq("key_hash", waiterCodeKeyHash(parsed.waiterId));
+    await db`delete from public.login_attempt where key_hash = ${waiterCodeKeyHash(parsed.waiterId)}`;
     expect((await redeemWaiterCode(localPg(), waiter.code, new Date())).status).toBe("ok");
   });
 
@@ -226,7 +231,7 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
     if (result.status !== "ok") throw new Error("wejście");
     const unused = await issued(event?.id ?? 0, "Wygasły 2");
     const past = new Date(Date.now() - 60_000).toISOString();
-    await db.from("event_waiter").update({ expires_at: past }).in("id", [waiter.id, unused.id]);
+    await db`update public.event_waiter set expires_at = ${past} where id = any(${[waiter.id, unused.id]})`;
     expect(await getWaiterSession(localPg(), result.session.token)).toBeNull();
     expect(await findWaiterLink(localPg(), tokenOf(unused.path), new Date())).toBeNull();
     expect((await redeemWaiterLink(localPg(), tokenOf(unused.path), new Date())).status).toBe("invalid");
@@ -237,8 +242,8 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
   it("goes with its event (cascade)", async () => {
     const eventId = await eventOn(event?.restaurantId ?? 0, today, "kaskada");
     const waiter = await issued(eventId, "Kaskada");
-    await db.from("event").delete().eq("id", eventId);
-    const rows = await db.from("event_waiter").select("id").eq("id", waiter.id);
-    expect(rows.data).toEqual([]);
+    await db`delete from public.event where id = ${eventId}`;
+    const rows = await db`select id from public.event_waiter where id = ${waiter.id}`;
+    expect(rows).toEqual([]);
   });
 });

@@ -2,16 +2,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getGuestState, getGuestStateVersion } from "@/lib/guest-links";
 import { deleteGuest, getGuestList } from "@/lib/guests";
 import { getRestaurantView } from "@/lib/orders/service";
+import type { PgClient } from "@/lib/postgres-client";
 import { getPublishedSeating, getSeatingBoard, publishSeating, seatGuest } from "@/lib/seating";
 import { getPublishedVersion, getSeatingVersion } from "@/lib/seating/service";
-import type { DbClient } from "@/lib/supabase-client";
+import { one } from "@/lib/sql";
 import { drawPersonOnTv, getTvScreen, getTvScreenVersion, getTvSpotlight } from "@/lib/tv-spotlight";
 import { resetEvent } from "@/lib/reset";
 import {
   createTestEvent,
   createTestSeating,
   hasLocalDb,
-  localDb,
   localPg,
   releaseTestEvent,
   testTag,
@@ -24,7 +24,7 @@ import {
 // TV, the guests' phones and the tablet notice it on their next poll without a republish (seating_snapshot.erased_seats
 // in their tokens). Two events of their own (A changes, B must not); both deleted afterwards.
 describe.skipIf(!hasLocalDb)("guest erasure", () => {
-  let db: DbClient;
+  let db: PgClient;
   let a: TestEvent;
   let b: TestEvent;
   let seatingA: TestSeating;
@@ -39,22 +39,17 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
   }
 
   async function seatRows(snapshotIds: readonly number[]) {
-    const { data, error } = await db
-      .from("seating_snapshot_seat")
-      .select("snapshot_id, seat, guest_id, guest_name")
-      .in("snapshot_id", [...snapshotIds]);
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data;
+    const data = await db<{ snapshot_id: number; seat: number; guest_id: number | null; guest_name: string }[]>`
+      select snapshot_id, seat, guest_id, guest_name from public.seating_snapshot_seat
+      where snapshot_id = any(${[...snapshotIds]})
+    `;
+    return [...data];
   }
 
   async function erasedSeats(snapshotId: number): Promise<number> {
-    const { data, error } = await db.from("seating_snapshot").select("erased_seats").eq("id", snapshotId).single();
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data.erased_seats;
+    return one(
+      await db<{ erased_seats: number }[]>`select erased_seats from public.seating_snapshot where id = ${snapshotId}`,
+    ).erased_seats;
   }
 
   async function everyToken(event: TestEvent, guest: { id: number; displayName: string }) {
@@ -75,7 +70,7 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
     screen.tables.flatMap((table) => table.seats.map((seat) => seat.name));
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     [a, b] = await Promise.all([createTestEvent(db, "erasure A"), createTestEvent(db, "erasure B")]);
     seatingA = await createTestSeating(db, a.id, testTag(), [{ seatCount: 6, shape: "round" }], 4);
     seatingB = await createTestSeating(db, b.id, testTag(), [{ seatCount: 6, shape: "round" }], 2);
@@ -131,8 +126,10 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
       await drawPersonOnTv(localPg(), a.id);
     }
     expect(await getTvSpotlight(localPg(), a.id)).toMatchObject({ kind: "person", text: n2 });
-    const { data: personRow } = await db.from("tv_spotlight").select("guest_id").eq("event_id", a.id).single();
-    expect(personRow?.guest_id).toBe(g2);
+    const personRow = one(
+      await db<{ guest_id: number | null }[]>`select guest_id from public.tv_spotlight where event_id = ${a.id}`,
+    );
+    expect(personRow.guest_id).toBe(g2);
 
     const before = await everyToken(a, { id: g1, displayName: n1 });
     const beforeB = await everyToken(b, { id: b1, displayName: nb1 });
@@ -186,29 +183,29 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
   it("deletes a person row of the old code (no guest id) by the guest's name, never a question with that text", async () => {
     const [g1] = seatingA.guestIds;
     const [n1] = seatingA.guestNames;
-    const inserted = await db
-      .from("tv_spotlight")
-      .insert([
-        { event_id: a.id, kind: "question", text: n1 },
-        { event_id: b.id, kind: "person", text: n1 },
-        { event_id: a.id, kind: "person", text: n1.toUpperCase() },
-      ])
-      .select("id, event_id, kind");
-    expect(inserted.error).toBeNull();
+    const inserted = await db<{ id: number; event_id: number; kind: string }[]>`
+      insert into public.tv_spotlight ${db(
+        [
+          { event_id: a.id, kind: "question", text: n1 },
+          { event_id: b.id, kind: "person", text: n1 },
+          { event_id: a.id, kind: "person", text: n1.toUpperCase() },
+        ],
+        "event_id",
+        "kind",
+        "text",
+      )}
+      returning id, event_id, kind
+    `;
     expect(await deleteGuest(localPg(), a.id, g1)).toEqual({ status: "deleted" });
-    const { data } = await db
-      .from("tv_spotlight")
-      .select("id, event_id, kind")
-      .in(
-        "id",
-        (inserted.data ?? []).map((row) => row.id),
-      );
-    expect((data ?? []).map((row) => `${row.event_id === a.id ? "A" : "B"}:${row.kind}`).sort()).toEqual([
+    const data = await db<{ id: number; event_id: number; kind: string }[]>`
+      select id, event_id, kind from public.tv_spotlight where id = any(${inserted.map((row) => row.id)})
+    `;
+    expect(data.map((row) => `${row.event_id === a.id ? "A" : "B"}:${row.kind}`).sort()).toEqual([
       "A:question",
       "B:person",
     ]);
     expect(await erasedSeats(snapshotsA[1])).toBe(2);
-    await db.from("tv_spotlight").delete().in("event_id", [a.id, b.id]);
+    await db`delete from public.tv_spotlight where event_id = any(${[a.id, b.id]})`;
   });
 
   it("leaves the reset of the guests working (it deletes the snapshots first)", async () => {

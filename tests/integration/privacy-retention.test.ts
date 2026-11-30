@@ -18,9 +18,10 @@ import {
   setRestaurantRetention,
 } from "@/lib/privacy";
 import { publishSeating, seatGuest } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { one, rpcValue } from "@/lib/sql";
 import { createVenueTemplate } from "@/lib/templates";
-import { createTestSeating, hasLocalDb, localDb, localPg, readEventKeys, testTag } from "./helpers";
+import { createTestSeating, hasLocalDb, localPg, readEventKeys, testTag } from "./helpers";
 
 // privacy-retention (S-26; FR-040, NFR-019): the purge of one event's guest data (what goes, what stays), who is
 // eligible (the term in Warsaw days, templates never, other restaurants' terms), idempotence, the listing, the sweep's
@@ -32,7 +33,7 @@ const HEX_A = "a".repeat(64);
 const HEX_B = "b".repeat(64);
 
 describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
-  let db: DbClient;
+  let db: PgClient;
   const tag = testTag();
   const restaurantIds: number[] = [];
   const accountIds: number[] = [];
@@ -71,63 +72,48 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
       | "ai_topic",
     eventId: number,
   ): Promise<number> {
-    const { count: n, error } = await db
-      .from(table)
-      .select("*", { count: "exact", head: true })
-      .eq("event_id", eventId);
-    if (error) throw new Error(error.message);
-    return n ?? 0;
+    const row = one(
+      await db<{ count: number }[]>`select count(*) as count from public.${db(table)} where event_id = ${eventId}`,
+    );
+    return row.count;
   }
 
   async function addGuest(eventId: number, name: string): Promise<{ id: number; key: string }> {
-    const { data, error } = await db
-      .from("guest")
-      .insert({ event_id: eventId, display_name: `${name} ${tag}` })
-      .select("id, access_key")
-      .single();
-    if (error) throw new Error(error.message);
+    const data = one(
+      await db<{ id: number; access_key: string }[]>`
+        insert into public.guest (event_id, display_name) values (${eventId}, ${`${name} ${tag}`})
+          returning id, access_key
+      `,
+    );
     return { id: data.id, key: data.access_key };
   }
 
   async function setGuestAccess(eventId: number, enabled: boolean): Promise<void> {
-    const { error } = await db.from("event").update({ guest_access_enabled: enabled }).eq("id", eventId);
-    if (error) throw new Error(error.message);
+    await db`update public.event set guest_access_enabled = ${enabled} where id = ${eventId}`;
   }
 
   async function supportLogCount(): Promise<number> {
-    const { count: n, error } = await db.from("support_log").select("id", { count: "exact", head: true });
-    if (error) throw new Error(error.message);
-    return n ?? 0;
+    return one(await db<{ count: number }[]>`select count(*) as count from public.support_log`).count;
   }
 
   beforeAll(() => {
-    db = localDb();
+    db = localPg();
   });
 
   afterAll(async () => {
     if (restaurantIds.length > 0) {
       // event → restaurant does not cascade: every event row (templates included) first.
-      const events = await db.from("event").delete().in("restaurant_id", restaurantIds);
-      if (events.error) throw new Error(events.error.message);
-      const restaurants = await db.from("restaurant").delete().in("id", restaurantIds);
-      if (restaurants.error) throw new Error(restaurants.error.message);
+      await db`delete from public.event where restaurant_id = any(${restaurantIds})`;
+      await db`delete from public.restaurant where id = any(${restaurantIds})`;
     }
     if (accountIds.length > 0) {
-      const accounts = await db.from("staff_account").delete().in("id", accountIds);
-      if (accounts.error) throw new Error(accounts.error.message);
+      await db`delete from public.staff_account where id = any(${accountIds})`;
     }
   });
 
   it("decides the term in Warsaw days at the database too", async () => {
-    const expired = async (date: string, days: number, now: string) => {
-      const { data, error } = await db.rpc("guest_data_expired", {
-        p_event_date: date,
-        p_retention_days: days,
-        p_now: now,
-      });
-      if (error) throw new Error(error.message);
-      return data;
-    };
+    const expired = (date: string, days: number, now: string) =>
+      rpcValue<boolean>(db, "guest_data_expired", { p_event_date: date, p_retention_days: days, p_now: now });
     expect(await expired("2026-11-08", 1, "2026-11-09T22:59:59Z")).toBe(false);
     expect(await expired("2026-11-08", 1, "2026-11-09T23:00:00Z")).toBe(true);
     expect(await expired("2026-07-10", 1, "2026-07-11T21:59:59Z")).toBe(false);
@@ -145,8 +131,9 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     expect(await setRestaurantRetention(localPg(), id, 7)).toBe("updated");
     expect((await getRestaurantRetention(localPg(), id))?.guestRetentionDays).toBe(7);
     for (const bad of [0, 366]) {
-      const { error } = await db.from("restaurant").update({ guest_retention_days: bad }).eq("id", id);
-      expect(error?.message).toContain("restaurant_guest_retention_days");
+      await expect(db`update public.restaurant set guest_retention_days = ${bad} where id = ${id}`).rejects.toThrow(
+        "restaurant_guest_retention_days",
+      );
     }
     expect(await setRestaurantRetention(localPg(), 2_147_483_000, 30)).toBe("not-found");
     expect(await getRestaurantRetention(localPg(), 2_147_483_000)).toBeNull();
@@ -159,16 +146,10 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     const lastDay = await event(r, "ostatni-dzien", "2026-10-11"); // + 30 = 2026-11-10: still kept today
     const dayAfter = await event(r, "po-terminie", "2026-10-10"); // + 30 = 2026-11-09 < 2026-11-10
     const archived = await event(r, "archiwum", "2026-09-01");
-    {
-      const { error } = await db.from("event").update({ archived_at: "2026-09-02T10:00:00Z" }).eq("id", archived);
-      if (error) throw new Error(error.message);
-    }
+    await db`update public.event set archived_at = '2026-09-02T10:00:00Z' where id = ${archived}`;
     const template = await createVenueTemplate(localPg(), r, `Szablon ${tag}`, null);
     if (template.status !== "created") throw new Error(template.status);
-    {
-      const { error } = await db.from("event").update({ event_date: "2025-01-01" }).eq("id", template.template.id);
-      if (error) throw new Error(error.message);
-    }
+    await db`update public.event set event_date = '2025-01-01' where id = ${template.template.id}`;
     const guests = new Map<number, number>();
     for (const id of [today, yesterday, lastDay, dayAfter, archived]) {
       guests.set(id, (await addGuest(id, `Gosc ${String(id)}`)).id);
@@ -185,9 +166,12 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     expect((await purgeEventGuestData(localPg(), template.template.id, NOW)).status).toBe("not-found");
     expect((await purgeEventGuestData(localPg(), 2_147_483_000, NOW)).status).toBe("not-found");
     {
-      const { data, error } = await db.from("event").select("guest_data_purged_at").eq("id", template.template.id);
-      if (error) throw new Error(error.message);
-      expect(data[0]?.guest_data_purged_at).toBeNull();
+      const row = one(
+        await db<{ guest_data_purged_at: string | null }[]>`
+          select guest_data_purged_at from public.event where id = ${template.template.id}
+        `,
+      );
+      expect(row.guest_data_purged_at).toBeNull();
     }
 
     // The batch takes the listed ones only, one transaction each.
@@ -266,10 +250,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     const foreign = await event(other, "obce", "2026-10-20"); // another restaurant
     const template = await createVenueTemplate(localPg(), r, `Szablon podgladu ${tag}`, null);
     if (template.status !== "created") throw new Error(template.status);
-    {
-      const { error } = await db.from("event").update({ event_date: "2026-10-20" }).eq("id", template.template.id);
-      if (error) throw new Error(error.message);
-    }
+    await db`update public.event set event_date = '2026-10-20' where id = ${template.template.id}`;
     for (const id of [recent, older, oldest, pastTerm, foreign]) {
       await addGuest(id, `Podglad ${String(id)}`);
     }
@@ -317,10 +298,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     const kept = await event(r, "w-terminie", "2026-11-03"); // + 7 = today
     const template = await createVenueTemplate(localPg(), r, `Szablon codzienny ${tag}`, null);
     if (template.status !== "created") throw new Error(template.status);
-    {
-      const { error } = await db.from("event").update({ event_date: "2025-01-01" }).eq("id", template.template.id);
-      if (error) throw new Error(error.message);
-    }
+    await db`update public.event set event_date = '2025-01-01' where id = ${template.template.id}`;
     for (const id of [...expired, kept]) {
       await addGuest(id, `Codzienny A ${String(id)}`);
       await addGuest(id, `Codzienny B ${String(id)}`);
@@ -363,63 +341,46 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     const seating = await createTestSeating(db, eventId, tag, [{ seatCount: 6, shape: "round" }], 4);
     const [g1, g2, g3] = seating.guestIds as [number, number, number, number];
     const tableId = seating.tableIds[0] ?? 0;
-    await db
-      .from("guest")
-      .update({ diets: ["vegan"], diet_note: "bez cebuli" })
-      .eq("id", g1)
-      .throwOnError();
+    await db`update public.guest set diets = ${["vegan"]}, diet_note = 'bez cebuli' where id = ${g1}`;
     expect((await createGroup(localPg(), eventId, [g1, g2])).status).toBe("created");
-    await db
-      .from("guest_rsvp")
-      .insert({ guest_id: g1, event_id: eventId, restaurant_id: r, menu_item_id: null, answered_by: "guest" })
-      .throwOnError();
-    await db.from("guess").insert({ guest_id: g1, event_id: eventId, amount_grosze: 150_000 }).throwOnError();
+    await db`
+      insert into public.guest_rsvp (guest_id, event_id, restaurant_id, menu_item_id, answered_by)
+        values (${g1}, ${eventId}, ${r}, null, 'guest')
+    `;
+    await db`insert into public.guess (guest_id, event_id, amount_grosze) values (${g1}, ${eventId}, 150000)`;
     for (const [index, guestId] of [g1, g2, g3].entries()) {
       expect((await seatGuest(localPg(), eventId, guestId, tableId, index + 1)).status).toBe("seated");
     }
     expect((await publishSeating(localPg(), eventId)).status).toBe("published");
-    await db
-      .from("tv_spotlight")
-      .insert({ event_id: eventId, kind: "person", text: `G1 ${tag}` })
-      .throwOnError();
-    const { data: lines } = await db
-      .from("order_item")
-      .insert([
-        { event_id: eventId, name: "Zupa", note: "bez soli", quantity: 2, unit_price_grosze: 1500, guest_id: g1 },
-        { event_id: eventId, name: "Deska serów", quantity: 1, unit_price_grosze: 6000, table_id: tableId },
-      ])
-      .select("id, name")
-      .throwOnError();
+    await db`insert into public.tv_spotlight (event_id, kind, text) values (${eventId}, 'person', ${`G1 ${tag}`})`;
+    const lines = await db<{ id: number; name: string }[]>`
+      insert into public.order_item (event_id, name, note, quantity, unit_price_grosze, guest_id, table_id) values
+        (${eventId}, 'Zupa', 'bez soli', 2, 1500, ${g1}, null),
+        (${eventId}, 'Deska serów', null, 1, 6000, null, ${tableId})
+      returning id, name
+    `;
     const soup = lines.find((line) => line.name === "Zupa")?.id ?? 0;
-    await db
-      .from("order_piece")
-      .insert({ order_item_id: soup, piece: 1, event_id: eventId, marked_by: "guest", guest_id: g1 })
-      .throwOnError();
-    await db
-      .from("ai_topic")
-      .insert({ event_id: eventId, requester: "guest", guest_id: g1, category: "generyczne", status: "succeeded" })
-      .throwOnError();
-    await db
-      .from("event_waiter")
-      .insert({
-        event_id: eventId,
-        restaurant_id: r,
-        display_name: `Kelner ${tag}`,
-        expires_at: "2026-10-01T10:00:00Z",
-        link_hash: HEX_A,
-        code_hash: HEX_B,
-      })
-      .throwOnError();
-    await db
-      .from("drink_item")
-      .insert({ event_id: eventId, name: "Woda", quantity: 3, unit_price_grosze: 900 })
-      .throwOnError();
+    await db`
+      insert into public.order_piece (order_item_id, piece, event_id, marked_by, guest_id)
+        values (${soup}, 1, ${eventId}, 'guest', ${g1})
+    `;
+    await db`
+      insert into public.ai_topic (event_id, requester, guest_id, category, status)
+        values (${eventId}, 'guest', ${g1}, 'generyczne', 'succeeded')
+    `;
+    await db`
+      insert into public.event_waiter (event_id, restaurant_id, display_name, expires_at, link_hash, code_hash)
+        values (${eventId}, ${r}, ${`Kelner ${tag}`}, '2026-10-01T10:00:00Z', ${HEX_A}, ${HEX_B})
+    `;
+    await db`
+      insert into public.drink_item (event_id, name, quantity, unit_price_grosze) values (${eventId}, 'Woda', 3, 900)
+    `;
     await setGuestAccess(eventId, true);
 
     const questionsBefore = await count("question", eventId);
     expect(questionsBefore).toBeGreaterThan(0);
     const keysBefore = await readEventKeys(db, eventId);
-    const { data: snapshots } = await db.from("seating_snapshot").select("id").eq("event_id", eventId).throwOnError();
+    const snapshots = await db<{ id: number }[]>`select id from public.seating_snapshot where event_id = ${eventId}`;
     const snapshotIds = snapshots.map((row) => row.id);
     expect(snapshotIds).toHaveLength(1);
     const logBefore = await supportLogCount();
@@ -452,11 +413,11 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
       expect(await count(table, eventId), table).toBe(0);
     }
     {
-      const { count: seats } = await db
-        .from("seating_snapshot_seat")
-        .select("snapshot_id", { count: "exact", head: true })
-        .in("snapshot_id", snapshotIds)
-        .throwOnError();
+      const { count: seats } = one(
+        await db<{ count: number }[]>`
+          select count(*) as count from public.seating_snapshot_seat where snapshot_id = any(${snapshotIds})
+        `,
+      );
       expect(seats).toBe(0);
     }
     // Kept: the venue, the questions, the bill (without a person or a note), the pieces, AI counts, drinks, keys.
@@ -464,35 +425,24 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     expect(await count("venue_table", eventId)).toBe(1);
     expect(await count("question", eventId)).toBe(questionsBefore);
     expect(await count("drink_item", eventId)).toBe(1);
-    const { data: kept } = await db
-      .from("order_item")
-      .select("name, note, quantity, unit_price_grosze, guest_id, table_id")
-      .eq("event_id", eventId)
-      .order("id")
-      .throwOnError();
+    const kept = await db`
+      select name, note, quantity, unit_price_grosze, guest_id, table_id
+        from public.order_item where event_id = ${eventId} order by id
+    `;
     expect(kept).toEqual([
       { name: "Zupa", note: null, quantity: 2, unit_price_grosze: 1500, guest_id: null, table_id: null },
       { name: "Deska serów", note: null, quantity: 1, unit_price_grosze: 6000, guest_id: null, table_id: tableId },
     ]);
-    const { data: pieces } = await db
-      .from("order_piece")
-      .select("piece, marked_by, guest_id")
-      .eq("event_id", eventId)
-      .throwOnError();
+    const pieces = await db`select piece, marked_by, guest_id from public.order_piece where event_id = ${eventId}`;
     expect(pieces).toEqual([{ piece: 1, marked_by: "guest", guest_id: null }]);
-    const { data: topics } = await db
-      .from("ai_topic")
-      .select("status, guest_id")
-      .eq("event_id", eventId)
-      .throwOnError();
+    const topics = await db`select status, guest_id from public.ai_topic where event_id = ${eventId}`;
     expect(topics).toEqual([{ status: "succeeded", guest_id: null }]);
     expect(await readEventKeys(db, eventId)).toEqual(keysBefore);
-    const { data: row } = await db
-      .from("event")
-      .select("guest_access_enabled, guest_data_purged_at")
-      .eq("id", eventId)
-      .single()
-      .throwOnError();
+    const row = one(
+      await db<{ guest_access_enabled: boolean; guest_data_purged_at: string | null }[]>`
+        select guest_access_enabled, guest_data_purged_at from public.event where id = ${eventId}
+      `,
+    );
     expect(row.guest_access_enabled).toBe(false);
     expect(Date.parse(row.guest_data_purged_at ?? "")).toBe(NOW.getTime());
     expect(await supportLogCount()).toBe(logBefore);
@@ -569,7 +519,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     const membership = await findEventMembership(localPg(), created.id, old, NOW);
     expect(membership?.event.id).toBe(old);
     expect(await count("guest", old)).toBe(0);
-    const { data: account } = await db.from("staff_account").select("id").eq("id", created.id).throwOnError();
+    const account = await db`select id from public.staff_account where id = ${created.id}`;
     expect(account).toHaveLength(1); // staff accounts are never touched
   });
 
@@ -580,36 +530,28 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     const seating = await createTestSeating(db, eventId, `${tag}e`, [{ seatCount: 4, shape: "rectangular" }], 3);
     const [g1, g2, g3] = seating.guestIds as [number, number, number];
     const tableId = seating.tableIds[0] ?? 0;
-    await db
-      .from("guest")
-      .update({ diets: ["gluten-free"], diet_note: "bez cebuli" })
-      .eq("id", g1)
-      .throwOnError();
-    await db.from("guest").update({ is_absent: true }).eq("id", g3).throwOnError();
+    await db`update public.guest set diets = ${["gluten-free"]}, diet_note = 'bez cebuli' where id = ${g1}`;
+    await db`update public.guest set is_absent = true where id = ${g3}`;
     expect((await createGroup(localPg(), eventId, [g1, g2])).status).toBe("created");
-    await db.from("event").update({ rsvp_deadline: "2026-11-04T22:00:00Z" }).eq("id", eventId).throwOnError();
-    await db
-      .from("guest_rsvp")
-      .insert({ guest_id: g1, event_id: eventId, restaurant_id: r, menu_item_id: null, answered_by: "guest" })
-      .throwOnError();
-    await db
-      .from("guess")
-      .insert({ guest_id: g2, event_id: eventId, amount_grosze: 123_456, predicted_place: 1 })
-      .throwOnError();
+    await db`update public.event set rsvp_deadline = '2026-11-04T22:00:00Z' where id = ${eventId}`;
+    await db`
+      insert into public.guest_rsvp (guest_id, event_id, restaurant_id, menu_item_id, answered_by)
+        values (${g1}, ${eventId}, ${r}, null, 'guest')
+    `;
+    await db`
+      insert into public.guess (guest_id, event_id, amount_grosze, predicted_place) values (${g2}, ${eventId}, 123456, 1)
+    `;
     expect((await seatGuest(localPg(), eventId, g1, tableId, 1)).status).toBe("seated");
     expect((await seatGuest(localPg(), eventId, g2, tableId, 2)).status).toBe("seated");
     expect((await publishSeating(localPg(), eventId)).status).toBe("published");
-    await db
-      .from("order_item")
-      .insert([
-        { event_id: eventId, name: "Rosół", note: "bez makaronu", quantity: 2, unit_price_grosze: 1800, guest_id: g1 },
-        { event_id: eventId, name: "Deska", quantity: 1, unit_price_grosze: 5000, table_id: tableId },
-      ])
-      .throwOnError();
-    await db
-      .from("drink_item")
-      .insert({ event_id: eventId, name: "Kompot", quantity: 2, unit_price_grosze: 1200 })
-      .throwOnError();
+    await db`
+      insert into public.order_item (event_id, name, note, quantity, unit_price_grosze, guest_id, table_id) values
+        (${eventId}, 'Rosół', 'bez makaronu', 2, 1800, ${g1}, null),
+        (${eventId}, 'Deska', null, 1, 5000, null, ${tableId})
+    `;
+    await db`
+      insert into public.drink_item (event_id, name, quantity, unit_price_grosze) values (${eventId}, 'Kompot', 2, 1200)
+    `;
 
     const data = await getEventExport(localPg(), r, eventId, NOW);
     expect(data).not.toBeNull();
@@ -648,12 +590,14 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     // No secret and no internal id anywhere in the file.
     const json = JSON.stringify(data);
     const keys = await readEventKeys(db, eventId);
-    const guestKeys = await db.from("guest").select("access_key").eq("event_id", eventId).throwOnError();
+    const guestKeys = await db<
+      { access_key: string }[]
+    >`select access_key from public.guest where event_id = ${eventId}`;
     for (const secret of [
       keys.organizerKey,
       keys.tvKey,
       keys.restaurantKey,
-      ...guestKeys.data.map((row) => row.access_key),
+      ...guestKeys.map((row) => row.access_key),
     ]) {
       expect(json).not.toContain(secret);
     }
@@ -681,20 +625,18 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
   });
 
   it("lets one caller per interval claim the sweep", async () => {
-    const { data: before } = await db.from("retention_sweep").select("last_run_at").eq("id", 1).single().throwOnError();
+    const before = one(
+      await db<{ last_run_at: string | null }[]>`select last_run_at from public.retention_sweep where id = 1`,
+    );
     try {
-      await db.from("retention_sweep").update({ last_run_at: "2026-11-10T10:00:00Z" }).eq("id", 1).throwOnError();
+      await db`update public.retention_sweep set last_run_at = '2026-11-10T10:00:00Z' where id = 1`;
       expect(await claimRetentionSweep(localPg(), new Date("2026-11-10T10:05:00Z"), 600_000)).toBe(false);
       expect(await claimRetentionSweep(localPg(), new Date("2026-11-10T10:10:00Z"), 600_000)).toBe(true);
       expect(await claimRetentionSweep(localPg(), new Date("2026-11-10T10:10:00Z"), 600_000)).toBe(false);
       expect(await claimRetentionSweep(localPg(), new Date("2026-11-10T10:19:59Z"), 600_000)).toBe(false);
       expect(await claimRetentionSweep(localPg(), new Date("2026-11-10T10:20:00Z"), 600_000)).toBe(true);
     } finally {
-      await db
-        .from("retention_sweep")
-        .update({ last_run_at: before.last_run_at ?? null })
-        .eq("id", 1)
-        .throwOnError();
+      await db`update public.retention_sweep set last_run_at = ${before.last_run_at} where id = 1`;
     }
   });
 });

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { updateGuest } from "@/lib/guests";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { one } from "@/lib/sql";
 import {
   drawPersonOnTv,
   getTvScreen,
@@ -14,7 +15,6 @@ import {
   createTestGuests,
   deleteTestGuests,
   hasLocalDb,
-  localDb,
   localDbEnv,
   localPg,
   releaseTestEvent,
@@ -25,24 +25,19 @@ import {
 // The TV spotlight (tv-spotlight) against the local DB, on the suite's own event (multi-tenant-events: one spotlight
 // per event); the guests a test creates are deleted again.
 describe.skipIf(!hasLocalDb)("TV spotlight", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let restUrl: string;
   const guestIds: number[] = [];
 
   async function rowCount(): Promise<number> {
-    const { count, error } = await db
-      .from("tv_spotlight")
-      .select("id", { count: "exact", head: true })
-      .eq("event_id", event.id);
-    if (error) {
-      throw new Error(error.message);
-    }
-    return count ?? 0;
+    return one(
+      await db<{ count: number }[]>`select count(*) as count from public.tv_spotlight where event_id = ${event.id}`,
+    ).count;
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     const env = localDbEnv();
     if (!env) {
@@ -106,14 +101,9 @@ describe.skipIf(!hasLocalDb)("TV spotlight", () => {
     guestIds.push(...ids);
     const [, absentId] = ids;
     await updateGuest(localPg(), event.id, absentId, { isAbsent: true });
-    const { data: present, error } = await db
-      .from("guest")
-      .select("display_name")
-      .eq("event_id", event.id)
-      .eq("is_absent", false);
-    if (error) {
-      throw new Error(error.message);
-    }
+    const present = await db<{ display_name: string }[]>`
+      select display_name from public.guest where event_id = ${event.id} and is_absent = false
+    `;
     const presentNames = new Set(present.map((guest) => guest.display_name));
     expect(presentNames.has(names[1] ?? "")).toBe(false);
 

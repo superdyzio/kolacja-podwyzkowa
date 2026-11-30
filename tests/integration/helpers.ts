@@ -1,4 +1,6 @@
 import { createEvent, createRestaurant } from "@/lib/event";
+import type { PgClient } from "@/lib/postgres-client";
+import { maybeOne, one } from "@/lib/sql";
 import { createServiceClient, type DbClient } from "@/lib/supabase-client";
 import { localPg } from "./local-pg";
 
@@ -52,17 +54,15 @@ export interface TestEvent {
 }
 
 export async function readEventKeys(
-  db: DbClient,
+  _db: DbClient | PgClient,
   eventId: number,
 ): Promise<{ name: string; organizerKey: string; tvKey: string; restaurantKey: string }> {
-  const { data, error } = await db
-    .from("event")
-    .select("name, organizer_key, tv_key, restaurant_key")
-    .eq("id", eventId)
-    .single();
-  if (error) {
-    throw new Error(`Nie udało się odczytać wydarzenia: ${error.message}`);
-  }
+  const db = localPg();
+  const data = one(
+    await db<{ name: string; organizer_key: string; tv_key: string; restaurant_key: string }[]>`
+      select name, organizer_key, tv_key, restaurant_key from public.event where id = ${eventId}
+    `,
+  );
   return {
     name: data.name,
     organizerKey: data.organizer_key,
@@ -72,9 +72,8 @@ export async function readEventKeys(
 }
 
 // A fresh restaurant with one event (with the starter questions, like every new event); remove with
-// releaseTestEvent(). own-postgres (phases 2–3): created through the ported event.ts on localPg() (the same local
-// database); the supabase client parameter stays until the tests move in phase 3.
-export async function createTestEvent(_db: DbClient, label = "test"): Promise<TestEvent> {
+// releaseTestEvent(). Created through event.ts on localPg().
+export async function createTestEvent(_db: DbClient | PgClient, label = "test"): Promise<TestEvent> {
   const tag = testTag();
   const restaurant = await createRestaurant(localPg(), `Restauracja ${label} ${tag}`);
   const result = await createEvent(localPg(), { restaurantId: restaurant.id, name: `Wydarzenie ${label} ${tag}` });
@@ -85,18 +84,13 @@ export async function createTestEvent(_db: DbClient, label = "test"): Promise<Te
 }
 
 // Deletes the test's event (everything in it cascades) and then its restaurant.
-export async function releaseTestEvent(db: DbClient, event: TestEvent | undefined): Promise<void> {
+export async function releaseTestEvent(_db: DbClient | PgClient, event: TestEvent | undefined): Promise<void> {
   if (!event) {
     return;
   }
-  const deleted = await db.from("event").delete().eq("id", event.id);
-  if (deleted.error) {
-    throw new Error(`Nie udało się usunąć testowego wydarzenia: ${deleted.error.message}`);
-  }
-  const restaurant = await db.from("restaurant").delete().eq("id", event.restaurantId);
-  if (restaurant.error) {
-    throw new Error(`Nie udało się usunąć testowej restauracji: ${restaurant.error.message}`);
-  }
+  const db = localPg();
+  await db`delete from public.event where id = ${event.id}`;
+  await db`delete from public.restaurant where id = ${event.restaurantId}`;
 }
 
 // A short random tag for names created by a test run, so they never collide with real guests (display names are
@@ -106,33 +100,21 @@ export function testTag(): string {
 }
 
 // Deletes only the given rooms (rows a test created itself); their tables go with them (ON DELETE CASCADE).
-export async function deleteTestRooms(db: DbClient, ids: readonly number[]): Promise<void> {
+export async function deleteTestRooms(_db: DbClient | PgClient, ids: readonly number[]): Promise<void> {
   if (ids.length === 0) {
     return;
   }
-  const { error } = await db
-    .from("venue_room")
-    .delete()
-    .in("id", [...ids]);
-  if (error) {
-    throw new Error(`Nie udało się usunąć testowych sal: ${error.message}`);
-  }
+  await localPg()`delete from public.venue_room where id = any(${[...ids]})`;
 }
 
 // The venue plan is one per event: a test may upload one only when none exists (it would overwrite another test's).
-export async function planExists(db: DbClient, eventId: number): Promise<boolean> {
-  const { data, error } = await db.from("venue_plan").select("event_id").eq("event_id", eventId).maybeSingle();
-  if (error) {
-    throw new Error(`Nie udało się odczytać planu: ${error.message}`);
-  }
-  return data !== null;
+export async function planExists(_db: DbClient | PgClient, eventId: number): Promise<boolean> {
+  const rows = await localPg()`select event_id from public.venue_plan where event_id = ${eventId}`;
+  return maybeOne(rows) !== null;
 }
 
-export async function deleteTestPlan(db: DbClient, eventId: number): Promise<void> {
-  const { error } = await db.from("venue_plan").delete().eq("event_id", eventId);
-  if (error) {
-    throw new Error(`Nie udało się usunąć testowego planu: ${error.message}`);
-  }
+export async function deleteTestPlan(_db: DbClient | PgClient, eventId: number): Promise<void> {
+  await localPg()`delete from public.venue_plan where event_id = ${eventId}`;
 }
 
 // A valid 1×1 PNG (68 bytes).
@@ -142,42 +124,28 @@ export const TINY_PNG = Uint8Array.from(
 );
 
 // Deletes only the given guests (rows a test created itself). Groups that drop below 2 members dissolve on their own.
-export async function deleteTestGuests(db: DbClient, ids: readonly number[]): Promise<void> {
+export async function deleteTestGuests(_db: DbClient | PgClient, ids: readonly number[]): Promise<void> {
   if (ids.length === 0) {
     return;
   }
-  const { error } = await db
-    .from("guest")
-    .delete()
-    .in("id", [...ids]);
-  if (error) {
-    throw new Error(`Nie udało się usunąć testowych gości: ${error.message}`);
-  }
+  await localPg()`delete from public.guest where id = any(${[...ids]})`;
 }
 
 // Deletes only the given seating snapshots (ones a test published itself); their tables and seats go with them.
-export async function deleteTestSnapshots(db: DbClient, ids: readonly number[]): Promise<void> {
+export async function deleteTestSnapshots(_db: DbClient | PgClient, ids: readonly number[]): Promise<void> {
   if (ids.length === 0) {
     return;
   }
-  const { error } = await db
-    .from("seating_snapshot")
-    .delete()
-    .in("id", [...ids]);
-  if (error) {
-    throw new Error(`Nie udało się usunąć testowych migawek: ${error.message}`);
-  }
+  await localPg()`delete from public.seating_snapshot where id = any(${[...ids]})`;
 }
 
-export async function countSnapshots(db: DbClient, eventId: number): Promise<number> {
-  const { count, error } = await db
-    .from("seating_snapshot")
-    .select("id", { count: "exact", head: true })
-    .eq("event_id", eventId);
-  if (error) {
-    throw new Error(`Nie udało się policzyć migawek: ${error.message}`);
-  }
-  return count ?? 0;
+export async function countSnapshots(_db: DbClient | PgClient, eventId: number): Promise<number> {
+  const row = one(
+    await localPg()<{ count: number }[]>`
+      select count(*) as count from public.seating_snapshot where event_id = ${eventId}
+    `,
+  );
+  return row.count;
 }
 
 // A room with tables and a few guests created for one test (tagged names); remove with cleanupTestSeating().
@@ -190,46 +158,38 @@ export interface TestSeating {
 }
 
 export async function createTestSeating(
-  db: DbClient,
+  _db: DbClient | PgClient,
   eventId: number,
   tag: string,
   tables: { seatCount: number; shape: "round" | "rectangular" }[],
   guestCount: number,
 ): Promise<TestSeating> {
-  const { data: room, error: roomError } = await db
-    .from("venue_room")
-    .insert({ event_id: eventId, name: `Sala ${tag}` })
-    .select("id")
-    .single();
-  if (roomError) {
-    throw new Error(roomError.message);
-  }
+  const db = localPg();
+  const room = one(
+    await db<{ id: number }[]>`
+      insert into public.venue_room (event_id, name) values (${eventId}, ${`Sala ${tag}`}) returning id
+    `,
+  );
   const tableNames = tables.map((_, index) => `T${index + 1} ${tag}`);
-  const { data: tableRows, error: tableError } = await db
-    .from("venue_table")
-    .insert(
-      tables.map((t, index) => ({
-        event_id: eventId,
-        room_id: room.id,
-        name: tableNames[index] ?? "",
-        seat_count: t.seatCount,
-        shape: t.shape,
-        pos_x: 0.1 * (index + 1),
-        pos_y: 0.5,
-      })),
-    )
-    .select("id, name");
-  if (tableError) {
-    throw new Error(tableError.message);
-  }
+  const tableRows =
+    tables.length === 0
+      ? []
+      : await db<{ id: number; name: string }[]>`
+          insert into public.venue_table ${db(
+            tables.map((t, index) => ({
+              event_id: eventId,
+              room_id: room.id,
+              name: tableNames[index] ?? "",
+              seat_count: t.seatCount,
+              shape: t.shape,
+              pos_x: 0.1 * (index + 1),
+              pos_y: 0.5,
+            })),
+          )}
+          returning id, name
+        `;
   const guestNames = Array.from({ length: guestCount }, (_, index) => `G${index + 1} ${tag}`);
-  const { data: guestRows, error: guestError } = await db
-    .from("guest")
-    .insert(guestNames.map((display_name) => ({ event_id: eventId, display_name })))
-    .select("id, display_name");
-  if (guestError) {
-    throw new Error(guestError.message);
-  }
+  const guestRows = await insertGuests(eventId, guestNames);
   const tableIdByName = new Map(tableRows.map((row) => [row.name, row.id]));
   const guestIdByName = new Map(guestRows.map((row) => [row.display_name, row.id]));
   return {
@@ -241,8 +201,24 @@ export async function createTestSeating(
   };
 }
 
+// Guests by name (an empty list inserts nothing, as PostgREST did).
+async function insertGuests(
+  eventId: number,
+  names: readonly string[],
+): Promise<{ id: number; display_name: string }[]> {
+  if (names.length === 0) {
+    return [];
+  }
+  const db = localPg();
+  const rows = await db<{ id: number; display_name: string }[]>`
+    insert into public.guest ${db(names.map((display_name) => ({ event_id: eventId, display_name })))}
+    returning id, display_name
+  `;
+  return [...rows];
+}
+
 // Removes what createTestSeating() made (seat rows go with their guests and tables).
-export async function cleanupTestSeating(db: DbClient, seating: TestSeating | null): Promise<void> {
+export async function cleanupTestSeating(db: DbClient | PgClient, seating: TestSeating | null): Promise<void> {
   if (!seating) {
     return;
   }
@@ -251,31 +227,29 @@ export async function cleanupTestSeating(db: DbClient, seating: TestSeating | nu
 }
 
 // The guest-access switch (S-05) is shared event state: tests read it first and put it back afterwards.
-export async function readGuestAccessEnabled(db: DbClient, eventId: number): Promise<boolean> {
-  const { data, error } = await db.from("event").select("guest_access_enabled").eq("id", eventId).single();
-  if (error) {
-    throw new Error(`Nie udało się odczytać przełącznika dostępu gości: ${error.message}`);
-  }
+export async function readGuestAccessEnabled(_db: DbClient | PgClient, eventId: number): Promise<boolean> {
+  const data = one(
+    await localPg()<{ guest_access_enabled: boolean }[]>`
+      select guest_access_enabled from public.event where id = ${eventId}
+    `,
+  );
   return data.guest_access_enabled;
 }
 
-export async function writeGuestAccessEnabled(db: DbClient, eventId: number, enabled: boolean): Promise<void> {
-  const { error } = await db.from("event").update({ guest_access_enabled: enabled }).eq("id", eventId);
-  if (error) {
-    throw new Error(`Nie udało się zmienić przełącznika dostępu gości: ${error.message}`);
-  }
+export async function writeGuestAccessEnabled(
+  _db: DbClient | PgClient,
+  eventId: number,
+  enabled: boolean,
+): Promise<void> {
+  await localPg()`update public.event set guest_access_enabled = ${enabled} where id = ${eventId}`;
 }
 
 // Personal link keys of the given guests (S-05), by guest id.
-export async function readGuestKeys(db: DbClient, ids: readonly number[]): Promise<Map<number, string>> {
-  const { data, error } = await db
-    .from("guest")
-    .select("id, access_key")
-    .in("id", [...ids]);
-  if (error) {
-    throw new Error(`Nie udało się odczytać kluczy gości: ${error.message}`);
-  }
-  return new Map(data.map((row) => [row.id, row.access_key]));
+export async function readGuestKeys(_db: DbClient | PgClient, ids: readonly number[]): Promise<Map<number, string>> {
+  const rows = await localPg()<{ id: number; access_key: string }[]>`
+    select id, access_key from public.guest where id = any(${[...ids]})
+  `;
+  return new Map(rows.map((row) => [row.id, row.access_key]));
 }
 
 // The guess intake switch and the correct amount (S-06) are shared event state: tests read them first and put them
@@ -285,57 +259,44 @@ export interface GuessSettings {
   correctAmountGrosze: number | null;
 }
 
-export async function readGuessSettings(db: DbClient, eventId: number): Promise<GuessSettings> {
-  const { data, error } = await db
-    .from("event")
-    .select("guess_intake_open, correct_amount_grosze")
-    .eq("id", eventId)
-    .single();
-  if (error) {
-    throw new Error(`Nie udało się odczytać ustawień strzałów: ${error.message}`);
-  }
+export async function readGuessSettings(_db: DbClient | PgClient, eventId: number): Promise<GuessSettings> {
+  const data = one(
+    await localPg()<{ guess_intake_open: boolean; correct_amount_grosze: number | null }[]>`
+      select guess_intake_open, correct_amount_grosze from public.event where id = ${eventId}
+    `,
+  );
   return { intakeOpen: data.guess_intake_open, correctAmountGrosze: data.correct_amount_grosze };
 }
 
-export async function writeGuessSettings(db: DbClient, eventId: number, settings: GuessSettings): Promise<void> {
-  const { error } = await db
-    .from("event")
-    .update({ guess_intake_open: settings.intakeOpen, correct_amount_grosze: settings.correctAmountGrosze })
-    .eq("id", eventId);
-  if (error) {
-    throw new Error(`Nie udało się zmienić ustawień strzałów: ${error.message}`);
-  }
+export async function writeGuessSettings(
+  _db: DbClient | PgClient,
+  eventId: number,
+  settings: GuessSettings,
+): Promise<void> {
+  await localPg()`
+    update public.event
+      set guess_intake_open = ${settings.intakeOpen}, correct_amount_grosze = ${settings.correctAmountGrosze}
+      where id = ${eventId}
+  `;
 }
 
 // Guests created for one test (tagged names, in this order); remove with deleteTestGuests().
 export async function createTestGuests(
-  db: DbClient,
+  _db: DbClient | PgClient,
   eventId: number,
   tag: string,
   count: number,
 ): Promise<{ ids: number[]; names: string[] }> {
   const names = Array.from({ length: count }, (_, index) => `G${index + 1} ${tag}`);
-  const { data, error } = await db
-    .from("guest")
-    .insert(names.map((display_name) => ({ event_id: eventId, display_name })))
-    .select("id, display_name");
-  if (error) {
-    throw new Error(error.message);
-  }
-  const idByName = new Map(data.map((row) => [row.display_name, row.id]));
+  const rows = await insertGuests(eventId, names);
+  const idByName = new Map(rows.map((row) => [row.display_name, row.id]));
   return { ids: names.map((name) => idByName.get(name) ?? 0), names };
 }
 
 // Deletes only the given questions (rows a test created itself, S-07); the event's real questions stay.
-export async function deleteTestQuestions(db: DbClient, ids: readonly number[]): Promise<void> {
+export async function deleteTestQuestions(_db: DbClient | PgClient, ids: readonly number[]): Promise<void> {
   if (ids.length === 0) {
     return;
   }
-  const { error } = await db
-    .from("question")
-    .delete()
-    .in("id", [...ids]);
-  if (error) {
-    throw new Error(`Nie udało się usunąć testowych pytań: ${error.message}`);
-  }
+  await localPg()`delete from public.question where id = any(${[...ids]})`;
 }

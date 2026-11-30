@@ -10,7 +10,7 @@ import {
 } from "@/lib/auth";
 import type { StaffRole } from "@/lib/auth/types";
 import { createRestaurantWithOwner } from "@/lib/platform";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
 import {
   canManageMember,
   getTeam,
@@ -21,7 +21,7 @@ import {
   setMemberRole,
   teamFor,
 } from "@/lib/team";
-import { hasLocalDb, localDb, localPg, testTag } from "./helpers";
+import { hasLocalDb, localPg, testTag } from "./helpers";
 
 // restaurant-team (S-12): invitations, role changes, removal and one-time links within the role matrix, checked by the
 // database under a lock on the restaurant row. Every restaurant and account used here is the test's own and is deleted
@@ -35,7 +35,7 @@ function tokenOf(path: string): string {
 }
 
 describe.skipIf(!hasLocalDb)("restaurant team (integration)", () => {
-  let db: DbClient;
+  let db: PgClient;
   const tag = testTag();
   const restaurantIds: number[] = [];
   const accountIds: number[] = [];
@@ -87,15 +87,15 @@ describe.skipIf(!hasLocalDb)("restaurant team (integration)", () => {
   }
 
   beforeAll(() => {
-    db = localDb();
+    db = localPg();
   });
 
   afterAll(async () => {
     if (restaurantIds.length > 0) {
-      await db.from("restaurant").delete().in("id", restaurantIds);
+      await db`delete from public.restaurant where id = any(${restaurantIds})`;
     }
     if (accountIds.length > 0) {
-      await db.from("staff_account").delete().in("id", accountIds);
+      await db`delete from public.staff_account where id = any(${accountIds})`;
     }
   });
 

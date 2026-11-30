@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { getGuestState } from "@/lib/guest-links";
+import type { PgClient } from "@/lib/postgres-client";
 import {
   getAssignments,
   getSeatingBoard,
@@ -9,7 +10,6 @@ import {
   seatGuest,
   setPinned,
 } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
 import {
   DEFAULT_CHAIR_PITCH,
   MAX_TABLES,
@@ -30,7 +30,6 @@ import {
   deleteTestPlan,
   deleteTestSnapshots,
   hasLocalDb,
-  localDb,
   localPg,
   planExists,
   releaseTestEvent,
@@ -45,13 +44,13 @@ const OUTLINE = { x: 0.1, y: 0.2, width: 0.3, height: 0.4 };
 // venue-drawing: rotations, room outlines and the chair pitch reach the snapshot, the TV and the guest's drawing;
 // apply_venue_layout() writes a proposal in place and atomically, and never deletes.
 describe.skipIf(!hasLocalDb)("venue drawing", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let seating: TestSeating | null = null;
   const createdSnapshots: number[] = [];
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
   });
 
@@ -150,12 +149,9 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
     const venue = await getVenue(localPg(), event.id);
     const id = await publish();
     // What the migration leaves on older snapshots: no pitch, no rotations, no rooms.
-    const nulled = await db.from("seating_snapshot").update({ chair_pitch: null }).eq("id", id);
-    expect(nulled.error).toBeNull();
-    const tables = await db.from("seating_snapshot_table").update({ rotation: null }).eq("snapshot_id", id);
-    expect(tables.error).toBeNull();
-    const rooms = await db.from("seating_snapshot_room").delete().eq("snapshot_id", id);
-    expect(rooms.error).toBeNull();
+    await db`update public.seating_snapshot set chair_pitch = null where id = ${id}`;
+    await db`update public.seating_snapshot_table set rotation = null where snapshot_id = ${id}`;
+    await db`delete from public.seating_snapshot_room where snapshot_id = ${id}`;
 
     const snap = await snapshot(id);
     expect(snap.chairPitch).toBe(DEFAULT_CHAIR_PITCH);

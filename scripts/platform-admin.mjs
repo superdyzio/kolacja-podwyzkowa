@@ -3,15 +3,15 @@
 // an invitation link (7 days), an account with one gets a password-reset link (24 hours) — the way back in for an
 // administrator who lost the password. Every run replaces the account's earlier unused links.
 //
-// Works against the database of .env (or the SUPABASE_* variables given on the command line) and prints its host
-// first; a non-local database needs --remote, so a production admin is never created by accident. The link is
-// secret: do not paste the output anywhere public.
+// Works against the database of .env (or the DATABASE_URL given on the command line) and prints its host first; a
+// non-local database needs --remote, so a production admin is never created by accident. The link is secret: do not
+// paste the output anywhere public.
 //
 // Usage: npm run platform:admin -- <email> [--name "<name>"] [--remote]
-//        BASE_URL=https://twoja-domena SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… npm run platform:admin -- ja@example.com --remote
+//        BASE_URL=https://twoja-domena DATABASE_URL=… npm run platform:admin -- ja@example.com --remote
 
 import { parseArgs } from "node:util";
-import { ensureStaffAccount, issueStaffLink, normalizeStaffEmail, PlatformError, readDbEnv } from "./lib/platform.mjs";
+import { ensureStaffAccount, issueStaffLink, normalizeStaffEmail, openDb, PlatformError } from "./lib/platform.mjs";
 
 const USAGE = 'Użycie: npm run platform:admin -- <email> [--name "<imię i nazwisko>"] [--remote]';
 const baseUrl = process.env.BASE_URL ?? "http://localhost:4321";
@@ -49,17 +49,19 @@ function formatDate(iso) {
   return new Date(iso).toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" });
 }
 
+let db = null;
 try {
-  const env = readDbEnv();
-  console.log(`Baza: ${env.host}`);
-  if (!env.local && !options.remote) {
-    fail(
+  const opened = await openDb();
+  db = opened.db;
+  console.log(`Baza: ${opened.host}`);
+  if (!opened.local && !options.remote) {
+    throw new PlatformError(
       "To nie jest lokalna baza. Jeśli naprawdę chcesz założyć administratora platformy w tej bazie, dodaj --remote.",
     );
   }
-  const account = await ensureStaffAccount(env, { email, displayName: name, isPlatformAdmin: true });
+  const account = await ensureStaffAccount(db, { email, displayName: name, isPlatformAdmin: true });
   const kind = account.hasPassword ? "reset" : "invite";
-  const link = await issueStaffLink(env, account.id, kind, baseUrl);
+  const link = await issueStaffLink(db, account.id, kind, baseUrl);
   console.log(
     `Administrator platformy: ${account.email} (${account.created ? "nowe konto" : "istniejące konto"}, id ${String(account.id)})`,
   );
@@ -69,5 +71,8 @@ try {
   console.log(`  ${link.url}`);
   console.log("Przekaż go tylko tej osobie. Kolejne uruchomienie unieważni ten link.");
 } catch (error) {
-  fail(error instanceof PlatformError ? error.message : String(error));
+  console.error(error instanceof PlatformError ? error.message : String(error));
+  process.exitCode = 1;
+} finally {
+  await db?.end({ timeout: 5 });
 }

@@ -9,8 +9,9 @@ import {
   markOrderPieces,
   updateOrderItem,
 } from "@/lib/orders";
+import type { PgClient } from "@/lib/postgres-client";
 import { publishSeating, seatGuest } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
+import { one } from "@/lib/sql";
 import type { OrderItemDto } from "@/types";
 import {
   createTestEvent,
@@ -18,7 +19,6 @@ import {
   createTestSeating,
   deleteTestSnapshots,
   hasLocalDb,
-  localDb,
   localPg,
   releaseTestEvent,
   testTag,
@@ -31,7 +31,7 @@ import {
 // in step, and the guest's polling token being the same on the 204 and the 200 path. Works only on its own guests,
 // tables, lines and snapshot, and deletes them again.
 describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let seating: TestSeating | null = null;
   let snapshotId: number | null = null;
@@ -55,15 +55,12 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
   }
 
   async function deliveredColumn(name: string): Promise<boolean> {
-    const { data, error } = await db.from("order_item").select("delivered").eq("id", line[name]).single();
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data.delivered;
+    return one(await db<{ delivered: boolean }[]>`select delivered from public.order_item where id = ${line[name]}`)
+      .delivered;
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     seating = await createTestSeating(
       db,
@@ -109,7 +106,7 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
   });
 
   afterAll(async () => {
-    await db.from("order_item").delete().like("name", `%${tag}`);
+    await db`delete from public.order_item where name like ${`%${tag}`}`;
     if (snapshotId !== null) {
       await deleteTestSnapshots(db, [snapshotId]);
     }

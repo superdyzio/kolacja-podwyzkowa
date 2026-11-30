@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getGuestState, getGuestStateVersion } from "@/lib/guest-links";
 import { addGuests, deleteGuest, updateGuest } from "@/lib/guests";
 import { addMenuItem, deleteMenuItem, setEventMenu } from "@/lib/menu/service";
+import type { PgClient } from "@/lib/postgres-client";
 import {
   getGuestRsvp,
   getRsvpBoard,
@@ -9,15 +10,15 @@ import {
   submitGuestRsvp,
   updateRsvpSettings,
 } from "@/lib/rsvp/service";
-import type { DbClient } from "@/lib/supabase-client";
-import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
+import { errorMessage, one, rpcVoid } from "@/lib/sql";
+import { createTestEvent, hasLocalDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
 
 // guest-rsvp-menu (S-25; FR-039): a guest answers until the deadline (checked in the database), the client always;
 // attendance is guest.is_absent (one truth), the dish one of the options the event's menu offers; another event's
 // guest is unknown; the guest's poll token is the same on the 204 and the 200 path and changes with the RSVP.
 
 describe.skipIf(!hasLocalDb)("guest RSVP (integration)", () => {
-  let db: DbClient;
+  let db: PgClient;
   let a: TestEvent;
   let b: TestEvent;
   const guest: Record<string, { id: number; displayName: string }> = {};
@@ -34,15 +35,11 @@ describe.skipIf(!hasLocalDb)("guest RSVP (integration)", () => {
   }
 
   async function isAbsent(id: number): Promise<boolean> {
-    const { data, error } = await db.from("guest").select("is_absent").eq("id", id).single();
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data.is_absent;
+    return one(await db<{ is_absent: boolean }[]>`select is_absent from public.guest where id = ${id}`).is_absent;
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     a = await createTestEvent(db, "rsvp A");
     b = await createTestEvent(db, "rsvp B");
     const added = await addGuests(localPg(), a.id, ["Ania RSVP", "Bartek RSVP", "Celina RSVP", "Darek RSVP"]);
@@ -89,8 +86,11 @@ describe.skipIf(!hasLocalDb)("guest RSVP (integration)", () => {
       name: "Pierogi RSVP",
     });
     // The DB function itself refuses another restaurant's item.
-    const foreign = await db.rpc("set_event_rsvp_options", { p_event_id: a.id, p_item_ids: [item.foreign] });
-    expect(foreign.error?.message).toContain("ITEM_NOT_FOUND");
+    const foreign = await rpcVoid(db, "set_event_rsvp_options", { p_event_id: a.id, p_item_ids: [item.foreign] }).then(
+      () => undefined,
+      (error: unknown) => errorMessage(error),
+    );
+    expect(foreign).toContain("ITEM_NOT_FOUND");
     expect(
       (await updateRsvpSettings(localPg(), a.id, { options: ["schab rsvp", "Łosoś RSVP"], deadline: future() }, now))
         .status,
@@ -212,10 +212,11 @@ describe.skipIf(!hasLocalDb)("guest RSVP (integration)", () => {
     expect(after?.counts).toMatchObject({ coming: 3, noDish: 3, dishes: [] });
 
     expect((await deleteGuest(localPg(), a.id, guest.Bartek.id)).status).toBe("deleted");
-    const { count } = await db
-      .from("guest_rsvp")
-      .select("guest_id", { count: "exact", head: true })
-      .eq("guest_id", guest.Bartek.id);
+    const { count } = one(
+      await db<{ count: number }[]>`
+        select count(*) as count from public.guest_rsvp where guest_id = ${guest.Bartek.id}
+      `,
+    );
     expect(count).toBe(0);
   });
 });

@@ -21,11 +21,12 @@
 // from the template. The template and the menu are KEPT when they exist (a real plan arranged or a real menu typed in
 // the app survives) and rebuilt only with --plan / --venue / --menu / --reset. A real venue too small for the 79
 // present guests stops the demo with a message before anything is deleted.
-// Local database only (refused for any other SUPABASE_URL); no hosted mode: fixed demo passwords must never exist on a
+// Local database only (refused for any other DATABASE_URL); no hosted mode: fixed demo passwords must never exist on a
 // public platform (the scenario describes preparing a hosted demo by hand).
 // Usage: AI_PROVIDER=mock npm run build && AI_PROVIDER=mock npm run preview, then
 //   npm run demo -- [--name "<restaurant name>"] [--plan <image>] [--venue <json>] [--menu <csv>] [--reset]
-// (BASE_URL, default http://localhost:4321). Zero dependencies; the pure parts live in scripts/lib/demo-data.mjs.
+// (BASE_URL, default http://localhost:4321). The pure parts live in scripts/lib/demo-data.mjs; the database through
+// scripts/lib/platform.mjs (postgres.js, run with --experimental-strip-types).
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -55,7 +56,7 @@ import {
   PATCHED_DIETS,
   PINNED,
 } from "./lib/demo-guests.mjs";
-import { ensureStaffAccount, issueStaffLink, PlatformError, readDbEnv } from "./lib/platform.mjs";
+import { ensureStaffAccount, issueStaffLink, openDb, PlatformError } from "./lib/platform.mjs";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:4321";
 const RESTAURANT_NAME = "Restauracja demo";
@@ -339,18 +340,19 @@ const presentGuests = GUESTS.filter((name) => name !== ABSENT).length;
 
 // --- 1. The platform admin (the ONE account written to the database) creates or finds the restaurant ----------------
 
-let env;
+let db;
 let adminAccount;
 try {
-  env = readDbEnv({ requireLocal: true });
-  console.log(`Baza ${env.host}, serwer ${BASE_URL}.`);
-  adminAccount = await ensureStaffAccount(env, { email: ADMIN.email, displayName: ADMIN.name, isPlatformAdmin: true });
+  const opened = await openDb({ requireLocal: true });
+  db = opened.db;
+  console.log(`Baza ${opened.host}, serwer ${BASE_URL}.`);
+  adminAccount = await ensureStaffAccount(db, { email: ADMIN.email, displayName: ADMIN.name, isPlatformAdmin: true });
 } catch (error) {
   fail(error instanceof PlatformError ? error.message : String(error));
 }
 const adminLink = async (kind) => {
   try {
-    return `/haslo/${(await issueStaffLink(env, adminAccount.id, kind, BASE_URL)).token}`;
+    return `/haslo/${(await issueStaffLink(db, adminAccount.id, kind, BASE_URL)).token}`;
   } catch (error) {
     fail(error instanceof PlatformError ? error.message : String(error));
   }
@@ -361,6 +363,8 @@ const adminCookie = await sessionFor(
   () => adminLink("reset"),
   " — serwer i .env wskazują różne bazy?",
 );
+// The database is done: everything below goes through the app's HTTP API.
+await db.end({ timeout: 5 });
 
 const PLATFORM_API = "/api/panel/platform/restaurants";
 const platform = await step("lista restauracji platformy", PLATFORM_API, { cookie: adminCookie });

@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { rpcValue } from "@/lib/sql";
 import {
   createTestEvent,
   deleteTestGuests,
   hasLocalDb,
-  localDb,
   localDbEnv,
+  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -14,7 +15,7 @@ import {
 // The browser never talks to the database: anonymous REST requests must not see guests or groups, and must not be
 // able to create a group through the RPC endpoint.
 describe.skipIf(!hasLocalDb)("guest schema is closed to browser roles", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let restUrl: string;
   const tag = testTag();
@@ -22,7 +23,7 @@ describe.skipIf(!hasLocalDb)("guest schema is closed to browser roles", () => {
   let ids: number[] = [];
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     const env = localDbEnv();
     if (!env) {
@@ -30,13 +31,14 @@ describe.skipIf(!hasLocalDb)("guest schema is closed to browser roles", () => {
     }
     restUrl = `${env.url}/rest/v1`;
 
-    const { data, error } = await db
-      .from("guest")
-      .insert(names.map((display_name) => ({ event_id: event.id, display_name })))
-      .select("id, display_name");
-    if (error) {
-      throw new Error(error.message);
-    }
+    const data = await db<{ id: number; display_name: string }[]>`
+      insert into public.guest ${db(
+        names.map((display_name) => ({ event_id: event.id, display_name })),
+        "event_id",
+        "display_name",
+      )}
+      returning id, display_name
+    `;
     ids = names.map((name) => {
       const row = data.find((candidate) => candidate.display_name === name);
       if (!row) {
@@ -45,13 +47,7 @@ describe.skipIf(!hasLocalDb)("guest schema is closed to browser roles", () => {
       return row.id;
     });
     // The first two form a group so guest_group has a row to (not) leak.
-    const { error: groupError } = await db.rpc("create_guest_group", {
-      p_event_id: event.id,
-      p_guest_ids: [ids[0], ids[1]],
-    });
-    if (groupError) {
-      throw new Error(groupError.message);
-    }
+    await rpcValue(db, "create_guest_group", { p_event_id: event.id, p_guest_ids: [ids[0], ids[1]] });
   });
 
   afterAll(async () => {
@@ -83,10 +79,9 @@ describe.skipIf(!hasLocalDb)("guest schema is closed to browser roles", () => {
       });
       expect(response.ok).toBe(false);
     }
-    const { data, error } = await db.from("guest").select("group_id").in("id", [ids[2], ids[3]]);
-    if (error) {
-      throw new Error(error.message);
-    }
+    const data = await db<{ group_id: number | null }[]>`
+      select group_id from public.guest where id = any(${[ids[2], ids[3]]})
+    `;
     expect(data.map((row) => row.group_id)).toEqual([null, null]);
   });
 });

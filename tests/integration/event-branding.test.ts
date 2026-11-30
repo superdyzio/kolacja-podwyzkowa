@@ -11,12 +11,13 @@ import {
   updateRestaurantBranding,
 } from "@/lib/branding";
 import { MAX_LOGO_BYTES } from "@/lib/branding/rules";
-import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, TINY_PNG, type TestEvent } from "./helpers";
+import { errorMessage, one } from "@/lib/sql";
+import { createTestEvent, hasLocalDb, localPg, releaseTestEvent, TINY_PNG, type TestEvent } from "./helpers";
 
 // event-branding (S-18): the restaurant's and the client's brand stay inside their own tenant — two restaurants with
 // one event each; a logo, a name or a colour of A never shows through B, logos are sniffed and capped.
 describe.skipIf(!hasLocalDb)("event branding (local DB)", () => {
-  const db = hasLocalDb ? localDb() : (null as never);
+  const db = hasLocalDb ? localPg() : (null as never);
   let a: TestEvent;
   let b: TestEvent;
 
@@ -82,13 +83,16 @@ describe.skipIf(!hasLocalDb)("event branding (local DB)", () => {
   });
 
   it("the database refuses a malformed colour or an over-long brand name", async () => {
-    const colour = await db.from("restaurant").update({ brand_color: "red" }).eq("id", b.restaurantId);
-    expect(colour.error).not.toBeNull();
-    const name = await db
-      .from("event")
-      .update({ brand_name: "x".repeat(81) })
-      .eq("id", b.id);
-    expect(name.error).not.toBeNull();
+    // The error text a statement fails with, null when it succeeds.
+    const failure = (query: Promise<unknown>) =>
+      query.then(
+        () => null,
+        (error: unknown) => errorMessage(error),
+      );
+    const colour = await failure(db`update public.restaurant set brand_color = 'red' where id = ${b.restaurantId}`);
+    expect(colour).not.toBeNull();
+    const name = await failure(db`update public.event set brand_name = ${"x".repeat(81)} where id = ${b.id}`);
+    expect(name).not.toBeNull();
   });
 
   it("removes logos and clears the name and colour", async () => {
@@ -103,19 +107,19 @@ describe.skipIf(!hasLocalDb)("event branding (local DB)", () => {
   });
 
   it("has no brand for a venue template or an unknown event", async () => {
-    const template = await db
-      .from("event")
-      .insert({ restaurant_id: a.restaurantId, name: "Szablon marki", is_template: true })
-      .select("id")
-      .single();
-    expect(template.error).toBeNull();
-    const templateId = template.data?.id ?? 0;
+    const template = one(
+      await db<{ id: number }[]>`
+        insert into public.event ${db({ restaurant_id: a.restaurantId, name: "Szablon marki", is_template: true })}
+        returning id
+      `,
+    );
+    const templateId = template.id;
     try {
       expect(await getEventBranding(localPg(), templateId)).toBeNull();
       expect(await getLogoOfEvent(localPg(), templateId, "restaurant")).toBeNull();
       expect(await getEventBranding(localPg(), 999_999_999)).toBeNull();
     } finally {
-      await db.from("event").delete().eq("id", templateId);
+      await db`delete from public.event where id = ${templateId}`;
     }
   });
 });

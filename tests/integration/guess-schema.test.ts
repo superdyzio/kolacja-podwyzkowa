@@ -1,12 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { maybeOne, one, rpcVoid } from "@/lib/sql";
 import {
   createTestEvent,
   createTestGuests,
   deleteTestGuests,
   hasLocalDb,
-  localDb,
   localDbEnv,
+  localPg,
   readGuessSettings,
   releaseTestEvent,
   testTag,
@@ -22,14 +23,14 @@ const MAX = 1_000_000_000;
 // intake check, and nothing for browser roles. Only the test's own guests are touched; the intake switch and the
 // correct amount (shared event state) are put back after every test.
 describe.skipIf(!hasLocalDb)("guess schema", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let original: GuessSettings;
   let restUrl: string;
   const guestIds: number[] = [];
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     original = await readGuessSettings(db, event.id);
     const env = localDbEnv();
@@ -55,164 +56,125 @@ describe.skipIf(!hasLocalDb)("guess schema", () => {
   }
 
   async function guessOf(guestId: number) {
-    const { data, error } = await db
-      .from("guess")
-      .select("amount_grosze, entered_by")
-      .eq("guest_id", guestId)
-      .maybeSingle();
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data;
+    return maybeOne(await db`select amount_grosze, entered_by from public.guess where guest_id = ${guestId}`);
   }
 
   async function setIntake(open: boolean) {
-    const { error } = await db.from("event").update({ guess_intake_open: open }).eq("id", event.id);
-    if (error) {
-      throw new Error(error.message);
-    }
+    await db`update public.event set guess_intake_open = ${open} where id = ${event.id}`;
+  }
+
+  function insertGuess(guestId: number, amount: number) {
+    return db`
+      insert into public.guess (event_id, guest_id, amount_grosze) values (${event.id}, ${guestId}, ${amount})
+    `;
+  }
+
+  function saveGuestGuess(guestId: number, amount: number) {
+    return rpcVoid(db, "save_guest_guess", { p_event_id: event.id, p_guest_id: guestId, p_amount_grosze: amount });
   }
 
   it("keeps amounts within 0 … 10 000 000 zł and one guess per guest", async () => {
     const [guest] = await guests(1);
     for (const amount of [-1, MAX + 1]) {
-      const { error } = await db.from("guess").insert({ event_id: event.id, guest_id: guest, amount_grosze: amount });
-      expect(error?.code).toBe("23514");
+      await expect(insertGuess(guest, amount)).rejects.toMatchObject({ code: "23514" });
     }
-    expect(
-      (await db.from("guess").insert({ event_id: event.id, guest_id: guest, amount_grosze: MAX })).error,
-    ).toBeNull();
-    expect((await db.from("guess").insert({ event_id: event.id, guest_id: guest, amount_grosze: 0 })).error?.code).toBe(
-      "23505",
-    );
-    const { error: unknownBy } = await db.from("guess").update({ entered_by: "tv" }).eq("guest_id", guest);
-    expect(unknownBy?.code).toBe("23514");
+    await insertGuess(guest, MAX);
+    await expect(insertGuess(guest, 0)).rejects.toMatchObject({ code: "23505" });
+    await expect(db`update public.guess set entered_by = 'tv' where guest_id = ${guest}`).rejects.toMatchObject({
+      code: "23514",
+    });
   });
 
   it("deletes the guess together with the guest", async () => {
     const [guest] = await guests(1);
-    expect(
-      (await db.from("guess").insert({ event_id: event.id, guest_id: guest, amount_grosze: 100 })).error,
-    ).toBeNull();
+    await insertGuess(guest, 100);
     await deleteTestGuests(db, guestIds.splice(0));
-    const { count, error } = await db
-      .from("guess")
-      .select("guest_id", { count: "exact", head: true })
-      .eq("guest_id", guest);
-    expect(error).toBeNull();
+    const { count } = one(
+      await db<{ count: number }[]>`select count(*) as count from public.guess where guest_id = ${guest}`,
+    );
     expect(count).toBe(0);
   });
 
   it("saves and replaces the guest's own guess while intake is open", async () => {
     const [guest] = await guests(1);
     await setIntake(true);
-    expect(
-      (await db.rpc("save_guest_guess", { p_event_id: event.id, p_guest_id: guest, p_amount_grosze: 150_000 })).error,
-    ).toBeNull();
+    await saveGuestGuess(guest, 150_000);
     expect(await guessOf(guest)).toEqual({ amount_grosze: 150_000, entered_by: "guest" });
-    await db.from("guess").update({ entered_by: "organizer" }).eq("guest_id", guest);
-    expect(
-      (await db.rpc("save_guest_guess", { p_event_id: event.id, p_guest_id: guest, p_amount_grosze: 149_999 })).error,
-    ).toBeNull();
+    await db`update public.guess set entered_by = 'organizer' where guest_id = ${guest}`;
+    await saveGuestGuess(guest, 149_999);
     expect(await guessOf(guest)).toEqual({ amount_grosze: 149_999, entered_by: "guest" });
   });
 
   it("refuses the guest's save once intake is closed, and an unknown guest", async () => {
     const [guest] = await guests(1);
     await setIntake(true);
-    await db.rpc("save_guest_guess", { p_event_id: event.id, p_guest_id: guest, p_amount_grosze: 100 });
+    await saveGuestGuess(guest, 100);
     await setIntake(false);
-    const closed = await db.rpc("save_guest_guess", { p_event_id: event.id, p_guest_id: guest, p_amount_grosze: 200 });
-    expect(closed.error?.message).toBe("INTAKE_CLOSED");
+    await expect(saveGuestGuess(guest, 200)).rejects.toMatchObject({ message: "INTAKE_CLOSED" });
     expect(await guessOf(guest)).toEqual({ amount_grosze: 100, entered_by: "guest" });
-    const unknown = await db.rpc("save_guest_guess", {
-      p_event_id: event.id,
-      p_guest_id: UNKNOWN_ID,
-      p_amount_grosze: 100,
-    });
-    expect(unknown.error?.message).toBe("GUEST_NOT_FOUND");
+    await expect(saveGuestGuess(UNKNOWN_ID, 100)).rejects.toMatchObject({ message: "GUEST_NOT_FOUND" });
     const tooMuch = await guests(1);
     await setIntake(true);
-    const outOfRange = await db.rpc("save_guest_guess", {
-      p_event_id: event.id,
-      p_guest_id: tooMuch[0] ?? 0,
-      p_amount_grosze: MAX + 1,
-    });
-    expect(outOfRange.error?.code).toBe("23514");
+    await expect(saveGuestGuess(tooMuch[0] ?? 0, MAX + 1)).rejects.toMatchObject({ code: "23514" });
   });
 
   // guess-place
   async function placeOf(guestId: number) {
-    const { data, error } = await db
-      .from("guess")
-      .select("amount_grosze, predicted_place, entered_by")
-      .eq("guest_id", guestId)
-      .maybeSingle();
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data;
+    return maybeOne(
+      await db`select amount_grosze, predicted_place, entered_by from public.guess where guest_id = ${guestId}`,
+    );
   }
 
   it("keeps a place prediction within 1 … 150 (MAX_GUESTS, scale-150) or none", async () => {
     const [guest] = await guests(1);
-    expect((await db.from("guess").insert({ event_id: event.id, guest_id: guest, amount_grosze: 1 })).error).toBeNull();
+    await insertGuess(guest, 1);
     for (const place of [0, 151, -1]) {
-      const { error } = await db.from("guess").update({ predicted_place: place }).eq("guest_id", guest);
-      expect(error?.code).toBe("23514");
+      await expect(
+        db`update public.guess set predicted_place = ${place} where guest_id = ${guest}`,
+      ).rejects.toMatchObject({ code: "23514" });
     }
     for (const place of [1, 100, 150, null]) {
-      expect((await db.from("guess").update({ predicted_place: place }).eq("guest_id", guest)).error).toBeNull();
+      await db`update public.guess set predicted_place = ${place} where guest_id = ${guest}`;
     }
   });
 
   it("saves the guest's amount and place together while intake is open; the old function keeps the place", async () => {
     const [guest] = await guests(1);
     await setIntake(true);
-    const save = (amount: number, place: number | null) =>
-      db.rpc("save_guest_guess_with_place", {
+    const save = (amount: number, place: number | null, guestId = guest) =>
+      rpcVoid(db, "save_guest_guess_with_place", {
         p_event_id: event.id,
-        p_guest_id: guest,
+        p_guest_id: guestId,
         p_amount_grosze: amount,
         p_predicted_place: place,
       });
-    expect((await save(150_000, 4)).error).toBeNull();
+    await save(150_000, 4);
     expect(await placeOf(guest)).toEqual({ amount_grosze: 150_000, predicted_place: 4, entered_by: "guest" });
-    expect(
-      (await db.rpc("save_guest_guess", { p_event_id: event.id, p_guest_id: guest, p_amount_grosze: 160_000 })).error,
-    ).toBeNull();
+    await saveGuestGuess(guest, 160_000);
     expect(await placeOf(guest)).toEqual({ amount_grosze: 160_000, predicted_place: 4, entered_by: "guest" });
-    expect((await save(170_000, null)).error).toBeNull();
+    await save(170_000, null);
     expect(await placeOf(guest)).toEqual({ amount_grosze: 170_000, predicted_place: null, entered_by: "guest" });
 
     await setIntake(false);
-    expect((await save(180_000, 5)).error?.message).toBe("INTAKE_CLOSED");
+    await expect(save(180_000, 5)).rejects.toMatchObject({ message: "INTAKE_CLOSED" });
     expect(await placeOf(guest)).toEqual({ amount_grosze: 170_000, predicted_place: null, entered_by: "guest" });
-    const unknown = await db.rpc("save_guest_guess_with_place", {
-      p_event_id: event.id,
-      p_guest_id: UNKNOWN_ID,
-      p_amount_grosze: 1,
-      p_predicted_place: 1,
-    });
-    expect(unknown.error?.message).toBe("GUEST_NOT_FOUND");
+    await expect(save(1, 1, UNKNOWN_ID)).rejects.toMatchObject({ message: "GUEST_NOT_FOUND" });
     await setIntake(true);
-    expect((await save(1, 151)).error?.code).toBe("23514");
+    await expect(save(1, 151)).rejects.toMatchObject({ code: "23514" });
   });
 
   it("keeps the correct amount within the same bounds", async () => {
     for (const amount of [-1, MAX + 1]) {
-      const { error } = await db.from("event").update({ correct_amount_grosze: amount }).eq("id", event.id);
-      expect(error?.code).toBe("23514");
+      await expect(
+        db`update public.event set correct_amount_grosze = ${amount} where id = ${event.id}`,
+      ).rejects.toMatchObject({ code: "23514" });
     }
-    const { error } = await db.from("event").update({ correct_amount_grosze: MAX }).eq("id", event.id);
-    expect(error).toBeNull();
+    await db`update public.event set correct_amount_grosze = ${MAX} where id = ${event.id}`;
   });
 
   it("gives browser roles no guesses, no intake flag and no guest save", async () => {
     const [guest] = await guests(1);
-    expect(
-      (await db.from("guess").insert({ event_id: event.id, guest_id: guest, amount_grosze: 424_242 })).error,
-    ).toBeNull();
+    await insertGuess(guest, 424_242);
     const anonymousHeaders: Record<string, string>[] = [{}, { apikey: "anything" }];
     for (const headers of anonymousHeaders) {
       const rows = await fetch(`${restUrl}/guess?select=*`, { headers });

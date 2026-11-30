@@ -5,9 +5,9 @@ import type { StaffSession } from "@/lib/auth/types";
 import { createEvent, createRestaurant } from "@/lib/event";
 import { getQuestionList } from "@/lib/questions";
 import { getEventModules, setModuleAvailable, setModuleEnabled, unlockEventModule } from "@/lib/modules";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
 import { beginSupport, endSupport, getSupportLog } from "@/lib/support";
-import { hasLocalDb, localDb, localPg, testTag } from "./helpers";
+import { hasLocalDb, localPg, testTag } from "./helpers";
 
 // event-modules (S-17): the DB defaults of a new event, the client's switch and the venue's offer (data kept), the
 // access carrying the working modules, and the administrator's unlock inside a support visit only (logged for the
@@ -16,7 +16,7 @@ import { hasLocalDb, localDb, localPg, testTag } from "./helpers";
 const PASSWORD = "haslo-modulow-123";
 
 describe.skipIf(!hasLocalDb)("event modules (integration)", () => {
-  let db: DbClient;
+  let db: PgClient;
   const tag = testTag();
   const restaurantIds: number[] = [];
   const eventIds: number[] = [];
@@ -46,13 +46,13 @@ describe.skipIf(!hasLocalDb)("event modules (integration)", () => {
   }
 
   beforeAll(() => {
-    db = localDb();
+    db = localPg();
   });
 
   afterAll(async () => {
-    if (eventIds.length > 0) await db.from("event").delete().in("id", eventIds);
-    if (restaurantIds.length > 0) await db.from("restaurant").delete().in("id", restaurantIds);
-    if (accountIds.length > 0) await db.from("staff_account").delete().in("id", accountIds);
+    if (eventIds.length > 0) await db`delete from public.event where id = any(${eventIds})`;
+    if (restaurantIds.length > 0) await db`delete from public.restaurant where id = any(${restaurantIds})`;
+    if (accountIds.length > 0) await db`delete from public.staff_account where id = any(${accountIds})`;
   });
 
   it("a new event has AI topics and the guessing game off and paid modules locked; the access carries it", async () => {

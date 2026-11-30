@@ -7,14 +7,14 @@ import { addQuestions, getQuestionList, starterQuestionRows } from "@/lib/questi
 import { getResetPreview, RESET_PARTS, resetEvent } from "@/lib/reset";
 import { getRsvpBoard, saveRsvpByOrganizer, updateRsvpSettings } from "@/lib/rsvp/service";
 import { publishSeating, seatGuest, setPinned } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { json, maybeOne, one, rpcValue } from "@/lib/sql";
 import { savePlanImage } from "@/lib/venue";
 import type { ResetCountsDto, ResetPart } from "@/types";
 import {
   createTestEvent,
   createTestSeating,
   hasLocalDb,
-  localDb,
   localDbEnv,
   localPg,
   readEventKeys,
@@ -28,14 +28,14 @@ import {
 // The organizer reset against the local DB, on the suite's own event (multi-tenant-events: a reset touches only its
 // event; tests/integration/isolation.test.ts checks that another event keeps everything).
 describe.skipIf(!hasLocalDb)("organizer reset", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let restUrl: string;
   // rsvp-reset: one catalog item of the suite's restaurant (the event's full menu offers it as the RSVP option).
   const RSVP_DISH = `Zupa resetu ${testTag()}`;
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     const dish = await addMenuItem(localPg(), event.restaurantId, {
       name: RSVP_DISH,
@@ -59,14 +59,10 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
   async function count(
     table: "guest" | "guest_group" | "question" | "seating_snapshot" | "drink_item",
   ): Promise<number> {
-    const { count: rows, error } = await db
-      .from(table)
-      .select("*", { count: "exact", head: true })
-      .eq("event_id", event.id);
-    if (error) {
-      throw new Error(error.message);
-    }
-    return rows ?? 0;
+    const row = one(
+      await db<{ count: number }[]>`select count(*) as count from public.${db(table)} where event_id = ${event.id}`,
+    );
+    return row.count;
   }
 
   async function counts(): Promise<ResetCountsDto> {
@@ -86,19 +82,13 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
   }
 
   async function guestIds(): Promise<number[]> {
-    const { data, error } = await db.from("guest").select("id").eq("event_id", event.id).order("id");
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data.map((row) => row.id);
+    const rows = await db<{ id: number }[]>`select id from public.guest where event_id = ${event.id} order by id`;
+    return rows.map((row) => row.id);
   }
 
   async function maxSnapshotId(): Promise<number> {
-    const { data, error } = await db.from("seating_snapshot").select("id").order("id", { ascending: false }).limit(1);
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data[0]?.id ?? 0;
+    const rows = await db<{ id: number }[]>`select id from public.seating_snapshot order by id desc limit 1`;
+    return maybeOne(rows)?.id ?? 0;
   }
 
   // Something in every part: a plan, a room with two tables, six guests (a pair among them), three seated (one
@@ -155,28 +145,22 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
     expect((await saveGuessByOrganizer(localPg(), event.id, b, 99_900)).status).toBe("saved");
     await setCorrectAmount(localPg(), event.id, 120_000);
     await setGuessIntakeOpen(localPg(), event.id, false);
-    const { error } = await db.from("ai_topic").insert([
-      { event_id: event.id, requester: "guest", guest_id: a, category: "generyczne", status: "succeeded" },
-      { event_id: event.id, requester: "organizer", category: "refleksyjne", status: "failed" },
-    ]);
-    if (error) {
-      throw new Error(error.message);
-    }
+    await db`
+      insert into public.ai_topic (event_id, requester, guest_id, category, status) values
+        (${event.id}, 'guest', ${a}, 'generyczne', 'succeeded'),
+        (${event.id}, 'organizer', null, 'refleksyjne', 'failed')
+    `;
     await setGuestAccess(localPg(), event.id, true);
     const [, rectangular] = seating.tableIds;
-    const orders = await db.from("order_item").insert([
-      { event_id: event.id, name: `Schabowy ${tag}`, quantity: 1, unit_price_grosze: 4_900, guest_id: a },
-      { event_id: event.id, name: `Woda ${tag}`, quantity: 2, unit_price_grosze: 1_200, table_id: rectangular },
-    ]);
-    if (orders.error) {
-      throw new Error(orders.error.message);
-    }
-    const drinks = await db
-      .from("drink_item")
-      .insert({ event_id: event.id, name: `Piwo ${tag}`, quantity: 6, unit_price_grosze: 1_400 });
-    if (drinks.error) {
-      throw new Error(drinks.error.message);
-    }
+    await db`
+      insert into public.order_item (event_id, name, quantity, unit_price_grosze, guest_id, table_id) values
+        (${event.id}, ${`Schabowy ${tag}`}, 1, 4900, ${a}, null),
+        (${event.id}, ${`Woda ${tag}`}, 2, 1200, null, ${rectangular})
+    `;
+    await db`
+      insert into public.drink_item (event_id, name, quantity, unit_price_grosze)
+        values (${event.id}, ${`Piwo ${tag}`}, 6, 1400)
+    `;
     expect((await addQuestions(localPg(), event.id, "generyczne", [`Czy reset ${tag} działa?`])).status).toBe("added");
     const deadline = new Date(Date.now() + 86_400_000).toISOString();
     expect((await updateRsvpSettings(localPg(), event.id, { options: [RSVP_DISH], deadline }, new Date())).status).toBe(
@@ -208,12 +192,9 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
         [["nope"], "UNKNOWN_PART"],
         [["guesses", "nope"], "UNKNOWN_PART"],
       ] as const) {
-        const { error } = await db.rpc("reset_event", {
-          p_event_id: event.id,
-          p_parts: [...parts],
-          p_starter_questions: [],
-        });
-        expect(error?.message).toBe(message);
+        await expect(
+          rpcValue(db, "reset_event", { p_event_id: event.id, p_parts: [...parts], p_starter_questions: json([]) }),
+        ).rejects.toMatchObject({ message });
       }
       await expect(resetEvent(localPg(), event.id, [])).rejects.toThrow(TypeError);
       expect(await counts()).toEqual(before);
@@ -321,9 +302,8 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
     it("orders: every order line and drink, nothing else; guests and tables leave their lines unassigned", async () => {
       await seed();
       await reset(["guests", "venue"]);
-      const { data, error } = await db.from("order_item").select("guest_id, table_id").eq("event_id", event.id);
-      expect(error).toBeNull();
-      expect(data).toEqual([
+      const rows = await db`select guest_id, table_id from public.order_item where event_id = ${event.id}`;
+      expect(rows).toEqual([
         { guest_id: null, table_id: null },
         { guest_id: null, table_id: null },
       ]);
@@ -405,12 +385,9 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
 
     it("refuses the questions part without starter rows and changes nothing", async () => {
       await seed();
-      const { error } = await db.rpc("reset_event", {
-        p_event_id: event.id,
-        p_parts: ["questions"],
-        p_starter_questions: [],
-      });
-      expect(error?.message).toBe("NO_STARTER_QUESTIONS");
+      await expect(
+        rpcValue(db, "reset_event", { p_event_id: event.id, p_parts: ["questions"], p_starter_questions: json([]) }),
+      ).rejects.toMatchObject({ message: "NO_STARTER_QUESTIONS" });
       expect(await counts()).toEqual(SEEDED);
     });
   });

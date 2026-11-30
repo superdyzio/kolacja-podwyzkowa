@@ -1,13 +1,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "@/db/database.types";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage, one, rpcRows, rpcValue, sqlState } from "@/lib/sql";
 import {
   createTestEvent,
   createTestGuests,
   deleteTestGuests,
   hasLocalDb,
-  localDb,
   localDbEnv,
+  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -26,14 +27,14 @@ interface Reservation {
 // browser roles. Only rows and guests this test created are touched; limits are passed relative to the event's
 // current usage, so attempts that already exist never break a test.
 describe.skipIf(!hasLocalDb)("AI topic schema", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent;
   let restUrl: string;
   const topicIds: number[] = [];
   const guestIds: number[] = [];
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db);
     const env = localDbEnv();
     if (!env) {
@@ -45,10 +46,7 @@ describe.skipIf(!hasLocalDb)("AI topic schema", () => {
   afterEach(async () => {
     const ids = topicIds.splice(0);
     if (ids.length > 0) {
-      const { error } = await db.from("ai_topic").delete().in("id", ids);
-      if (error) {
-        throw new Error(error.message);
-      }
+      await db`delete from public.ai_topic where id = any(${ids})`;
     }
     await deleteTestGuests(db, guestIds.splice(0));
   });
@@ -64,10 +62,11 @@ describe.skipIf(!hasLocalDb)("AI topic schema", () => {
   }
 
   async function usage(guestId: number | null = null) {
-    const { data, error } = await db.rpc("ai_topic_usage", { p_event_id: event.id, p_guest_id: guestId });
-    if (error) {
-      throw new Error(error.message);
-    }
+    const data = await rpcRows<{ event_used: number; event_failed: number; guest_used: number; guest_busy: boolean }>(
+      db,
+      "ai_topic_usage",
+      { p_event_id: event.id, p_guest_id: guestId },
+    );
     const row = data.at(0);
     if (!row) {
       throw new Error("ai_topic_usage returned no row");
@@ -80,15 +79,17 @@ describe.skipIf(!hasLocalDb)("AI topic schema", () => {
     limits: { guest?: number; event?: number } = {},
     eventId: number = event.id,
   ): Promise<Reservation> {
-    const { data, error } = await db.rpc("reserve_ai_topic", {
-      p_event_id: eventId,
-      p_guest_id: guestId,
-      p_category: "generyczne",
-      p_guest_limit: limits.guest ?? 5,
-      p_event_limit: limits.event ?? PLENTY,
-    });
-    if (error) {
-      return { id: null, error: error.message };
+    let data: number;
+    try {
+      data = await rpcValue<number>(db, "reserve_ai_topic", {
+        p_event_id: eventId,
+        p_guest_id: guestId,
+        p_category: "generyczne",
+        p_guest_limit: limits.guest ?? 5,
+        p_event_limit: limits.event ?? PLENTY,
+      });
+    } catch (error) {
+      return { id: null, error: errorMessage(error) };
     }
     topicIds.push(data);
     return { id: data, error: null };
@@ -98,35 +99,26 @@ describe.skipIf(!hasLocalDb)("AI topic schema", () => {
     if (id === null) {
       throw new Error("no reservation to finish");
     }
-    const { error } = await db.from("ai_topic").update({ status, finished_at: new Date().toISOString() }).eq("id", id);
-    if (error) {
-      throw new Error(error.message);
-    }
+    await db`update public.ai_topic set status = ${status}, finished_at = ${new Date().toISOString()} where id = ${id}`;
   }
 
   async function statusOf(id: number) {
-    const { data, error } = await db.from("ai_topic").select("status").eq("id", id).single();
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data.status;
+    return one(await db<{ status: string }[]>`select status from public.ai_topic where id = ${id}`).status;
   }
 
   async function insertStalePending(guestId: number): Promise<number> {
-    const { data, error } = await db
-      .from("ai_topic")
-      .insert({
-        event_id: event.id,
-        requester: "guest",
-        guest_id: guestId,
-        category: "refleksyjne",
-        created_at: new Date(Date.now() - 2 * 60_000).toISOString(),
-      })
-      .select("id")
-      .single();
-    if (error) {
-      throw new Error(error.message);
-    }
+    const data = one(
+      await db<{ id: number }[]>`
+        insert into public.ai_topic ${db({
+          event_id: event.id,
+          requester: "guest",
+          guest_id: guestId,
+          category: "refleksyjne",
+          created_at: new Date(Date.now() - 2 * 60_000).toISOString(),
+        })}
+        returning id
+      `,
+    );
     topicIds.push(data.id);
     return data.id;
   }
@@ -140,8 +132,11 @@ describe.skipIf(!hasLocalDb)("AI topic schema", () => {
       { event_id: event.id, requester: "organizer", category: "generyczne", guest_id: guest },
     ];
     for (const row of invalid) {
-      const { error } = await db.from("ai_topic").insert(row);
-      expect(error?.code).toBe("23514");
+      const code = await db`insert into public.ai_topic ${db(row)}`.then(
+        () => null,
+        (error: unknown) => sqlState(error) ?? errorMessage(error),
+      );
+      expect(code).toBe("23514");
     }
   });
 

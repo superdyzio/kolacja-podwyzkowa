@@ -16,9 +16,10 @@ import {
   updateQuizQuestion,
 } from "@/lib/quiz";
 import { getResetPreview, resetEvent } from "@/lib/reset/service";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { one } from "@/lib/sql";
 import { getTvScreen, getTvScreenVersion } from "@/lib/tv-spotlight/service";
-import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
 
 // pub-quiz (S-28; FR-049): questions locked once asked, answers only to the OPEN question (a late one after the close
 // is refused under the lock), points from closed questions only, competition places at the results, the phone's and
@@ -26,7 +27,7 @@ import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, type T
 // deleted guest's answers gone with them.
 
 describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
-  let db: DbClient;
+  let db: PgClient;
   let a: TestEvent;
   let b: TestEvent;
   const guest: Record<string, { id: number; displayName: string }> = {};
@@ -59,7 +60,7 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     a = await createTestEvent(db, "quiz A");
     b = await createTestEvent(db, "quiz B");
     const added = await addGuests(localPg(), a.id, ["Ania Quiz", "Bartek Quiz", "Celina Quiz", "Darek Quiz"]);
@@ -341,21 +342,23 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
         if (phase === "results") {
           expect((await runQuizAction(localPg(), event.id, { action: "results" })).status).toBe("done");
         }
-        const { data: run } = await db.from("quiz_run").select("phase, question_id").eq("event_id", event.id).single();
+        const run = one(await db`select phase, question_id from public.quiz_run where event_id = ${event.id}`);
         expect(run).toEqual(
           phase === "question" ? { phase: "question", question_id: ids[1] } : { phase: "results", question_id: null },
         );
 
         expect(await deleteEvent(localPg(), event.restaurantId, event.id)).toBe("deleted");
-        const head = { count: "exact", head: true } as const;
-        const left = await Promise.all([
-          db.from("event").select("id", head).eq("id", event.id),
-          db.from("quiz_run").select("event_id", head).eq("event_id", event.id),
-          db.from("quiz_question").select("id", head).eq("event_id", event.id),
-          db.from("quiz_answer").select("event_id", head).eq("event_id", event.id),
-          db.from("quiz_score").select("event_id", head).eq("event_id", event.id),
-        ]);
-        expect(left.map(({ count, error }) => [count, error])).toEqual(Array.from(left, () => [0, null]));
+        const left = one(
+          await db`
+            select
+              (select count(*) from public.event where id = ${event.id}) as event,
+              (select count(*) from public.quiz_run where event_id = ${event.id}) as quiz_run,
+              (select count(*) from public.quiz_question where event_id = ${event.id}) as quiz_question,
+              (select count(*) from public.quiz_answer where event_id = ${event.id}) as quiz_answer,
+              (select count(*) from public.quiz_score where event_id = ${event.id}) as quiz_score
+          `,
+        );
+        expect(left).toEqual({ event: 0, quiz_run: 0, quiz_question: 0, quiz_answer: 0, quiz_score: 0 });
       }
     } finally {
       for (const event of events) {
@@ -367,8 +370,7 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
   it("frees a run whose question was deleted from under it (no stuck phase)", async () => {
     const extra = await add(a.id, "Pytanie do usunięcia?", ["A", "B"], 0);
     expect((await runQuizAction(localPg(), a.id, { action: "ask", questionId: extra })).status).toBe("done");
-    const { error } = await db.from("quiz_question").delete().eq("event_id", a.id).eq("id", extra);
-    expect(error).toBeNull();
+    await db`delete from public.quiz_question where event_id = ${a.id} and id = ${extra}`;
     expect((await getGuestQuiz(localPg(), a.id, guest.Ania.id))?.question).toBeNull();
     expect((await runQuizAction(localPg(), a.id, { action: "start" })).status).toBe("done");
     expect((await runQuizAction(localPg(), a.id, { action: "end" })).status).toBe("done");

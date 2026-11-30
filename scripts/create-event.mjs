@@ -1,11 +1,12 @@
 // Creates an event — and a new restaurant for it, unless --restaurant-id names an existing one — with the starter
 // question base, then prints its organizer, TV and restaurant links. The way to start an event until the restaurant
-// panel (S-11) exists. Works against whatever database .env points at (like `npm run links`): it prints the host
-// first. The links are secret: do not paste the output anywhere public.
+// panel (S-11) exists. Works against whatever database DATABASE_URL in .env points at (like `npm run links`): it prints
+// the host first. The links are secret: do not paste the output anywhere public.
 //
 // Usage: npm run event:create -- [--restaurant "<name>" | --restaurant-id <id>] [--name "<event name>"]
 //        BASE_URL=https://twoja-domena npm run event:create -- --restaurant "Pod Lipą" --name "Kolacja firmowa"
-// (package.json runs it with --experimental-strip-types: the starter questions come from src/lib/questions/seed.ts.)
+// (package.json runs it with --experimental-strip-types: the starter questions come from src/lib/questions/seed.ts and
+// the database client from src/lib/postgres-client.ts.)
 
 import { parseArgs } from "node:util";
 import { starterQuestionRows } from "../src/lib/questions/seed.ts";
@@ -13,9 +14,9 @@ import {
   createEvent,
   createRestaurant,
   insertStarterQuestions,
+  openDb,
   PlatformError,
   printEventLinks,
-  readDbEnv,
 } from "./lib/platform.mjs";
 
 const DEFAULT_RESTAURANT = "Restauracja";
@@ -59,13 +60,15 @@ if (eventName.length === 0 || eventName.length > 120) {
   fail("Nazwa wydarzenia: od 1 do 120 znaków.");
 }
 
+let db = null;
 try {
-  const env = readDbEnv();
-  console.log(`Baza: ${env.host}`);
+  const opened = await openDb();
+  db = opened.db;
+  console.log(`Baza: ${opened.host}`);
   const restaurant =
-    restaurantId === null ? await createRestaurant(env, restaurantName) : { id: restaurantId, name: null };
-  const event = await createEvent(env, restaurant.id, eventName);
-  const added = await insertStarterQuestions(env, event.id, starterQuestionRows());
+    restaurantId === null ? await createRestaurant(db, restaurantName) : { id: restaurantId, name: null };
+  const event = await createEvent(db, restaurant.id, eventName);
+  const added = await insertStarterQuestions(db, event.id, starterQuestionRows());
   console.log(
     restaurant.name === null
       ? `Wydarzenie „${event.name}” (id ${String(event.id)}) w restauracji id ${String(restaurant.id)}`
@@ -74,5 +77,8 @@ try {
   console.log(`Baza startowa pytań: ${String(added)}`);
   printEventLinks(baseUrl, event);
 } catch (error) {
-  fail(error instanceof PlatformError ? error.message : String(error));
+  console.error(error instanceof PlatformError ? error.message : String(error));
+  process.exitCode = 1;
+} finally {
+  await db?.end({ timeout: 5 });
 }

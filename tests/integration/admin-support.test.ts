@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { changePassword, createStaffAccount, getSession, issueStaffToken, logout, redeemStaffToken } from "@/lib/auth";
 import type { StaffSession } from "@/lib/auth/types";
 import { createEvent, createRestaurant } from "@/lib/event";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
 import {
   beginSupport,
   endSupport,
@@ -12,7 +12,7 @@ import {
   SUPPORT_LOG_LIMIT,
   SUPPORT_MINUTES,
 } from "@/lib/support";
-import { hasLocalDb, localDb, localPg, testTag } from "./helpers";
+import { hasLocalDb, localPg, testTag } from "./helpers";
 
 // admin-support-log (S-13): the platform admin's support grant and the owner's append-only log. Every refusal writes
 // nothing; every admitted access writes its row in the same call. Every restaurant and account used here is the
@@ -23,7 +23,7 @@ const PASSWORD = "haslo-wsparcia-123";
 const GET = { method: "GET", path: "/panel/restauracje/1" };
 
 describe.skipIf(!hasLocalDb)("admin support access (integration)", () => {
-  let db: DbClient;
+  let db: PgClient;
   const tag = testTag();
   const restaurantIds: number[] = [];
   const eventIds: number[] = [];
@@ -61,34 +61,41 @@ describe.skipIf(!hasLocalDb)("admin support access (integration)", () => {
   }
 
   async function logRows(restaurantId: number) {
-    const { data, error } = await db
-      .from("support_log")
-      .select("kind, admin_email, admin_name, reason, method, path, event_id, event_name, grant_id")
-      .eq("restaurant_id", restaurantId)
-      .order("id");
-    if (error) throw new Error(error.message);
-    return data;
+    return db<
+      {
+        kind: string;
+        admin_email: string;
+        admin_name: string | null;
+        reason: string | null;
+        method: string | null;
+        path: string | null;
+        event_id: number | null;
+        event_name: string | null;
+        grant_id: number | null;
+      }[]
+    >`
+      select kind, admin_email, admin_name, reason, method, path, event_id, event_name, grant_id
+        from public.support_log where restaurant_id = ${restaurantId} order by id
+    `;
   }
 
   async function grants(sessionId: number) {
-    const { data, error } = await db.from("support_grant").select("id, restaurant_id").eq("session_id", sessionId);
-    if (error) throw new Error(error.message);
-    return data;
+    return db`select id, restaurant_id from public.support_grant where session_id = ${sessionId}`;
   }
 
   beforeAll(() => {
-    db = localDb();
+    db = localPg();
   });
 
   afterAll(async () => {
     if (eventIds.length > 0) {
-      await db.from("event").delete().in("id", eventIds);
+      await db`delete from public.event where id = any(${eventIds})`;
     }
     if (restaurantIds.length > 0) {
-      await db.from("restaurant").delete().in("id", restaurantIds);
+      await db`delete from public.restaurant where id = any(${restaurantIds})`;
     }
     if (accountIds.length > 0) {
-      await db.from("staff_account").delete().in("id", accountIds);
+      await db`delete from public.staff_account where id = any(${accountIds})`;
     }
   });
 
@@ -98,10 +105,10 @@ describe.skipIf(!hasLocalDb)("admin support access (integration)", () => {
     expect(await beginSupport(localPg(), owner.session, r.id, "Powód testu")).toEqual({ status: "not-found" });
     const admin = await login("admin-wygasly");
     expect(await beginSupport(localPg(), admin.session, 2_000_000_000, "Powód testu")).toEqual({ status: "not-found" });
-    await db
-      .from("staff_session")
-      .update({ expires_at: new Date(Date.now() - 1000).toISOString() })
-      .eq("id", admin.session.sessionId);
+    await db`
+      update public.staff_session set expires_at = ${new Date(Date.now() - 1000).toISOString()}
+        where id = ${admin.session.sessionId}
+    `;
     expect(await beginSupport(localPg(), admin.session, r.id, "Powód testu")).toEqual({ status: "not-found" });
     expect(await logRows(r.id)).toEqual([]);
     expect(await grants(admin.session.sessionId)).toEqual([]);
@@ -174,24 +181,24 @@ describe.skipIf(!hasLocalDb)("admin support access (integration)", () => {
     expect(await logRows(other.id)).toEqual([]);
 
     // Expired grant.
-    await db
-      .from("support_grant")
-      .update({ expires_at: new Date(Date.now() - 1000).toISOString() })
-      .eq("session_id", admin.session.sessionId);
+    await db`
+      update public.support_grant set expires_at = ${new Date(Date.now() - 1000).toISOString()}
+        where session_id = ${admin.session.sessionId}
+    `;
     expect(await recordSupportAccess(localPg(), admin.session.sessionId, { restaurantId: r.id }, GET)).toBeNull();
     expect(await listActiveSupport(localPg(), admin.session.sessionId)).toEqual([]);
 
     // A live grant, then the admin flag goes.
     expect((await beginSupport(localPg(), admin.session, r.id, "Jeszcze raz")).status).toBe("entered");
     expect(await grants(admin.session.sessionId)).toHaveLength(1);
-    await db.from("staff_account").update({ is_platform_admin: false }).eq("id", admin.id);
+    await db`update public.staff_account set is_platform_admin = false where id = ${admin.id}`;
     expect(await recordSupportAccess(localPg(), admin.session.sessionId, { restaurantId: r.id }, GET)).toBeNull();
     expect((await logRows(r.id)).map((row) => row.kind)).toEqual(["enter", "enter"]);
   });
 
   it("opens a switched-off restaurant too", async () => {
     const r = await restaurant("wylaczona");
-    await db.from("restaurant").update({ disabled_at: new Date().toISOString() }).eq("id", r.id);
+    await db`update public.restaurant set disabled_at = ${new Date().toISOString()} where id = ${r.id}`;
     const admin = await login("admin-wylaczona");
     expect((await beginSupport(localPg(), admin.session, r.id, "Pomoc przy wyłączeniu")).status).toBe("entered");
     const access = await recordSupportAccess(localPg(), admin.session.sessionId, { restaurantId: r.id }, GET);
@@ -237,8 +244,8 @@ describe.skipIf(!hasLocalDb)("admin support access (integration)", () => {
     expect((await logRows(r.id)).map((row) => row.kind)).toEqual(["enter", "exit"]);
     expect((await logRows(second.id)).map((row) => row.kind)).toEqual(["enter", "exit"]);
     // The login itself stays (only the OTHER sessions end with a password change).
-    const { data } = await db.from("staff_session").select("id").eq("id", admin.session.sessionId);
-    expect(data).toHaveLength(1);
+    const sessions = await db`select id from public.staff_session where id = ${admin.session.sessionId}`;
+    expect(sessions).toHaveLength(1);
   });
 
   it("keeps the log append-only; deleting the restaurant takes its rows", async () => {
@@ -247,15 +254,16 @@ describe.skipIf(!hasLocalDb)("admin support access (integration)", () => {
     expect((await beginSupport(localPg(), admin.session, r.id, "Dziennik tylko do dopisywania")).status).toBe(
       "entered",
     );
-    const updated = await db.from("support_log").update({ reason: "zmienione" }).eq("restaurant_id", r.id);
-    expect(updated.error?.message).toContain("SUPPORT_LOG_APPEND_ONLY");
-    const deleted = await db.from("support_log").delete().eq("restaurant_id", r.id);
-    expect(deleted.error?.message).toContain("SUPPORT_LOG_APPEND_ONLY");
+    await expect(db`update public.support_log set reason = 'zmienione' where restaurant_id = ${r.id}`).rejects.toThrow(
+      "SUPPORT_LOG_APPEND_ONLY",
+    );
+    await expect(db`delete from public.support_log where restaurant_id = ${r.id}`).rejects.toThrow(
+      "SUPPORT_LOG_APPEND_ONLY",
+    );
     expect(await logRows(r.id)).toHaveLength(1);
 
-    await db.from("event").delete().eq("id", r.eventId);
-    const gone = await db.from("restaurant").delete().eq("id", r.id);
-    expect(gone.error).toBeNull();
+    await db`delete from public.event where id = ${r.eventId}`;
+    await db`delete from public.restaurant where id = ${r.id}`;
     expect(await logRows(r.id)).toEqual([]);
   });
 

@@ -16,10 +16,11 @@ import {
   listPlatformRestaurants,
   setRestaurantDisabled,
 } from "@/lib/platform";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { one } from "@/lib/sql";
 import { getSupportLog } from "@/lib/support";
 import { getTeam } from "@/lib/team";
-import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, testTag, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localPg, releaseTestEvent, testTag, type TestEvent } from "./helpers";
 
 // platform-restaurants (S-10): restaurants with owners, the list with counters, owner links and the on/off switch on
 // the local DB. Every restaurant and account used here is the test's own and is deleted after.
@@ -31,7 +32,7 @@ function tokenOf(path: string): string {
 }
 
 describe.skipIf(!hasLocalDb)("platform restaurants (integration)", () => {
-  let db: DbClient;
+  let db: PgClient;
   let event: TestEvent | undefined;
   const tag = testTag();
   const restaurantIds: number[] = [];
@@ -65,16 +66,16 @@ describe.skipIf(!hasLocalDb)("platform restaurants (integration)", () => {
   }
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     event = await createTestEvent(db, "platforma");
   });
 
   afterAll(async () => {
     if (restaurantIds.length > 0) {
-      await db.from("restaurant").delete().in("id", restaurantIds);
+      await db`delete from public.restaurant where id = any(${restaurantIds})`;
     }
     if (accountIds.length > 0) {
-      await db.from("staff_account").delete().in("id", accountIds);
+      await db`delete from public.staff_account where id = any(${accountIds})`;
     }
     await releaseTestEvent(db, event);
   });
@@ -127,10 +128,9 @@ describe.skipIf(!hasLocalDb)("platform restaurants (integration)", () => {
     ).toEqual({
       status: "not-found",
     });
-    const { count } = await db
-      .from("staff_account")
-      .select("id", { count: "exact", head: true })
-      .eq("email", email("nikt"));
+    const { count } = one(
+      await db<{ count: number }[]>`select count(*) as count from public.staff_account where email = ${email("nikt")}`,
+    );
     expect(count).toBe(0);
   });
 
@@ -141,8 +141,8 @@ describe.skipIf(!hasLocalDb)("platform restaurants (integration)", () => {
     await addRestaurantMember(localPg(), result.restaurantId, manager.id, "manager");
 
     const list = await listPlatformRestaurants(localPg());
-    const { data: all } = await db.from("restaurant").select("id");
-    expect(list.map((r) => r.id).sort((a, b) => a - b)).toEqual((all ?? []).map((r) => r.id).sort((a, b) => a - b));
+    const all = await db<{ id: number }[]>`select id from public.restaurant`;
+    expect(list.map((r) => r.id).sort((a, b) => a - b)).toEqual(all.map((r) => r.id).sort((a, b) => a - b));
 
     const mine = list.find((r) => r.id === result.restaurantId);
     expect(mine).toEqual({
@@ -245,11 +245,12 @@ describe.skipIf(!hasLocalDb)("platform restaurants (integration)", () => {
     expect(await issueOwnerLink(localPg(), result.restaurantId, pending.id, admin.id)).toEqual({ status: "not-found" });
     // Even for themself: an administrator's own link comes from the operator (npm run platform:admin).
     expect(await issueOwnerLink(localPg(), result.restaurantId, peer.id, peer.id)).toEqual({ status: "not-found" });
-    const { count } = await db
-      .from("staff_token")
-      .select("id", { count: "exact", head: true })
-      .in("account_id", [peer.id, pending.id])
-      .is("used_at", null);
+    const { count } = one(
+      await db<{ count: number }[]>`
+        select count(*) as count from public.staff_token
+          where account_id = any(${[peer.id, pending.id]}) and used_at is null
+      `,
+    );
     expect(count).toBe(0);
     expect((await getSupportLog(localPg(), result.restaurantId)).entries).toEqual([]);
     // The ordinary owner of the same restaurant still gets one.
@@ -324,10 +325,18 @@ describe.skipIf(!hasLocalDb)("platform restaurants (integration)", () => {
     expect(await getMemberships(localPg(), owner.id)).toEqual([
       { restaurantId: event.restaurantId, restaurantName: expect.any(String) as string, role: "owner", disabled: true },
     ]);
-    const { data: first } = await db.from("restaurant").select("disabled_at").eq("id", event.restaurantId).single();
+    const first = one(
+      await db<{ disabled_at: string | null }[]>`
+        select disabled_at from public.restaurant where id = ${event.restaurantId}
+      `,
+    );
     expect(await setRestaurantDisabled(localPg(), event.restaurantId, true)).toBe("updated");
-    const { data: again } = await db.from("restaurant").select("disabled_at").eq("id", event.restaurantId).single();
-    expect(again?.disabled_at).toBe(first?.disabled_at);
+    const again = one(
+      await db<{ disabled_at: string | null }[]>`
+        select disabled_at from public.restaurant where id = ${event.restaurantId}
+      `,
+    );
+    expect(again.disabled_at).toBe(first.disabled_at);
     expect((await listPlatformRestaurants(localPg())).find((r) => r.id === event?.restaurantId)?.disabled).toBe(true);
 
     expect(await setRestaurantDisabled(localPg(), event.restaurantId, false)).toBe("updated");

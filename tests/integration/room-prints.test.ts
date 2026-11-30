@@ -2,15 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { setEventBrandName } from "@/lib/branding/service";
 import { EMPTY_DIET_BOARD } from "@/lib/diets/board";
 import { updateGuest } from "@/lib/guests";
+import type { PgClient } from "@/lib/postgres-client";
 import { boardEntries, getRoomPrintSource, staffList } from "@/lib/prints";
 import { publishSeating, seatGuest } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
 import { createVenueTemplate } from "@/lib/templates/service";
 import {
   createTestEvent,
   createTestSeating,
   hasLocalDb,
-  localDb,
   localPg,
   releaseTestEvent,
   testTag,
@@ -23,7 +22,7 @@ import {
 // only when asked (the staff list), never another event's rows and never a venue template. Two events of their own;
 // deleted afterwards (the template goes with its restaurant's cleanup: templates are event rows).
 describe.skipIf(!hasLocalDb)("room prints against the local DB", () => {
-  let db: DbClient;
+  let db: PgClient;
   let eventA: TestEvent;
   let eventB: TestEvent;
   let seating: TestSeating;
@@ -33,7 +32,7 @@ describe.skipIf(!hasLocalDb)("room prints against the local DB", () => {
   const NOTE = `bez selera ${tag}`;
 
   beforeAll(async () => {
-    db = localDb();
+    db = localPg();
     eventA = await createTestEvent(db, "wydruki A");
     eventB = await createTestEvent(db, "wydruki B");
     seating = await createTestSeating(db, eventA.id, tag, [{ seatCount: 4, shape: "round" }], 3);
@@ -42,7 +41,7 @@ describe.skipIf(!hasLocalDb)("room prints against the local DB", () => {
 
   afterAll(async () => {
     if (templateId !== null) {
-      await db.from("event").delete().eq("id", templateId);
+      await db`delete from public.event where id = ${templateId}`;
     }
     await releaseTestEvent(db, eventA);
     await releaseTestEvent(db, eventB);

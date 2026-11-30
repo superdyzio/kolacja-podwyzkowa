@@ -1,11 +1,12 @@
 // HTTP smoke test of the link-key access matrix against a running server (dev or production preview).
-// Needs the server's LOCAL Supabase in .env (SUPABASE_URL on 127.0.0.1/localhost, like the server): it creates its own
+// Needs the server's LOCAL database in .env (DATABASE_URL on 127.0.0.1/localhost, like the server): it creates its own
 // two restaurants with one event each straight in the database (multi-tenant-events: nothing in the app creates events
 // yet), runs every section on event A and proves at the end that A's links never reach event B. Staff accounts of its
 // own (e-mails tagged with the run, so a throttle of an earlier run never applies) check login, sessions, the panel
 // guard, the platform panel (which adds restaurants of the run) and the admin's logged support access to them. Other
 // events and accounts in the database are never touched, so it runs again and again on the same database.
-// Zero dependencies on purpose. Usage: BASE_URL=http://localhost:4321 npm run smoke
+// The database through scripts/lib/platform.mjs (postgres.js, run with --experimental-strip-types).
+// Usage: BASE_URL=http://localhost:4321 npm run smoke
 
 import { Buffer } from "node:buffer";
 import { randomBytes } from "node:crypto";
@@ -21,9 +22,9 @@ import {
   issueStaffLink,
   listEvents,
   listRestaurants,
+  openDb,
   PlatformError,
   purgeExpiredGuestData,
-  readDbEnv,
   readEventKeys,
   removeMembership,
   setEventDate,
@@ -110,8 +111,11 @@ function sameBytes(a, b) {
   return a.length === b.length && a.every((byte, index) => byte === b[index]);
 }
 
-function finish() {
+// The database pool of section 3 (closed here, so the run exits at once). Never returns: `await finish()`.
+let platformDb = null;
+async function finish() {
   console.log(failed ? `\n${failed} check(s) failed` : "\nAll smoke checks passed");
+  await platformDb?.end({ timeout: 5 });
   process.exit(failed ? 1 : 0);
 }
 
@@ -134,26 +138,26 @@ check("the old event creation endpoint is gone", oldCreate.status === 404, Strin
 
 // 3. Two restaurants with one event each, created in the LOCAL database (refused anywhere else). Every section below
 // runs on A; section 23d checks B, section 25 gives both restaurants staff accounts.
-let platformEnv;
+let platformDbHost = "";
 let restaurantA;
 let restaurantB;
 let eventA;
 let eventB;
 try {
-  platformEnv = readDbEnv({ requireLocal: true });
-  restaurantA = await createRestaurant(platformEnv, `Restauracja smoke A ${RUN_TAG}`);
-  restaurantB = await createRestaurant(platformEnv, `Restauracja smoke B ${RUN_TAG}`);
-  eventA = await createEvent(platformEnv, restaurantA.id, EVENT_NAME, { allModules: true });
-  eventB = await createEvent(platformEnv, restaurantB.id, OTHER_EVENT_NAME, { allModules: true });
+  ({ db: platformDb, host: platformDbHost } = await openDb({ requireLocal: true }));
+  restaurantA = await createRestaurant(platformDb, `Restauracja smoke A ${RUN_TAG}`);
+  restaurantB = await createRestaurant(platformDb, `Restauracja smoke B ${RUN_TAG}`);
+  eventA = await createEvent(platformDb, restaurantA.id, EVENT_NAME, { allModules: true });
+  eventB = await createEvent(platformDb, restaurantB.id, OTHER_EVENT_NAME, { allModules: true });
 } catch (error) {
   check(
     "smoke events are created in the local database",
     false,
     error instanceof PlatformError ? error.message : String(error),
   );
-  finish();
+  await finish();
 }
-console.log(`      database ${platformEnv.host}: events ${String(eventA.id)} (A) and ${String(eventB.id)} (B)`);
+console.log(`      database ${platformDbHost}: events ${String(eventA.id)} (A) and ${String(eventB.id)} (B)`);
 
 // An „ops” owner of A with a panel session (client-restaurant-split): since S-14 the full reset, the AI costs and the
 // tablet link rotation live in the panel, so sections 20–24 use it there. Its membership is removed before section 25,
@@ -162,12 +166,12 @@ const opsPanel = `/api/panel/events/${String(eventA.id)}`;
 let opsCookie = "";
 let opsAccount;
 try {
-  opsAccount = await ensureStaffAccount(platformEnv, {
+  opsAccount = await ensureStaffAccount(platformDb, {
     email: `ops-${RUN_TAG}@smoke.stolik`,
     displayName: "Smoke ops",
   });
-  await addMembership(platformEnv, restaurantA.id, opsAccount.id, "owner");
-  const opsInvite = await issueStaffLink(platformEnv, opsAccount.id, "invite", BASE_URL);
+  await addMembership(platformDb, restaurantA.id, opsAccount.id, "owner");
+  const opsInvite = await issueStaffLink(platformDb, opsAccount.id, "invite", BASE_URL);
   const opsRedeemed = await request("/api/auth/password-link", {
     method: "POST",
     form: { token: opsInvite.token, password: "smoke-ops-haslo-1", repeat: "smoke-ops-haslo-1" },
@@ -287,7 +291,7 @@ check(
 const [ania, kuba, ola] = GUEST_NAMES.map((name) => guestNamed(pasted, name));
 if (!ania || !kuba || !ola) {
   check("pasted guests are listed by name", false, pasted.body);
-  finish();
+  await finish();
 }
 
 const pastedAgain = await request(`${api}/guests`, { method: "POST", json: { text: GUEST_NAMES.join("\n") } });
@@ -1214,7 +1218,7 @@ check(
     links.cacheControl.includes("no-store"),
   `${links.status} ${links.body}`,
 );
-if (!isKey(aniaKey) || !isKey(olaKey)) finish();
+if (!isKey(aniaKey) || !isKey(olaKey)) await finish();
 
 for (const [method, path, json] of [
   ["GET", `/api/o/${tvKey}/guest-links`],
@@ -2048,7 +2052,7 @@ check(
     baseQuestions.every(isQuestion),
   `${questionBase.status} ${baseQuestions.length}`,
 );
-if (baseQuestions.length === 0) finish();
+if (baseQuestions.length === 0) await finish();
 const starterCount = baseQuestions.length;
 const starterReflective = inCategory(baseQuestions, "refleksyjne");
 
@@ -2113,7 +2117,7 @@ check(
     questionPaste.data.questions.length === starterCount + 2,
   `${questionPaste.status} ${skippedSummary} ${questionPaste.body.slice(0, 160)}`,
 );
-if (!smokeQ1 || !smokeQ2) finish();
+if (!smokeQ1 || !smokeQ2) await finish();
 
 for (const [name, json, message] of [
   ["only blank lines", { category: "generyczne", text: " \n\n " }, "Wpisz co najmniej jedno pytanie."],
@@ -3051,7 +3055,7 @@ check(
     shellWithOrders.body.includes("Zamówienia i restauracja"),
   `${shellWithOrders.status} ${restaurantKey}`,
 );
-if (!restaurantKey) finish();
+if (!restaurantKey) await finish();
 const tvPageNoRestaurant = await request(`/tv/${tvKey}`);
 check("the TV page never contains the restaurant key", !tvPageNoRestaurant.body.includes(restaurantKey));
 
@@ -4414,7 +4418,7 @@ check(
 
 // The ops owner leaves A before the team sections (its session stays; it opens nothing in A any more).
 try {
-  if (opsAccount) await removeMembership(platformEnv, restaurantA.id, opsAccount.id);
+  if (opsAccount) await removeMembership(platformDb, restaurantA.id, opsAccount.id);
 } catch (error) {
   check("the ops owner leaves A", false, error instanceof PlatformError ? error.message : String(error));
 }
@@ -4451,15 +4455,15 @@ try {
     ["admin", null, null],
     ["throttled", null, null],
   ]) {
-    const account = await ensureStaffAccount(platformEnv, {
+    const account = await ensureStaffAccount(platformDb, {
       email: staffEmail(who.toLowerCase()),
       displayName: `Smoke ${who}`,
       isPlatformAdmin: who === "admin",
     });
     if (restaurant) {
-      await addMembership(platformEnv, restaurant.id, account.id, role);
+      await addMembership(platformDb, restaurant.id, account.id, role);
     }
-    const invite = await issueStaffLink(platformEnv, account.id, "invite", BASE_URL);
+    const invite = await issueStaffLink(platformDb, account.id, "invite", BASE_URL);
     staff[who] = { email: account.email, id: account.id, invite: invite.token };
   }
 } catch (error) {
@@ -4468,7 +4472,7 @@ try {
     false,
     error instanceof PlatformError ? error.message : String(error),
   );
-  finish();
+  await finish();
 }
 
 // Pages and redirects without a session.
@@ -4962,7 +4966,7 @@ const hubEntry = (res, id) => {
 
 let dbRestaurants = [];
 try {
-  dbRestaurants = await listRestaurants(platformEnv);
+  dbRestaurants = await listRestaurants(platformDb);
 } catch (error) {
   check(
     "platform: the restaurants are read from the database",
@@ -5400,12 +5404,12 @@ const linkOpens = async (kind, key) => {
 
 let sessionManager = null;
 try {
-  const account = await ensureStaffAccount(platformEnv, {
+  const account = await ensureStaffAccount(platformDb, {
     email: staffEmail("managera"),
     displayName: "Smoke managerA",
   });
-  await addMembership(platformEnv, restaurantA.id, account.id, "manager");
-  const invite = await issueStaffLink(platformEnv, account.id, "invite", BASE_URL);
+  await addMembership(platformDb, restaurantA.id, account.id, "manager");
+  const invite = await issueStaffLink(platformDb, account.id, "invite", BASE_URL);
   sessionManager = sessionOf(await redeem(invite.token));
 } catch (error) {
   check(
@@ -5413,7 +5417,7 @@ try {
     false,
     error instanceof PlatformError ? error.message : String(error),
   );
-  finish();
+  await finish();
 }
 check("events: the manager of A has a session", Boolean(sessionManager));
 
@@ -5431,7 +5435,7 @@ check(
     ![organizerKey, tvKey].some((secret) => listA.body.includes(secret)),
   `${listA.status} ${listA.body.slice(0, 200)}`,
 );
-if (!today) finish();
+if (!today) await finish();
 
 // Create: 201 with the card and three fresh links; the card page and the restaurant page show it.
 const futureDate = shiftDate(today, 30);
@@ -5460,7 +5464,7 @@ check(
     ![organizerKey, tvKey, eventA.restaurantKey].some((key) => createdFuture.body.includes(key)),
   `${createdFuture.status} ${createdFuture.body.slice(0, 200)}`,
 );
-if (!party || !hasFreshLinks(party)) finish();
+if (!party || !hasFreshLinks(party)) await finish();
 const partyCard = await staffCall(sessionOwner, eventApi(party.id));
 const partyPage = await staffCall(sessionOwner, eventPage(party.id));
 check(
@@ -7152,7 +7156,7 @@ const eventsWithTpl = await staffCall(sessionOwner, eventsApiOf(restaurantA.id))
 const restaurantPageTpl = await staffCall(sessionManager, restaurantPageOf(restaurantA.id));
 const restaurantPageArchive = await staffCall(sessionOwner, restaurantPageOf(restaurantA.id, "archiwum"));
 const eventCountWithTpl = await listedCountA();
-const linksListed = (await listEvents(platformEnv)).some((event) => event.id === tplId);
+const linksListed = (await listEvents(platformDb)).some((event) => event.id === tplId);
 check(
   "templates: listed with their counters for the restaurant and on its page („Szablony sal”), never in the event lists, tabs, the platform's event counter or npm run links",
   tplList.status === 200 &&
@@ -7171,7 +7175,7 @@ check(
   `${tplList.status} ${JSON.stringify(tplListed)} ${eventCountBefore}/${eventCountWithTpl} ${String(linksListed)}`,
 );
 
-const tplKeys = await readEventKeys(platformEnv, tplId);
+const tplKeys = await readEventKeys(platformDb, tplId);
 const tplKeyDenied = [];
 for (const kind of LINK_KINDS) {
   const key = kind === "organizer" ? tplKeys.organizerKey : kind === "tv" ? tplKeys.tvKey : tplKeys.restaurantKey;
@@ -9314,8 +9318,8 @@ const expCookie = waiterCookieOf(await enterFloor({ link: linkTokenOf(expUsed37)
 const expBefore37 = await waiterCall(expCookie, `${waiterFloorApiOf(t37Id)}/orders`);
 let expireError37 = "";
 try {
-  await expireEventWaiter(platformEnv, expUnused37?.id ?? 0);
-  await expireEventWaiter(platformEnv, expUsed37?.id ?? 0);
+  await expireEventWaiter(platformDb, expUnused37?.id ?? 0);
+  await expireEventWaiter(platformDb, expUsed37?.id ?? 0);
 } catch (error) {
   expireError37 = error instanceof PlatformError ? error.message : String(error);
 }
@@ -10316,7 +10320,7 @@ const rGuest41 = await request(`${r41Api}/guests`, { method: "POST", json: { tex
 const previewBefore41 = await staffCall(sessionOwner, previewOf41("7"));
 let movedR41 = "";
 try {
-  await setEventDate(platformEnv, r41Id, shiftDate(today, -10));
+  await setEventDate(platformDb, r41Id, shiftDate(today, -10));
 } catch (error) {
   movedR41 = error instanceof Error ? error.message : String(error);
 }
@@ -10631,7 +10635,7 @@ const tpl41 = await staffCall(sessionOwner, templatesApiOf(restaurantA.id), {
 const tpl41Id = tpl41.data?.template?.id ?? 0;
 let seam41 = "";
 try {
-  await setEventDate(platformEnv, tpl41Id, shiftDate(today, -100));
+  await setEventDate(platformDb, tpl41Id, shiftDate(today, -100));
 } catch (error) {
   seam41 = error instanceof Error ? error.message : String(error);
 }
@@ -10688,7 +10692,7 @@ check(
 
 let moved41 = "";
 try {
-  await setEventDate(platformEnv, p41Id, shiftDate(today, -8));
+  await setEventDate(platformDb, p41Id, shiftDate(today, -8));
 } catch (error) {
   moved41 = error instanceof Error ? error.message : String(error);
 }
@@ -10762,7 +10766,7 @@ check(
 let cli41 = [];
 let cliError41 = "";
 try {
-  cli41 = await purgeExpiredGuestData(platformEnv, { restaurantId: restaurantA.id });
+  cli41 = await purgeExpiredGuestData(platformDb, { restaurantId: restaurantA.id });
 } catch (error) {
   cliError41 = error instanceof Error ? error.message : String(error);
 }
@@ -12135,7 +12139,7 @@ check(
 // cross-site forms). With RETENTION_TOKEN set for the server AND this smoke, the right token runs the job: event S of A
 // (one guest) moved 40 days back (past A's 30); first the dryRun self-check answers `{ dryRun, events, complete }` only
 // (events = what the DB lists as expired, S among them) and S still holds its data afterwards (still listed — checked
-// over PostgREST, never through the app, whose guards would purge S); then the real run purges it (it leaves the expired
+// straight in the database, never through the app, whose guards would purge S); then the real run purges it (it leaves the expired
 // list without any read of S; the answer has counts only), a second run finds nothing; S is deleted. Without the token
 // the positive part is skipped (printed). The job is global: it purges every expired event of the local database,
 // exactly like the panel's lazy sweep the smoke's page views already run.
@@ -12191,16 +12195,16 @@ if (!jobToken46) {
   let listedAfterDry46 = [];
   let listedAfter46 = [];
   try {
-    await setEventDate(platformEnv, s46Id, shiftDate(today, -40));
-    listedBefore46 = await purgeExpiredGuestData(platformEnv, { restaurantId: restaurantA.id, dryRun: true });
-    listedGlobal46 = await purgeExpiredGuestData(platformEnv, { dryRun: true });
+    await setEventDate(platformDb, s46Id, shiftDate(today, -40));
+    listedBefore46 = await purgeExpiredGuestData(platformDb, { restaurantId: restaurantA.id, dryRun: true });
+    listedGlobal46 = await purgeExpiredGuestData(platformDb, { dryRun: true });
   } catch (error) {
     moved46 = error instanceof Error ? error.message : String(error);
   }
   // The deploy's self-check: the schedule's input plus dryRun — counts only, nothing deleted.
   const dry46 = await job46({ method: "POST", json: { job: JOB_NAME46, token: jobToken46, dryRun: true } });
   try {
-    listedAfterDry46 = await purgeExpiredGuestData(platformEnv, { restaurantId: restaurantA.id, dryRun: true });
+    listedAfterDry46 = await purgeExpiredGuestData(platformDb, { restaurantId: restaurantA.id, dryRun: true });
   } catch (error) {
     moved46 = error instanceof Error ? error.message : String(error);
   }
@@ -12225,7 +12229,7 @@ if (!jobToken46) {
   );
   const run46 = await job46({ method: "POST", json: { job: JOB_NAME46, token: jobToken46 } });
   try {
-    listedAfter46 = await purgeExpiredGuestData(platformEnv, { restaurantId: restaurantA.id, dryRun: true });
+    listedAfter46 = await purgeExpiredGuestData(platformDb, { restaurantId: restaurantA.id, dryRun: true });
   } catch (error) {
     moved46 = error instanceof Error ? error.message : String(error);
   }
@@ -12263,4 +12267,4 @@ if (!jobToken46) {
   );
 }
 
-finish();
+await finish();

@@ -1,87 +1,74 @@
-// Restaurants and events over PostgREST with the service-role key (multi-tenant-events), shared by
-// `npm run event:create`, `npm run links`, the smoke test and the demo. Zero dependencies on purpose. Until the
-// restaurant panel (S-11) nothing in the app creates events: these scripts insert the same rows the server's
-// src/lib/event.ts would (the event's link keys come from column defaults in the database).
+// Restaurants and events straight in Postgres (postgres.js over DATABASE_URL, the app's own client factory), shared by
+// `npm run event:create`, `npm run links`, the smoke test and the demo. Until the restaurant panel (S-11) nothing in
+// the app created events: these scripts insert the same rows the server's src/lib/event.ts does (the event's link keys
+// come from column defaults in the database). The scripts run under `node --experimental-strip-types`, so they import
+// src/lib/postgres-client.ts and src/lib/sql.ts as they are.
 //
-// Errors throw PlatformError with a Polish message; the scripts print it and exit. The service-role key is a secret:
-// it is sent only to SUPABASE_URL and never printed.
+// Errors throw PlatformError with a Polish message (the database's message only, never its `detail`, which can carry
+// a row with its keys); the scripts print it and exit. DATABASE_URL holds the password: only its host is printed.
 
 import { createHash, randomBytes } from "node:crypto";
 import { URL } from "node:url";
+import { createPgClient } from "../../src/lib/postgres-client.ts";
+import { errorMessage, maybeOne, one, rpcRows, rpcValue, sqlState } from "../../src/lib/sql.ts";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const FOREIGN_KEY_VIOLATION = "23503";
 
 export class PlatformError extends Error {}
 
-// SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY from the environment (`--env-file-if-exists=.env` in package.json).
-// `requireLocal`: refuse anything but a local Supabase (smoke and demo write test data and must never reach a hosted
-// database, whatever .env says).
-export function readDbEnv({ requireLocal = false } = {}) {
-  const url = process.env.SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceRoleKey) {
-    throw new PlatformError("Ustaw SUPABASE_URL i SUPABASE_SERVICE_ROLE_KEY (lokalnie: npm run env:local).");
+// Whether the database counts as local, the one rule of `requireLocal`, `--remote` and the clock check: its host is
+// 127.0.0.1 / localhost (an empty or unreadable host is not local).
+function isLocalDatabase(parsed) {
+  return LOCAL_HOSTS.has(parsed.hostname);
+}
+
+// A postgres.js pool on DATABASE_URL (`--env-file-if-exists=.env` in package.json): returns { db, host, local } — `db`
+// is the client every function below takes; close it with `await db.end()` at the end of the script. Nothing connects
+// here (the pool opens on the first query), so a script can print the host and refuse a non-local database without
+// `--remote` before touching it. `requireLocal`: refuse anything but a local database (smoke, demo and load write test
+// data and must never reach a hosted database, whatever .env says). Async because the rule will read the connected
+// database itself (`current_database()`); callers already await it.
+export async function openDb({ requireLocal = false } = {}) {
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    throw new PlatformError("Ustaw DATABASE_URL — adres bazy Postgres (lokalnie: npm run env:local).");
   }
   let parsed;
   try {
     parsed = new URL(url);
   } catch {
-    throw new PlatformError("SUPABASE_URL nie jest poprawnym adresem.");
+    throw new PlatformError("DATABASE_URL nie jest poprawnym adresem.");
   }
-  if (requireLocal && !LOCAL_HOSTS.has(parsed.hostname)) {
+  const host = parsed.host || "?";
+  const local = isLocalDatabase(parsed);
+  if (requireLocal && !local) {
     throw new PlatformError(
-      `Ten skrypt zakłada dane testowe, więc działa tylko na lokalnej bazie (127.0.0.1 / localhost), a SUPABASE_URL wskazuje ${parsed.host}.`,
+      `Ten skrypt zakłada dane testowe, więc działa tylko na lokalnej bazie (127.0.0.1 / localhost), a DATABASE_URL wskazuje ${host}.`,
     );
   }
-  return { url: url.replace(/\/+$/, ""), serviceRoleKey, host: parsed.host, local: LOCAL_HOSTS.has(parsed.hostname) };
+  return { db: createPgClient(url, { max: 2 }), host, local };
 }
 
-async function rest(env, path, { method = "GET", body, prefer } = {}) {
-  const headers = { apikey: env.serviceRoleKey, Authorization: `Bearer ${env.serviceRoleKey}` };
-  if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
-  }
-  if (prefer) {
-    headers.Prefer = prefer;
-  }
-  let response;
-  try {
-    response = await fetch(`${env.url}/rest/v1/${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch (error) {
-    throw new PlatformError(
-      `Brak połączenia z bazą ${env.host}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-  const text = await response.text();
-  let data = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    // not JSON
-  }
-  return { ok: response.ok, status: response.status, data, date: response.headers.get("date") };
+// The database's own message (with its SQLSTATE), never `detail`; a connection error's code when it has no message
+// (an AggregateError of a refused connection).
+function describeFailure(error) {
+  const state = sqlState(error);
+  const message = errorMessage(error) || String(error?.code ?? "nieznany błąd");
+  return state ? `${state}: ${message}` : message;
 }
 
-function describeFailure(result) {
-  const message = result.data && typeof result.data.message === "string" ? `: ${result.data.message}` : "";
-  return `HTTP ${result.status}${message}`;
+// A rejection handler: any failure becomes a PlatformError "<message> (<what the database said>)."
+function failWith(message) {
+  return (error) => {
+    throw new PlatformError(`${message} (${describeFailure(error)}).`);
+  };
 }
 
-export async function createRestaurant(env, name) {
-  const result = await rest(env, "restaurant?select=id,name", {
-    method: "POST",
-    body: { name: name.trim() },
-    prefer: "return=representation",
-  });
-  if (!result.ok || !Array.isArray(result.data) || !result.data[0]) {
-    throw new PlatformError(`Nie udało się utworzyć restauracji (${describeFailure(result)}).`);
-  }
-  const [row] = result.data;
+export async function createRestaurant(db, name) {
+  const row = await db`insert into public.restaurant (name) values (${name.trim()}) returning id, name`
+    .then(one)
+    .catch(failWith("Nie udało się utworzyć restauracji"));
   return { id: row.id, name: row.name };
 }
 
@@ -93,7 +80,7 @@ export const PAID_MODULES = ["aiTopics", "pubQuiz"];
 // A new event of the restaurant; its organizer, TV and restaurant keys come from the database. `allModules` offers and
 // switches every module on (see ALL_MODULES) and unlocks the paid ones listed in `unlocked` (default: all of them;
 // pub-quiz: the demo leaves the pub quiz for the platform admin's unlock).
-export async function createEvent(env, restaurantId, name, { allModules = false, unlocked = PAID_MODULES } = {}) {
+export async function createEvent(db, restaurantId, name, { allModules = false, unlocked = PAID_MODULES } = {}) {
   const modules = allModules
     ? {
         modules_available: ALL_MODULES,
@@ -101,18 +88,19 @@ export async function createEvent(env, restaurantId, name, { allModules = false,
         modules_unlocked: PAID_MODULES.filter((module) => unlocked.includes(module)),
       }
     : {};
-  const result = await rest(env, "event?select=id,name,organizer_key,tv_key,restaurant_key", {
-    method: "POST",
-    body: { restaurant_id: restaurantId, name: name.trim(), ...modules },
-    prefer: "return=representation",
-  });
-  if (!result.ok && result.data?.code === FOREIGN_KEY_VIOLATION) {
-    throw new PlatformError(`Nie ma restauracji o id ${String(restaurantId)}.`);
-  }
-  if (!result.ok || !Array.isArray(result.data) || !result.data[0]) {
-    throw new PlatformError(`Nie udało się utworzyć wydarzenia (${describeFailure(result)}).`);
-  }
-  const [row] = result.data;
+  // Without `allModules` the module columns are left out of the insert, so their database defaults apply.
+  const values = { restaurant_id: restaurantId, name: name.trim(), ...modules };
+  const row = await db`
+    insert into public.event ${db(values)}
+    returning id, name, organizer_key, tv_key, restaurant_key
+  `
+    .then(one)
+    .catch((error) => {
+      if (sqlState(error) === FOREIGN_KEY_VIOLATION) {
+        throw new PlatformError(`Nie ma restauracji o id ${String(restaurantId)}.`);
+      }
+      return failWith("Nie udało się utworzyć wydarzenia")(error);
+    });
   return {
     id: row.id,
     name: row.name,
@@ -124,41 +112,42 @@ export async function createEvent(env, restaurantId, name, { allModules = false,
 
 // The starter question base for a new event (`rows` = starterQuestionRows() from src/lib/questions/seed.ts), added
 // like the app adds it: texts already in the event are skipped. Returns how many were added.
-export async function insertStarterQuestions(env, eventId, rows) {
-  const result = await rest(env, "question?on_conflict=event_id,text_key&select=id", {
-    method: "POST",
-    body: rows.map((row) => ({ event_id: eventId, category: row.category, text: row.text })),
-    prefer: "resolution=ignore-duplicates,return=representation",
-  });
-  if (!result.ok || !Array.isArray(result.data)) {
-    throw new PlatformError(`Nie udało się wczytać bazy startowej pytań (${describeFailure(result)}).`);
+export async function insertStarterQuestions(db, eventId, rows) {
+  if (rows.length === 0) {
+    return 0;
   }
-  return result.data.length;
+  const values = rows.map((row) => ({ event_id: eventId, category: row.category, text: row.text }));
+  // `do nothing … returning` gives only the rows it inserted (as src/lib/questions/service.ts loadStarterQuestions).
+  const added = await db`
+    insert into public.question ${db(values, "event_id", "category", "text")}
+    on conflict (event_id, text_key) do nothing
+    returning id
+  `.catch(failWith("Nie udało się wczytać bazy startowej pytań"));
+  return added.length;
 }
 
 // Every restaurant (id and name), by id — the smoke compares the platform panel's list with it.
-export async function listRestaurants(env) {
-  const result = await rest(env, "restaurant?select=id,name&order=id");
-  if (!result.ok || !Array.isArray(result.data)) {
-    throw new PlatformError(`Nie udało się odczytać restauracji z bazy (${describeFailure(result)}).`);
-  }
-  return result.data.map((row) => ({ id: row.id, name: row.name }));
+export async function listRestaurants(db) {
+  const rows = await db`select id, name from public.restaurant order by id`.catch(
+    failWith("Nie udało się odczytać restauracji z bazy"),
+  );
+  return rows.map((row) => ({ id: row.id, name: row.name }));
 }
 
 // Every event with its restaurant's name, by id. Venue templates (venue-templates, S-15: event rows with is_template)
 // are not events: their keys open nothing and are never printed.
-export async function listEvents(env) {
-  const result = await rest(
-    env,
-    "event?select=id,name,organizer_key,tv_key,restaurant_key,restaurant(id,name)&is_template=eq.false&order=id",
-  );
-  if (!result.ok || !Array.isArray(result.data)) {
-    throw new PlatformError(`Nie udało się odczytać wydarzeń z bazy (${describeFailure(result)}).`);
-  }
-  return result.data.map((row) => ({
+export async function listEvents(db) {
+  const rows = await db`
+    select e.id, e.name, e.organizer_key, e.tv_key, e.restaurant_key, r.name as restaurant_name
+    from public.event e
+    left join public.restaurant r on r.id = e.restaurant_id
+    where e.is_template = false
+    order by e.id
+  `.catch(failWith("Nie udało się odczytać wydarzeń z bazy"));
+  return rows.map((row) => ({
     id: row.id,
     name: row.name,
-    restaurant: row.restaurant?.name ?? "?",
+    restaurant: row.restaurant_name ?? "?",
     organizerKey: row.organizer_key,
     tvKey: row.tv_key,
     restaurantKey: row.restaurant_key,
@@ -166,15 +155,12 @@ export async function listEvents(env) {
 }
 
 // One event row's keys and template flag (venue-templates, S-15: the smoke proves a template's keys open nothing).
-export async function readEventKeys(env, eventId) {
-  const result = await rest(
-    env,
-    `event?select=id,organizer_key,tv_key,restaurant_key,is_template&id=eq.${String(eventId)}`,
-  );
-  if (!result.ok || !Array.isArray(result.data) || !result.data[0]) {
-    throw new PlatformError(`Nie udało się odczytać wydarzenia ${String(eventId)} (${describeFailure(result)}).`);
-  }
-  const [row] = result.data;
+export async function readEventKeys(db, eventId) {
+  const row = await db`
+    select id, organizer_key, tv_key, restaurant_key, is_template from public.event where id = ${Number(eventId)}
+  `
+    .then(one)
+    .catch(failWith(`Nie udało się odczytać wydarzenia ${String(eventId)}`));
   return {
     id: row.id,
     organizerKey: row.organizer_key,
@@ -200,8 +186,8 @@ export function printEventLinks(baseUrl, event) {
 }
 
 // --- Staff accounts (staff-accounts, F-03) ------------------------------------------------------------------------
-// The same rules as src/lib/auth (tokens.ts, email.ts, limits.ts), repeated here so the scripts stay plain Node;
-// tests/scripts/platform-tokens.test.ts pins them equal.
+// The same rules as src/lib/auth (tokens.ts, email.ts, limits.ts), repeated here; tests/scripts/platform-tokens.test.ts
+// pins them equal.
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const RESET_TTL_MS = 24 * 60 * 60 * 1000;
@@ -226,98 +212,83 @@ export function normalizeStaffEmail(raw) {
 
 // The account of an e-mail, created (without a password) when missing. `isPlatformAdmin: true` also sets the flag on
 // an existing account. Returns { id, email, hasPassword, created }.
-export async function ensureStaffAccount(env, { email, displayName = null, isPlatformAdmin = false }) {
+export async function ensureStaffAccount(db, { email, displayName = null, isPlatformAdmin = false }) {
   const normalized = normalizeStaffEmail(email);
   if (!normalized) {
     throw new PlatformError(`To nie wygląda na adres e-mail: ${String(email)}`);
   }
-  const found = await rest(
-    env,
-    `staff_account?select=id,email,password_hash,is_platform_admin&email=eq.${encodeURIComponent(normalized)}`,
-  );
-  if (!found.ok || !Array.isArray(found.data)) {
-    throw new PlatformError(`Nie udało się odczytać konta (${describeFailure(found)}).`);
-  }
-  const [existing] = found.data;
+  const existing = await db`
+    select id, email, password_hash is not null as has_password, is_platform_admin
+    from public.staff_account where email = ${normalized}
+  `
+    .then(maybeOne)
+    .catch(failWith("Nie udało się odczytać konta"));
   if (existing) {
     if (isPlatformAdmin && !existing.is_platform_admin) {
-      const updated = await rest(env, `staff_account?id=eq.${String(existing.id)}`, {
-        method: "PATCH",
-        body: { is_platform_admin: true },
-      });
-      if (!updated.ok) {
-        throw new PlatformError(`Nie udało się nadać uprawnień administratora (${describeFailure(updated)}).`);
-      }
+      await db`update public.staff_account set is_platform_admin = true where id = ${existing.id}`.catch(
+        failWith("Nie udało się nadać uprawnień administratora"),
+      );
     }
-    return { id: existing.id, email: existing.email, hasPassword: existing.password_hash !== null, created: false };
+    return { id: existing.id, email: existing.email, hasPassword: existing.has_password, created: false };
   }
   const name = displayName === null ? null : String(displayName).trim() || null;
-  const created = await rest(env, "staff_account?select=id,email", {
-    method: "POST",
-    body: { email: normalized, display_name: name, is_platform_admin: isPlatformAdmin },
-    prefer: "return=representation",
-  });
-  if (!created.ok || !Array.isArray(created.data) || !created.data[0]) {
-    throw new PlatformError(`Nie udało się założyć konta (${describeFailure(created)}).`);
-  }
-  return { id: created.data[0].id, email: created.data[0].email, hasPassword: false, created: true };
+  const created = await db`
+    insert into public.staff_account (email, display_name, is_platform_admin)
+    values (${normalized}, ${name}, ${isPlatformAdmin})
+    returning id, email
+  `
+    .then(one)
+    .catch(failWith("Nie udało się założyć konta"));
+  return { id: created.id, email: created.email, hasPassword: false, created: true };
 }
 
 // The account's role in a restaurant (owner | manager | waiter); an existing membership gets the new role.
-export async function addMembership(env, restaurantId, accountId, role) {
+export async function addMembership(db, restaurantId, accountId, role) {
   if (!STAFF_ROLES.has(role)) {
     throw new PlatformError(`Nieznana rola: ${String(role)}`);
   }
-  const result = await rest(env, "restaurant_member?on_conflict=restaurant_id,account_id", {
-    method: "POST",
-    body: { restaurant_id: restaurantId, account_id: accountId, role },
-    prefer: "resolution=merge-duplicates,return=minimal",
-  });
-  if (!result.ok) {
-    throw new PlatformError(`Nie udało się dodać osoby do restauracji (${describeFailure(result)}).`);
-  }
+  await db`
+    insert into public.restaurant_member (restaurant_id, account_id, role)
+    values (${restaurantId}, ${accountId}, ${role})
+    on conflict (restaurant_id, account_id) do update set role = excluded.role
+  `.catch(failWith("Nie udało się dodać osoby do restauracji"));
 }
 
 // Removes the account's membership of the restaurant (sessions stay; the account then opens nothing there). The smoke
 // uses it to drop a helper owner before the sections that count the team; no last-owner check (that is the team
 // routes' rule, not the script's).
-export async function removeMembership(env, restaurantId, accountId) {
-  const result = await rest(
-    env,
-    `restaurant_member?restaurant_id=eq.${String(Number(restaurantId))}&account_id=eq.${String(Number(accountId))}`,
-    { method: "DELETE", prefer: "return=minimal" },
-  );
-  if (!result.ok) {
-    throw new PlatformError(`Nie udało się usunąć osoby z restauracji (${describeFailure(result)}).`);
-  }
+export async function removeMembership(db, restaurantId, accountId) {
+  await db`
+    delete from public.restaurant_member
+    where restaurant_id = ${Number(restaurantId)} and account_id = ${Number(accountId)}
+  `.catch(failWith("Nie udało się usunąć osoby z restauracji"));
 }
 
 // A test seam of the smoke (event-waiter-access, S-21b): moves a per-event waiter's expiry one minute into the past, so
 // its unused link and code and its session stop working exactly as at noon after the event. Local databases only
 // (the smoke refuses any other).
-export async function expireEventWaiter(env, waiterId) {
-  const result = await rest(env, `event_waiter?id=eq.${String(Number(waiterId))}`, {
-    method: "PATCH",
-    body: { expires_at: new Date(Date.now() - 60_000).toISOString() },
-    prefer: "return=representation",
-  });
-  if (!result.ok || !Array.isArray(result.data) || result.data.length !== 1) {
-    throw new PlatformError(`Nie udało się przeterminować kelnera ${String(waiterId)} (${describeFailure(result)}).`);
-  }
+export async function expireEventWaiter(db, waiterId) {
+  await db`
+    update public.event_waiter set expires_at = ${new Date(Date.now() - 60_000).toISOString()}
+    where id = ${Number(waiterId)}
+    returning id
+  `
+    .then(one)
+    .catch(failWith(`Nie udało się przeterminować kelnera ${String(waiterId)}`));
 }
 
 // privacy-retention (S-26): `purge_event_guest_data` decides the term by the CALLER's clock (`p_now`), so
-// `npm run retention` against a hosted database first compares this machine's clock with the server's — the HTTP
-// `Date` header of a PostgREST answer (whole seconds) — and refuses a skew above MAX_CLOCK_SKEW_MS (a laptop with a
-// wrong date would purge events still inside their term). Pure: the skew in ms (local minus server), null when the
-// header is missing or unreadable.
+// `npm run retention` against a hosted database first compares this machine's clock with the database server's —
+// `select now()`, a timestamptz in the to_json form "2026-11-10T18:30:00.123456+00:00" — and refuses a skew above
+// MAX_CLOCK_SKEW_MS (a laptop with a wrong date would purge events still inside their term). Pure: the skew in ms
+// (local minus server), null when the server's time is missing or unreadable.
 export const MAX_CLOCK_SKEW_MS = 5 * 60_000;
 
-export function clockSkewMs(localMs, dateHeader) {
-  if (typeof dateHeader !== "string" || dateHeader.trim() === "" || !Number.isFinite(localMs)) {
+export function clockSkewMs(localMs, serverTime) {
+  if (typeof serverTime !== "string" || serverTime.trim() === "" || !Number.isFinite(localMs)) {
     return null;
   }
-  const serverMs = Date.parse(dateHeader);
+  const serverMs = Date.parse(serverTime);
   return Number.isFinite(serverMs) ? localMs - serverMs : null;
 }
 
@@ -326,7 +297,7 @@ export function clockSkewMs(localMs, dateHeader) {
 export function clockSkewProblem(skewMs, maxMs = MAX_CLOCK_SKEW_MS) {
   const limit = `${String(Math.round(maxMs / 60_000))} min`;
   if (skewMs === null || !Number.isFinite(skewMs)) {
-    return "Nie udało się odczytać czasu serwera bazy (nagłówek Date), więc nie da się sprawdzić zegara tego komputera — nic nie usunięto.";
+    return "Nie udało się odczytać czasu serwera bazy (select now()), więc nie da się sprawdzić zegara tego komputera — nic nie usunięto.";
   }
   if (Math.abs(skewMs) <= maxMs) {
     return null;
@@ -336,55 +307,54 @@ export function clockSkewProblem(skewMs, maxMs = MAX_CLOCK_SKEW_MS) {
   return `Zegar tego komputera ${direction} o ok. ${String(minutes)} min względem serwera bazy (dopuszczalne ${limit}). Termin danych gości liczy się według tego zegara — ustaw poprawny czas i uruchom ponownie; nic nie usunięto.`;
 }
 
-// One cheap read; the local instant is the middle of the request (the header is the server's time while answering).
-export async function serverClockSkew(env) {
+// One cheap query; the local instant is the middle of the round trip (the first query of a run also opens the
+// connection, a few ms against the 5-minute limit).
+export async function serverClockSkew(db) {
   const before = Date.now();
-  const result = await rest(env, "restaurant?select=id&limit=1");
+  const row = await db`select now() as now`.then(one).catch(failWith("Nie udało się odczytać czasu serwera bazy"));
   const after = Date.now();
-  if (!result.ok) {
-    throw new PlatformError(`Nie udało się odczytać czasu serwera bazy (${describeFailure(result)}).`);
-  }
-  return clockSkewMs((before + after) / 2, result.date);
+  return clockSkewMs((before + after) / 2, row.now);
 }
 
-// privacy-retention (S-26): the guests' data of events past their restaurant's term, over PostgREST — the same DB
-// functions the app's guards and lazy sweep call (`expired_guest_data_events`, then `purge_event_guest_data` per event,
-// one transaction each; the function itself refuses templates and events inside their term). `restaurantId` null =
-// every restaurant; `dryRun` only lists. Returns [{ id, name, date, restaurant, result }] (result null on a dry run).
+// privacy-retention (S-26): the guests' data of events past their restaurant's term — the same DB functions the app's
+// guards and lazy sweep call (`expired_guest_data_events`, then `purge_event_guest_data` per event, one transaction
+// each; the function itself refuses templates and events inside their term). `restaurantId` null = every restaurant;
+// `dryRun` only lists. Returns [{ id, name, date, restaurant, result }] (result null on a dry run).
 export async function purgeExpiredGuestData(
-  env,
+  db,
   { restaurantId = null, limit = 1000, dryRun = false, now = new Date() } = {},
 ) {
-  const listed = await rest(env, "rpc/expired_guest_data_events", {
-    method: "POST",
-    body: { p_now: now.toISOString(), p_restaurant_id: restaurantId, p_limit: limit },
-  });
-  if (!listed.ok || !Array.isArray(listed.data)) {
-    throw new PlatformError(`Nie udało się odczytać wydarzeń po terminie (${describeFailure(listed)}).`);
-  }
-  const ids = listed.data.map((row) => Number(row.event_id));
+  const listed = await rpcRows(db, "expired_guest_data_events", {
+    p_now: now.toISOString(),
+    p_restaurant_id: restaurantId,
+    p_limit: limit,
+  }).catch(failWith("Nie udało się odczytać wydarzeń po terminie"));
+  const ids = listed.map((row) => Number(row.event_id));
   const events = [];
   for (const id of ids) {
-    const row = await rest(env, `event?id=eq.${String(id)}&select=id,name,event_date,restaurant(name)`);
-    const event = Array.isArray(row.data) ? row.data[0] : null;
+    const event = await db`
+      select e.id, e.name, e.event_date, r.name as restaurant_name
+      from public.event e
+      left join public.restaurant r on r.id = e.restaurant_id
+      where e.id = ${id}
+    `
+      .then(maybeOne)
+      .catch(failWith(`Nie udało się odczytać wydarzenia ${String(id)}`));
     let result = null;
     if (!dryRun) {
-      const purged = await rest(env, "rpc/purge_event_guest_data", {
-        method: "POST",
-        body: { p_event_id: id, p_now: now.toISOString() },
-      });
-      if (!purged.ok || !purged.data || typeof purged.data.status !== "string") {
-        throw new PlatformError(
-          `Nie udało się usunąć danych gości wydarzenia ${String(id)} (${describeFailure(purged)}).`,
-        );
+      const purged = await rpcValue(db, "purge_event_guest_data", { p_event_id: id, p_now: now.toISOString() }).catch(
+        failWith(`Nie udało się usunąć danych gości wydarzenia ${String(id)}`),
+      );
+      if (!purged || typeof purged.status !== "string") {
+        throw new PlatformError(`Nie udało się usunąć danych gości wydarzenia ${String(id)} (brak wyniku).`);
       }
-      result = purged.data;
+      result = purged;
     }
     events.push({
       id,
       name: event?.name ?? "?",
       date: event?.event_date ?? "?",
-      restaurant: event?.restaurant?.name ?? "?",
+      restaurant: event?.restaurant_name ?? "?",
       result,
     });
   }
@@ -393,34 +363,23 @@ export async function purgeExpiredGuestData(
 
 // A test seam of the smoke (privacy-retention, S-26): moves an event row's date (a venue template's too, which no panel
 // route opens). Local databases only (the smoke refuses any other).
-export async function setEventDate(env, eventId, date) {
-  const result = await rest(env, `event?id=eq.${String(Number(eventId))}`, {
-    method: "PATCH",
-    body: { event_date: date },
-    prefer: "return=representation",
-  });
-  if (!result.ok || !Array.isArray(result.data) || result.data.length !== 1) {
-    throw new PlatformError(`Nie udało się zmienić daty wydarzenia ${String(eventId)} (${describeFailure(result)}).`);
-  }
+export async function setEventDate(db, eventId, date) {
+  await db`update public.event set event_date = ${date} where id = ${Number(eventId)} returning id`
+    .then(one)
+    .catch(failWith(`Nie udało się zmienić daty wydarzenia ${String(eventId)}`));
 }
 
 // A one-time link for the account (`invite` or `reset`; its older unused links stop working). Returns the link, its
 // expiry and the token (scripts that redeem it over HTTP need it).
-export async function issueStaffLink(env, accountId, kind, baseUrl) {
+export async function issueStaffLink(db, accountId, kind, baseUrl) {
   const token = generateSecretToken();
   const expiresAt = new Date(Date.now() + (kind === "invite" ? INVITE_TTL_MS : RESET_TTL_MS)).toISOString();
-  const result = await rest(env, "rpc/issue_staff_token", {
-    method: "POST",
-    body: {
-      p_account_id: accountId,
-      p_kind: kind,
-      p_token_hash: hashSecretToken(token),
-      p_expires_at: expiresAt,
-      p_created_by: null,
-    },
-  });
-  if (!result.ok) {
-    throw new PlatformError(`Nie udało się wydać linku (${describeFailure(result)}).`);
-  }
+  await rpcValue(db, "issue_staff_token", {
+    p_account_id: accountId,
+    p_kind: kind,
+    p_token_hash: hashSecretToken(token),
+    p_expires_at: expiresAt,
+    p_created_by: null,
+  }).catch(failWith("Nie udało się wydać linku"));
   return { url: new URL(`/haslo/${token}`, baseUrl).href, expiresAt, token };
 }
