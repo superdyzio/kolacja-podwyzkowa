@@ -11,28 +11,26 @@ import { createHash, randomBytes } from "node:crypto";
 import { URL } from "node:url";
 import { createPgClient } from "../../src/lib/postgres-client.ts";
 import { errorMessage, maybeOne, one, rpcRows, rpcValue, sqlState } from "../../src/lib/sql.ts";
+import { isLocalDatabaseName, LOCAL_DATABASE_SUFFIX } from "./migrations.mjs";
 
-const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const FOREIGN_KEY_VIOLATION = "23503";
 
 export class PlatformError extends Error {}
 
-// Whether the database counts as local, the one rule of `requireLocal`, `--remote` and the clock check: its host is
-// 127.0.0.1 / localhost (an empty or unreadable host is not local).
-function isLocalDatabase(parsed) {
-  return LOCAL_HOSTS.has(parsed.hostname);
-}
-
-// A postgres.js pool on DATABASE_URL (`--env-file-if-exists=.env` in package.json): returns { db, host, local } — `db`
-// is the client every function below takes; close it with `await db.end()` at the end of the script. Nothing connects
-// here (the pool opens on the first query), so a script can print the host and refuse a non-local database without
-// `--remote` before touching it. `requireLocal`: refuse anything but a local database (smoke, demo and load write test
-// data and must never reach a hosted database, whatever .env says). Async because the rule will read the connected
-// database itself (`current_database()`); callers already await it.
+// A postgres.js pool on DATABASE_URL (`--env-file-if-exists=.env` in package.json): returns { db, host, database,
+// local } — `db` is the client every function below takes; close it with `await db.end()` at the end of the script.
+// It connects at once and reads current_database(): `local` = that name ends in _local (isLocalDatabaseName, the rule
+// of db:migrate too). The name comes from the server, never from the host, so a production database reached through an
+// SSH tunnel on 127.0.0.1 is not local. `requireLocal`: refuse anything but a local database before any other query
+// (smoke, demo and load write test data and must never reach another database, whatever .env says); the scripts
+// with --remote (platform:admin, retention) check `local` themselves before they write. On a refusal or a failed
+// connection the pool is ended here, so the caller has nothing to close.
 export async function openDb({ requireLocal = false } = {}) {
   const url = process.env.DATABASE_URL;
   if (!url) {
-    throw new PlatformError("Ustaw DATABASE_URL — adres bazy Postgres (lokalnie: npm run env:local).");
+    throw new PlatformError(
+      "Ustaw DATABASE_URL — adres bazy Postgres (lokalnie: npm run db:up, potem npm run db:setup).",
+    );
   }
   let parsed;
   try {
@@ -41,13 +39,22 @@ export async function openDb({ requireLocal = false } = {}) {
     throw new PlatformError("DATABASE_URL nie jest poprawnym adresem.");
   }
   const host = parsed.host || "?";
-  const local = isLocalDatabase(parsed);
-  if (requireLocal && !local) {
-    throw new PlatformError(
-      `Ten skrypt zakłada dane testowe, więc działa tylko na lokalnej bazie (127.0.0.1 / localhost), a DATABASE_URL wskazuje ${host}.`,
-    );
+  const db = createPgClient(url, { max: 2 });
+  let database;
+  try {
+    ({ database } = await db`select current_database() as database`
+      .then(one)
+      .catch(failWith(`Nie udało się połączyć z bazą ${host}`)));
+    if (requireLocal && !isLocalDatabaseName(database)) {
+      throw new PlatformError(
+        `Ten skrypt zakłada dane testowe, więc działa tylko na lokalnej bazie (nazwa kończy się na ${LOCAL_DATABASE_SUFFIX}), a DATABASE_URL prowadzi do bazy ${database} (${host}).`,
+      );
+    }
+  } catch (error) {
+    await db.end({ timeout: 5 });
+    throw error;
   }
-  return { db: createPgClient(url, { max: 2 }), host, local };
+  return { db, host, database, local: isLocalDatabaseName(database) };
 }
 
 // The database's own message (with its SQLSTATE), never `detail`; a connection error's code when it has no message

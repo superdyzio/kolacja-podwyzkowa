@@ -19,7 +19,7 @@ import {
 import { localDbUrl } from "./local-pg";
 
 // own-postgres: the postgres.js client (src/lib/postgres-client.ts) gives every value exactly as Postgres's `to_json`
-// — and so PostgREST — gives it, and the helpers of src/lib/sql.ts behave like the supabase-js calls they replace.
+// gives it, and the helpers of src/lib/sql.ts behave as the services expect.
 // Works only on its own restaurant and event (and the rows it adds to them) and deletes them afterwards.
 
 interface ProbeRow {

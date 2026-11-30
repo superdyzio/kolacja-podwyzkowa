@@ -3,7 +3,7 @@ import { parseEventName } from "@/lib/events/rules";
 
 // Rules of a restaurant's venue templates (venue-templates, S-15; FR-030). Pure: islands import it directly.
 //
-// A template is an event row with is_template = true (supabase/migrations/20261110200000_venue_templates.sql). Its
+// A template is an event row with is_template = true (db/migrations/20261110200000_venue_templates.sql). Its
 // venue is edited with the client's venue editor through the template dispatcher
 // (src/pages/api/panel/templates/[id]/sala/[...path].ts), which runs ONLY these organizer routes — the venue ones,
 // plus a read of the (always empty) seating board that the editor uses for its seat-loss warnings.

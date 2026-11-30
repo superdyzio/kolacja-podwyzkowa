@@ -981,29 +981,31 @@ drafts and bumps the date).
 
 #### Automated
 
-- [x] 3.1 Suite green, snapshot file unchanged
-- [x] 3.2 No supabase import outside local-env.mjs
-- [x] 3.3 Lint, types and build pass
-- [x] 3.4 Smoke green against the preview
+- [x] 3.1 Suite green, snapshot file unchanged — 5306efb, 8df95d5
+- [x] 3.2 No supabase import outside local-env.mjs — 5306efb, 8df95d5
+- [x] 3.3 Lint, types and build pass — 5306efb, 8df95d5
+- [x] 3.4 Smoke green against the preview — 5306efb, 8df95d5
 - [x] 3.5 Demo and load run locally, numbers recorded (2026-11-30, laptop, local Postgres 54322: 1 event, 200 phones +
   TV, 80 req/s, no errors; 204 p50 8.2 / p95 15.6 ms, 200 p50 16.1 / p95 30.6 ms; publish 28 ms; publish → all 201
-  clients p50 1.2 s, max 2.5 s)
+  clients p50 1.2 s, max 2.5 s) — 8df95d5
 
 ### Phase 4: Own Postgres, Supabase removed
 
 #### Automated
 
-- [ ] 4.1 From scratch: db:up + db:setup, db:status 39/0/0
-- [ ] 4.2 Ledger refusals unit-tested
-- [ ] 4.3 Suite green as kp_app incl. privileges test, snapshot unchanged
-- [ ] 4.4 No Supabase roles in SQL
-- [ ] 4.5 No Supabase in code
-- [ ] 4.6 Lint, types, build and smoke green
+- [x] 4.1 From scratch: db:up + db:setup, db:status 39/0/0
+- [x] 4.2 Ledger refusals unit-tested
+- [x] 4.3 Suite green as kp_app incl. privileges test, snapshot unchanged
+- [x] 4.4 No Supabase roles in SQL
+- [x] 4.5 No Supabase in code
+- [x] 4.6 Lint, types, build and smoke green
 - [ ] 4.7 CI green on the PR to main
 
 #### Manual
 
-- [ ] 4.8 Schema and privilege diff against baseline/ is empty
+- [ ] 4.8 Schema and privilege diff against baseline/ is empty (run 2026-12-01 with `node scripts/db-parity-check.mjs`:
+  schema equal; privileges equal except 4 trigger functions without EXECUTE for kp_app — trigger functions need no
+  EXECUTE for the role that fires them; for the user to confirm)
 
 ### Phase 5: VPS hosting in the repo
 

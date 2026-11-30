@@ -5,15 +5,7 @@ import { createEvent } from "@/lib/event";
 import { createPgClient, type DbClient } from "@/lib/postgres-client";
 import { starterQuestionRows } from "@/lib/questions/seed";
 import { one } from "@/lib/sql";
-import {
-  createTestEvent,
-  hasLocalDb,
-  hasSupabaseRest,
-  localDb,
-  releaseTestEvent,
-  supabaseRestEnv,
-  type TestEvent,
-} from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, type TestEvent } from "./helpers";
 import { localDbUrl } from "./local-pg";
 
 // event-modules: an event created now has the new-event defaults (AI topics and the guessing game off).
@@ -231,7 +223,7 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
     });
   });
 
-  describe("failures and the public REST API", () => {
+  describe("failures", () => {
     it("throws instead of denying when the DB rejects the service key", async () => {
       const env = localDbUrl();
       if (!env) {
@@ -247,23 +239,6 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
         await expect(createEvent(badDb, { restaurantId: event.restaurantId, name: "Nikt" })).rejects.toThrow();
       } finally {
         await badDb.end({ timeout: 5 });
-      }
-    });
-
-    it.skipIf(!hasSupabaseRest)("never serves the event to anonymous REST requests", async () => {
-      const env = supabaseRestEnv();
-      if (!env) {
-        throw new Error("unreachable: the probe is skipped without a local Supabase");
-      }
-      const requests: Record<string, string>[] = [{}, { apikey: "anything" }];
-      for (const headers of requests) {
-        const response = await fetch(`${env.url}/rest/v1/event?select=*`, { headers });
-        const body = await response.text();
-        expect(body).not.toContain(event.organizerKey);
-        expect(body).not.toContain(event.tvKey);
-        if (response.ok) {
-          expect(JSON.parse(body)).toEqual([]);
-        }
       }
     });
   });

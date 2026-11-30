@@ -6,11 +6,9 @@ import {
   createTestGuests,
   deleteTestGuests,
   hasLocalDb,
-  hasSupabaseRest,
   localDb,
   readGuessSettings,
   releaseTestEvent,
-  supabaseRestEnv,
   testTag,
   writeGuessSettings,
   type GuessSettings,
@@ -20,23 +18,19 @@ import {
 const UNKNOWN_ID = 999_999_999_999;
 const MAX = 1_000_000_000;
 
-// The guess schema (S-06) against the local DB: bounds, one guess per guest, cascade, the guest write function's
-// intake check, and nothing for browser roles. Only the test's own guests are touched; the intake switch and the
-// correct amount (shared event state) are put back after every test.
+// The guess schema (S-06) against the local DB: bounds, one guess per guest, cascade and the guest write function's
+// intake check (that nobody but the app's roles reaches them: privileges.test.ts). Only the test's own guests are
+// touched; the intake switch and the correct amount (shared event state) are put back after every test.
 describe.skipIf(!hasLocalDb)("guess schema", () => {
   let db: DbClient;
   let event: TestEvent;
   let original: GuessSettings;
-  let restUrl: string;
   const guestIds: number[] = [];
 
   beforeAll(async () => {
     db = localDb();
     event = await createTestEvent(db);
     original = await readGuessSettings(db, event.id);
-    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
-    const rest = supabaseRestEnv();
-    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterEach(async () => {
@@ -169,37 +163,5 @@ describe.skipIf(!hasLocalDb)("guess schema", () => {
       ).rejects.toMatchObject({ code: "23514" });
     }
     await db`update public.event set correct_amount_grosze = ${MAX} where id = ${event.id}`;
-  });
-
-  it.skipIf(!hasSupabaseRest)("gives browser roles no guesses, no intake flag and no guest save", async () => {
-    const [guest] = await guests(1);
-    await insertGuess(guest, 424_242);
-    const anonymousHeaders: Record<string, string>[] = [{}, { apikey: "anything" }];
-    for (const headers of anonymousHeaders) {
-      const rows = await fetch(`${restUrl}/guess?select=*`, { headers });
-      const body = await rows.text();
-      expect(body).not.toContain("424242");
-      if (rows.ok) {
-        expect(JSON.parse(body)).toEqual([]);
-      }
-      const flag = await fetch(`${restUrl}/event?select=guess_intake_open,correct_amount_grosze`, { headers });
-      const flagBody = await flag.text();
-      if (flag.ok) {
-        expect(JSON.parse(flagBody)).toEqual([]);
-      }
-      const save = await fetch(`${restUrl}/rpc/save_guest_guess`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ p_event_id: event.id, p_guest_id: guest, p_amount_grosze: 1 }),
-      });
-      expect(save.ok).toBe(false);
-      const saveWithPlace = await fetch(`${restUrl}/rpc/save_guest_guess_with_place`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ p_event_id: event.id, p_guest_id: guest, p_amount_grosze: 1, p_predicted_place: 1 }),
-      });
-      expect(saveWithPlace.ok).toBe(false);
-    }
-    expect(await guessOf(guest)).toEqual({ amount_grosze: 424_242, entered_by: "guest" });
   });
 });

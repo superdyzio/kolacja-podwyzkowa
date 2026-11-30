@@ -64,7 +64,7 @@ let db = null;
 try {
   const opened = await openDb();
   db = opened.db;
-  console.log(`Baza: ${opened.host}`);
+  console.log(`Baza: ${opened.host}/${opened.database}`);
   const restaurant =
     restaurantId === null ? await createRestaurant(db, restaurantName) : { id: restaurantId, name: null };
   const event = await createEvent(db, restaurant.id, eventName);

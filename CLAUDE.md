@@ -40,7 +40,7 @@ When adding code:
 
 Database and deploy:
 
-- New table: `enable row level security`, no policies, `revoke all … from anon, authenticated`. New DB function: `set search_path = ''`, `revoke execute … from public, anon, authenticated` AND `grant execute … to service_role`; event functions take `p_event_id` first and lock per event. Extend `src/db/database.types.ts` with every migration.
+- New table: `enable row level security`, no policies, `revoke all … from public` (kp_app's DML comes from `db/provision.sql`'s default privileges). New DB function: `set search_path = ''`, `revoke execute … from public` AND `grant execute … to kp_app`; event functions take `p_event_id` first and lock per event. Extend `src/db/database.types.ts` with every migration.
 - DELETE, never `TRUNCATE … RESTART IDENTITY` (snapshot ids must keep growing for the polling tokens).
 - A migration reaches the database BEFORE the code that reads it; keep migrations additive. Some migrations change data on deploy — read „Deploy order notes” in `docs/architecture/scale-and-deploy.md` before any deploy.
 - Only the user deploys. `npm run smoke`, `npm run demo` and `npm run load:local` refuse a non-local database; never delete data on the hosted database with SQL.
@@ -55,14 +55,18 @@ Database and deploy:
 - `npm run lint` — ESLint with type-checked rules; `npm run lint:fix` to auto-fix
 - `npx astro check` — type check (run `npx astro sync` first after changing the env schema)
 - `npm run format` — Prettier (includes prettier-plugin-astro + prettier-plugin-tailwindcss)
-- `npm run env:local` — write `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` for the local Supabase into `.env` (keeps the other lines)
+- `npm run db:up` — start the local PostgreSQL 17 (`compose.yaml`, 127.0.0.1:55432)
+- `npm run db:setup` — provision `kp_local` (`db/provision.sql`), set the local role passwords, apply the migrations, print the `.env` lines
+- `npm run db:reset` — drop and set up `kp_local` from scratch (`_local` databases only)
+- `npm run db:migrate -- [--dry-run] [--remote]` — apply pending `db/migrations/` as kp_owner (`MIGRATION_DATABASE_URL`; ledger `kp_meta.migration`; a database not named `*_local` needs `--remote`)
+- `npm run db:status` — applied / pending / mismatched migrations; exit 1 when out of sync
 - `npm run event:create -- [--restaurant "<name>" | --restaurant-id <id>] [--name "<event name>"]` — create an event (with the starter questions) in the database of `.env` and print its links
 - `npm run links` — print every event with its organizer, TV and restaurant links (recovery for a lost link)
 - `npm run platform:admin -- <email> [--name "<name>"] [--remote]` — create or find a platform admin and print a one-time `/haslo/<token>` link
 - `npm run retention -- [--dry-run] [--restaurant-id <id>] [--limit <n>] [--remote]` — delete guest data past its restaurant's term (manual fallback of the nightly job)
 - `npm run package:lambda` — build and verify `dist-lambda/function.zip` (no env files or secrets, native modules only for linux-arm64, < 50 MB, answers HTTP from the unpacked zip)
 - `AWS_REGION=<region> npm run deploy:aws [-- --dry-run]` — USER ONLY; config from `.env.aws` (`RETENTION_TOKEN` required); exits 1 when the nightly clean-up's self-check fails
-- `npm run smoke` — HTTP smoke of the access matrix against a running preview (`BASE_URL`, local Supabase only, creates its own data, safe to rerun); `RETENTION_TOKEN=<t>` on both the preview and the smoke runs section 46's job branch
+- `npm run smoke` — HTTP smoke of the access matrix against a running preview (`BASE_URL`, local `*_local` database only, creates its own data, safe to rerun); `RETENTION_TOKEN=<t>` on both the preview and the smoke runs section 46's job branch
 - `npm run load:local -- [--phones 200] [--events 1] [--seconds 25] [--keep]` — local load test at full scale (against `AI_PROVIDER=mock npm run preview`)
 - `npm run demo -- [--name "<restaurant name>"] [--plan <image>] [--venue <json>] [--menu <csv>] [--reset]` — prepare the local demo restaurant for `docs/scenariusz-pokazu.md` (against `AI_PROVIDER=mock npm run preview`)
 
@@ -72,7 +76,7 @@ Pre-commit hooks: husky + lint-staged runs `eslint --fix` on `*.{ts,tsx,astro}` 
 
 ## Architecture
 
-**Astro 7 SSR app** with React 19 islands, Tailwind 4, Supabase (Postgres only) and shadcn/ui components. Runs as a Node standalone server (`@astrojs/node`), deployed to AWS Lambda.
+**Astro 7 SSR app** with React 19 islands, Tailwind 4, PostgreSQL 17 (postgres.js) and shadcn/ui components. Runs as a Node standalone server (`@astrojs/node`), deployed to AWS Lambda.
 
 - Full SSR (`output: "server"`); API routes export `const prerender = false`. Behind the Lambda Function URL Astro trusts `X-Forwarded-Proto: https`, so `Astro.url` is the public https URL and Astro's origin check works (`docs/architecture/access.md`).
 
@@ -92,11 +96,11 @@ Identity is an unguessable key in the URL path (PRD Access Control, NFR-009): or
 
 ### Data access
 
-- The browser never talks to Supabase. All DB access is server-side with the service-role key.
-- `src/lib/db.ts` — `getDb()`: the only reader of `astro:env/server` (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`); returns `null` when not configured.
-- `src/lib/supabase-client.ts` — `createServiceClient(url, key)` and the `DbClient` type. Business logic takes a `DbClient` parameter and must not import `astro:*`, so Vitest can test it against the local DB.
+- The browser never talks to the database. All DB access is server-side as the app's role `kp_app` (BYPASSRLS; migrations run as `kp_owner`).
+- `src/lib/db.ts` — `getDb()`: the only reader of `DATABASE_URL` (`astro:env/server`), one postgres.js pool per process; returns `null` when not configured.
+- `src/lib/postgres-client.ts` — `createPgClient(url)` (values exactly as Postgres's `to_json` gives them) and the `DbClient` type; `src/lib/sql.ts` — `one` / `maybeOne`, `rpcValue` / `rpcRows` / `rpcVoid`, `json`, `sqlState` / `errorMessage`. Business logic takes a `DbClient` parameter and must not import `astro:*`, so Vitest can test it against the local DB.
 - API routes: `organizerApi(locals)` (`src/lib/organizer-api.ts`) does the organizer re-check and returns the DB client; `src/lib/http.ts` has `jsonResponse`, `jsonError`, `readJsonBody` (zod, 400 "Nieprawidłowe dane."; bodies over 1 MiB → 413 without buffering them), `readBodyBytes` (raw upload with a byte cap), `parseId`. Islands share API failure parsing via `src/components/hooks/api-failure.ts`. Validate with `import { z } from "astro/zod"` (zod ships with Astro; no separate dependency).
-- Supabase errors always throw; `null`/empty results mean "not found".
+- DB errors always throw; `null`/empty results mean "not found".
 - `src/db/database.types.ts` — hand-written `Database` type (generated-types shape); extend it with every migration.
 
 ### Key conventions
@@ -104,7 +108,7 @@ Identity is an unguessable key in the URL path (PRD Access Control, NFR-009): or
 - **Path alias**: `@/*` maps to `./src/*` (tsconfig paths; mirrored in `vitest.config.ts`).
 - **Tailwind class merging**: use the `cn()` helper from `@/lib/utils` (clsx + tailwind-merge) for conditional/merged class names. Do not concatenate class strings manually.
 - **shadcn/ui**: components live in `src/components/ui/`, "new-york" style variant. Install new ones with `npx shadcn@latest add [name]`.
-- **Supabase migrations**: `supabase/migrations/` using naming format `YYYYMMDDHHmmss_short_description.sql` (RLS, revokes and grants: Hard rules — Supabase grants `anon` / `authenticated` table rights and EXECUTE by default).
+- **Migrations**: `db/migrations/` using naming format `YYYYMMDDHHmmss_short_description.sql`, applied by `npm run db:migrate`; never edit an applied file (checksum ledger); RLS, revokes and grants: Hard rules.
 - **React**: no Next.js directives ("use client" etc.). Extract hooks to `src/components/hooks/`.
 - **Services/helpers** go in `src/lib/` (or `src/lib/services/` for extracted business logic).
 - **Shared types** (entities, DTOs) go in `src/types.ts`.
@@ -112,23 +116,23 @@ Identity is an unguessable key in the URL path (PRD Access Control, NFR-009): or
 ### Tests
 
 - Unit tests next to the code: `src/**/*.test.ts`.
-- DB integration tests: `tests/integration/*.test.ts`, wrapped in `describe.skipIf(!hasLocalDb)` from `tests/integration/helpers.ts`. They run only when `SUPABASE_URL` points at `127.0.0.1`/`localhost`. Files run sequentially (`fileParallelism: false`).
+- DB integration tests: `tests/integration/*.test.ts`, wrapped in `describe.skipIf(!hasLocalDb)` from `tests/integration/helpers.ts`. They run only when the database of `DATABASE_URL` is named `*_local` (`current_database()`, checked once by `tests/setup/database-guard.ts`). Files run sequentially (`fileParallelism: false`).
 - Integration tests never use an existing event: each file creates its own restaurant + event in `beforeAll` (`createTestEvent(db, label)` in `tests/integration/helpers.ts`) and deletes both in `afterAll` (`releaseTestEvent`); helpers take the event id. `isolation.test.ts` proves two events cannot reach each other's rows through any service or DB function.
 - HTTP-level behaviour (status codes, headers, page bodies) is checked by `npm run smoke` against the production preview.
 
 ### Environment
 
 - Node.js v22.14.0 locally and in CI (see `.nvmrc`); Lambda runs `nodejs24.x`
-- Env vars: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, for AI topics `AI_PROVIDER` (`mock` default | `anthropic`), `ANTHROPIC_API_KEY`, `AI_MODEL` (default `claude-haiku-5-5`), and `RETENTION_TOKEN` (the daily guest data clean-up's secret, ≥ 32 characters, e.g. `openssl rand -hex 32`; optional locally — unset = `/api/jobs/retention` answers 404 —, REQUIRED in `.env.aws` for a deploy) — all server-only secrets in the `astro.config.mjs` env schema (after changing it: `npx astro sync`). Locally: `npm run env:local` writes the `SUPABASE_*` lines of `.env` (gitignored, the only env file; a leftover `.dev.vars` from the Cloudflare days is unused) and keeps the other lines. Dev, tests and the smoke run on the mock AI provider.
-- Local Supabase (Docker), database + REST + gateway only: `npx supabase start -x gotrue,realtime,storage-api,imgproxy,studio,postgres-meta,mailpit,edge-runtime,logflare,vector,supavisor`, then `npx supabase migration up`. `supabase status` prints no API keys in this mode, which is why `env:local` exists.
-- Deploy: one AWS Lambda (arm64, `nodejs24.x`, 30 s) behind a Function URL + a hosted Supabase Free project, free tier only; payloads ≤ 6 MB (plan image ≤ 4 MB), `/var/task` read-only. Details: `docs/architecture/scale-and-deploy.md`, README „Wdrożenie na AWS”.
+- Env vars: `DATABASE_URL` (as kp_app), for AI topics `AI_PROVIDER` (`mock` default | `anthropic`), `ANTHROPIC_API_KEY`, `AI_MODEL` (default `claude-haiku-5-5`), and `RETENTION_TOKEN` (the daily guest data clean-up's secret, ≥ 32 characters, e.g. `openssl rand -hex 32`; optional locally — unset = `/api/jobs/retention` answers 404 —, REQUIRED in `.env.aws` for a deploy) — all server-only secrets in the `astro.config.mjs` env schema (after changing it: `npx astro sync`); `MIGRATION_DATABASE_URL` (as kp_owner) only for `db:migrate` / `db:status`. Locally both are the lines `npm run db:setup` prints, in `.env` (gitignored, the only env file; a leftover `.dev.vars` from the Cloudflare days is unused). Dev, tests and the smoke run on the mock AI provider.
+- Local database: plain `postgres:17` in Docker Compose (`compose.yaml`, service `db`, 127.0.0.1:55432, ICU en-US, UTC): `npm run db:up`, then `npm run db:setup` (database `kp_local`, roles `kp_owner` / `kp_app`).
+- Deploy: one AWS Lambda (arm64, `nodejs24.x`, 30 s) behind a Function URL, free tier only (own-postgres phase 5 replaces it with a VPS and its own Postgres; the old hosted database is an untouched archive); payloads ≤ 6 MB (plan image ≤ 4 MB), `/var/task` read-only. Details: `docs/architecture/scale-and-deploy.md`, README „Wdrożenie na AWS”.
 
 ## CI
 
 GitHub Actions workflow (`.github/workflows/ci.yml`) on every push and PR to `main`:
 
-- `ci` — lint, `astro check`, `npm test` (DB integration tests skip) and build. Optional repository secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
-- `smoke` — local Supabase (CLI from devDependencies), `npm run env:local`, `npm test` with DB tests, build, a throwaway `RETENTION_TOKEN` (`openssl rand -hex 32` into `$GITHUB_ENV`, not a repository secret) for both the production preview and `npm run smoke` (it creates its own events in that database; section 46 runs its token branch instead of SKIP).
+- `ci` — lint, `astro check`, `npm test` (DB integration tests skip) and build.
+- `smoke` — a `postgres:17` service container provisioned with `db/provision.sql`, `.env` with the local URLs, `npm run db:migrate` + `db:status`, `npm test` with DB tests as kp_app, build, a throwaway `RETENTION_TOKEN` (`openssl rand -hex 32` into `$GITHUB_ENV`, not a repository secret) for both the production preview and `npm run smoke` (it creates its own events in that database; section 46 runs its token branch instead of SKIP).
 - No deploy job and no AWS credentials in CI: deploys are run by the user (`npm run deploy:aws`).
 
 ## Reference docs

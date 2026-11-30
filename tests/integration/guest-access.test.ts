@@ -7,12 +7,10 @@ import {
   createTestEvent,
   deleteTestGuests,
   hasLocalDb,
-  hasSupabaseRest,
   localDb,
   readGuestAccessEnabled,
   readGuestKeys,
   releaseTestEvent,
-  supabaseRestEnv,
   testTag,
   writeGuestAccessEnabled,
   type TestEvent,
@@ -180,29 +178,5 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
       await deleteTestGuests(db, [data.id]);
       expect(await resolveAccess(localDb(), "guest", data.access_key)).toBeNull();
     });
-  });
-
-  describe("public REST API", () => {
-    it.skipIf(!hasSupabaseRest)(
-      "never serves guest keys or the guest-access switch to anonymous requests",
-      async () => {
-        const env = supabaseRestEnv();
-        if (!env) {
-          throw new Error("unreachable: the probe is skipped without a local Supabase");
-        }
-        for (const headers of [{}, { apikey: "anything" }] as Record<string, string>[]) {
-          for (const path of ["guest?select=access_key", "event?select=guest_access_enabled"]) {
-            const response = await fetch(`${env.url}/rest/v1/${path}`, { headers });
-            const body = await response.text();
-            for (const key of keys) {
-              expect(body).not.toContain(key);
-            }
-            if (response.ok) {
-              expect(JSON.parse(body)).toEqual([]);
-            }
-          }
-        }
-      },
-    );
   });
 });

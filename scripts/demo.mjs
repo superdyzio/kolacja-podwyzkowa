@@ -345,7 +345,7 @@ let adminAccount;
 try {
   const opened = await openDb({ requireLocal: true });
   db = opened.db;
-  console.log(`Baza ${opened.host}, serwer ${BASE_URL}.`);
+  console.log(`Baza ${opened.host}/${opened.database}, serwer ${BASE_URL}.`);
   adminAccount = await ensureStaffAccount(db, { email: ADMIN.email, displayName: ADMIN.name, isPlatformAdmin: true });
 } catch (error) {
   fail(error instanceof PlatformError ? error.message : String(error));

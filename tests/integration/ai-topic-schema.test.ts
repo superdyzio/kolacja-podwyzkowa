@@ -7,10 +7,8 @@ import {
   createTestGuests,
   deleteTestGuests,
   hasLocalDb,
-  hasSupabaseRest,
   localDb,
   releaseTestEvent,
-  supabaseRestEnv,
   testTag,
   type TestEvent,
 } from "./helpers";
@@ -24,22 +22,18 @@ interface Reservation {
 }
 
 // The AI topic attempts (S-08) against the local DB: constraints, the atomic admission against the per-guest and
-// per-evening limits (also under parallel calls), busy guests, stale attempts, the usage counts and nothing for
-// browser roles. Only rows and guests this test created are touched; limits are passed relative to the event's
-// current usage, so attempts that already exist never break a test.
+// per-evening limits (also under parallel calls), busy guests, stale attempts and the usage counts (that nobody but
+// the app's roles reaches them: privileges.test.ts). Only rows and guests this test created are touched; limits are
+// passed relative to the event's current usage, so attempts that already exist never break a test.
 describe.skipIf(!hasLocalDb)("AI topic schema", () => {
   let db: DbClient;
   let event: TestEvent;
-  let restUrl: string;
   const topicIds: number[] = [];
   const guestIds: number[] = [];
 
   beforeAll(async () => {
     db = localDb();
     event = await createTestEvent(db);
-    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
-    const rest = supabaseRestEnv();
-    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterEach(async () => {
@@ -233,38 +227,5 @@ describe.skipIf(!hasLocalDb)("AI topic schema", () => {
       guest_busy: true,
     });
     expect(await usage(null)).toMatchObject({ guest_used: 0, guest_busy: false });
-  });
-
-  it.skipIf(!hasSupabaseRest)("gives browser roles no attempts and no functions", async () => {
-    const attempt = await reserve(null);
-    expect(attempt.error).toBeNull();
-    const anonymousHeaders: Record<string, string>[] = [{}, { apikey: "anything" }];
-    for (const headers of anonymousHeaders) {
-      const rows = await fetch(`${restUrl}/ai_topic?select=*`, { headers });
-      if (rows.ok) {
-        expect(await rows.json()).toEqual([]);
-      }
-      const insert = await fetch(`${restUrl}/ai_topic`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ requester: "organizer", category: "generyczne" }),
-      });
-      expect(insert.ok).toBe(false);
-      for (const [name, body] of [
-        [
-          "reserve_ai_topic",
-          { p_event_id: event.id, p_guest_id: null, p_category: "generyczne", p_guest_limit: 5, p_event_limit: 300 },
-        ],
-        ["ai_topic_usage", { p_event_id: event.id }],
-        ["ai_topic_tokens", { p_event_id: event.id }],
-      ] as const) {
-        const call = await fetch(`${restUrl}/rpc/${name}`, {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        expect(call.ok).toBe(false);
-      }
-    }
   });
 });

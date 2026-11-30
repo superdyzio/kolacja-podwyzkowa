@@ -28,7 +28,7 @@ import {
 // - the guards, BEFORE serving anything of an event past its term: resolveAccess (every link key) and
 //   findEventMembership / findPanelEvent's support branch (every panel event route and page) → enforceGuestRetention;
 // - the middleware on panel page views → sweepGuestRetention (throttled; idle events past their term);
-// - the CLI `npm run retention` (scripts/retention.mjs, the same two functions over PostgREST).
+// - the CLI `npm run retention` (scripts/retention.mjs, the same two functions straight in Postgres).
 // The guards are the guarantee (nothing expired is ever served); the schedule makes sure a dormant venue's data goes
 // too; the sweep and the CLI are fallbacks.
 // No other service purges: reads like getEventCard stay pure.

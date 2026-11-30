@@ -15,12 +15,10 @@ import {
   createTestEvent,
   createTestSeating,
   hasLocalDb,
-  hasSupabaseRest,
   localDb,
   readEventKeys,
   readGuestKeys,
   releaseTestEvent,
-  supabaseRestEnv,
   testTag,
   TINY_PNG,
   type TestEvent,
@@ -31,7 +29,6 @@ import {
 describe.skipIf(!hasLocalDb)("organizer reset", () => {
   let db: DbClient;
   let event: TestEvent;
-  let restUrl: string;
   // rsvp-reset: one catalog item of the suite's restaurant (the event's full menu offers it as the RSVP option).
   const RSVP_DISH = `Zupa resetu ${testTag()}`;
 
@@ -46,9 +43,6 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
     if (dish.status !== "added") {
       throw new Error(dish.status);
     }
-    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
-    const rest = supabaseRestEnv();
-    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterAll(async () => {
@@ -197,22 +191,6 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
       }
       await expect(resetEvent(localDb(), event.id, [])).rejects.toThrow(TypeError);
       expect(await counts()).toEqual(before);
-    });
-
-    it.skipIf(!hasSupabaseRest)("gives browser roles neither function", async () => {
-      for (const headers of [{}, { apikey: "anything" }] as Record<string, string>[]) {
-        for (const [name, body] of [
-          ["reset_counts", { p_event_id: event.id }],
-          ["reset_event", { p_event_id: event.id, p_parts: ["guesses"], p_starter_questions: [] }],
-        ] as const) {
-          const call = await fetch(`${restUrl}/rpc/${name}`, {
-            method: "POST",
-            headers: { ...headers, "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          });
-          expect(call.ok).toBe(false);
-        }
-      }
     });
   });
 

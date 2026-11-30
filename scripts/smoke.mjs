@@ -1,10 +1,11 @@
 // HTTP smoke test of the link-key access matrix against a running server (dev or production preview).
-// Needs the server's LOCAL database in .env (DATABASE_URL on 127.0.0.1/localhost, like the server): it creates its own
-// two restaurants with one event each straight in the database (multi-tenant-events: nothing in the app creates events
-// yet), runs every section on event A and proves at the end that A's links never reach event B. Staff accounts of its
-// own (e-mails tagged with the run, so a throttle of an earlier run never applies) check login, sessions, the panel
-// guard, the platform panel (which adds restaurants of the run) and the admin's logged support access to them. Other
-// events and accounts in the database are never touched, so it runs again and again on the same database.
+// Needs the server's LOCAL database in .env (DATABASE_URL to a database named *_local, like the server): it creates
+// its own two restaurants with one event each straight in the database (multi-tenant-events: nothing in the app
+// creates events yet), runs every section on event A and proves at the end that A's links never reach event B. Staff
+// accounts of its own (e-mails tagged with the run, so a throttle of an earlier run never applies) check login,
+// sessions, the panel guard, the platform panel (which adds restaurants of the run) and the admin's logged support
+// access to them. Other events and accounts in the database are never touched, so it runs again and again on the same
+// database.
 // The database through scripts/lib/platform.mjs (postgres.js, run with --experimental-strip-types).
 // Usage: BASE_URL=http://localhost:4321 npm run smoke
 

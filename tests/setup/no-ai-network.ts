@@ -1,6 +1,6 @@
 // Vitest setup (S-08): the test suite must never make a paid AI call, even when a real key sits in .env. Any request
-// to the Anthropic API host rejects here; everything else (the local Supabase) passes through. The Anthropic adapter is
-// tested with injected fetch stubs only.
+// to the Anthropic API host rejects here; every other fetch passes through. The Anthropic adapter is tested with
+// injected fetch stubs only.
 
 export const BLOCKED_AI_HOST = "api.anthropic.com";
 export const BLOCKED_AI_MESSAGE =

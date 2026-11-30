@@ -87,7 +87,7 @@ import { findWaiterFloorEvent } from "@/lib/waiter-api";
 import type { DraftSeatDto, EventWaiterIssuedDto } from "@/types";
 import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, TINY_PNG, type TestEvent } from "./helpers";
 
-// own-postgres, phase 1: golden snapshots of the reads where the port from supabase-js (PostgREST) to postgres.js can
+// own-postgres, phase 1: golden snapshots of the reads where the port of the data access to postgres.js can
 // drift silently — the 19 embedded joins, the bigint sums, the date predicates fed with `event_date`, the
 // Date.parse(updated_at) cache versions, the seating paging around max_rows and the `ignoreDuplicates` inserts. One
 // fixed fixture is built through the services; every snapshot holds what today's services return, normalised.
@@ -98,7 +98,7 @@ import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, TINY_PNG, type 
 // Normalisation, applied only after the raw format was checked:
 // - a NUMBER in an id position (key `id`, `…_id`, `…Id`, `…Ids`) becomes `<kind>#n`, numbered per kind in first-seen
 //   order (keys walked alphabetically); a string there stays raw, so an int8-as-string driver shows up as a diff;
-// - timestamps: the PostgREST form (`…+00:00`) becomes `<ts>`, the app's `toISOString()` form (`…Z`) `<iso>`, any other
+// - timestamps: the `to_json` form (`…+00:00`) becomes `<ts>`, the app's `toISOString()` form (`…Z`) `<iso>`, any other
 //   timestamp-like text fails the test; dates ("YYYY-MM-DD"), bigints and every other value stay as they are;
 // - 43-character secret tokens become `<token>`, 24-character link keys `<key>`, the run's e-mail tag `<tag>`;
 // - Date.parse cache versions (numbers above 1e12 under `version` / `planVersion`) become `<version>` after the test
@@ -125,7 +125,7 @@ const EVENT_DATE = "2030-06-15";
 const PAGING_DATE = "2030-06-01";
 const RSVP_DEADLINE = "2030-06-10T18:00:00.000Z";
 const PASSWORD = "parytet-haslo-2030";
-// Seats per paging snapshot × snapshots: 150 × 7 = 1050 seat rows, past one PostgREST page (max_rows = 1000).
+// Seats per paging snapshot × snapshots: 150 × 7 = 1050 seat rows, past the 1000-row page of the former REST API.
 const PAGING_GUESTS = 150;
 const PAGING_SNAPSHOTS = 7;
 const PAGING_TABLE_SEATS = 30;

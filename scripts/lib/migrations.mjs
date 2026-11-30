@@ -13,6 +13,16 @@ export const MIGRATION_FILE = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 // connecting, so the rule holds through an SSH tunnel and for a production database on 127.0.0.1).
 export const LOCAL_DATABASE_SUFFIX = "_local";
 
+/**
+ * The one "local database" rule of the scripts (db:migrate, and openDb in scripts/lib/platform.mjs): the name the
+ * server reports (current_database()) ends in _local. Never the host: a tunnel to production listens on 127.0.0.1 too.
+ * @param {unknown} databaseName current_database() of the connection
+ * @returns {boolean}
+ */
+export function isLocalDatabaseName(databaseName) {
+  return typeof databaseName === "string" && databaseName.endsWith(LOCAL_DATABASE_SUFFIX);
+}
+
 export class MigrationError extends Error {}
 
 /**
@@ -148,7 +158,7 @@ export function isInSync(state) {
  * @returns {string | null}
  */
 export function remoteRefusal(databaseName, remote) {
-  if (remote || databaseName.endsWith(LOCAL_DATABASE_SUFFIX)) {
+  if (remote || isLocalDatabaseName(databaseName)) {
     return null;
   }
   return (

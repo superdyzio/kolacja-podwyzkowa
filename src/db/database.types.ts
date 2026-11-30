@@ -1,14 +1,12 @@
-/* eslint-disable @typescript-eslint/consistent-indexed-object-style -- mirrors the generated Supabase types shape */
-// Hand-written in the shape `supabase gen types typescript` produces (generation would start extra containers).
+/* eslint-disable @typescript-eslint/consistent-indexed-object-style -- keeps the generated-types shape */
+// Hand-written types of the database schema (db/migrations/), in the generated-types shape the code already uses:
+// per table its Row, Insert, Update and Relationships, per function its Args and Returns.
 // Every slice that adds a migration extends `public.Tables` here. multi-tenant-events: every child table's event_id is
 // required on insert (no DB default), and every function that touches event data takes p_event_id.
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export interface Database {
-  __InternalSupabase: {
-    PostgrestVersion: "12";
-  };
   public: {
     Tables: {
       // multi-tenant-events: a restaurant on the platform; every event belongs to one.

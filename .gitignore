@@ -18,7 +18,7 @@ pnpm-debug.log*
 # environment variables
 .env
 .env.production
-# production secrets for the AWS deploy (Supabase + AI keys); never commit
+# production secrets for the AWS deploy (database + AI keys); never commit
 .env.aws
 
 # legacy Cloudflare files (the app ran on Workers before AWS Lambda); may still hold secrets locally

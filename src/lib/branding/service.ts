@@ -224,7 +224,7 @@ export async function updateRestaurantBranding(
   if (change.color !== undefined) {
     update.brand_color = change.color;
   }
-  // Nothing to change: no statement (PostgREST's empty PATCH changed nothing either).
+  // Nothing to change: no statement.
   if (Object.keys(update).length === 0) {
     return;
   }

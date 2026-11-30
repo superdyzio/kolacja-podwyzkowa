@@ -5,9 +5,10 @@
 // touches venue templates, events inside their term (the noon window after the event included), staff accounts or the
 // administrator's support log.
 //
-// Works against the database of .env (or the DATABASE_URL given on the command line) and prints its host first; a
-// non-local database needs --remote, and there the run stops unless this machine's clock agrees with the database
-// server's `now()` within MAX_CLOCK_SKEW_MS (the term is decided by the time this script sends).
+// Works against the database of .env (or the DATABASE_URL given on the command line) and prints its host and name
+// first; a non-local database (current_database() not ending in _local, whatever the host) needs --remote, and there
+// the run stops unless this machine's clock agrees with the database server's `now()` within MAX_CLOCK_SKEW_MS (the
+// term is decided by the time this script sends).
 //
 // Usage: npm run retention -- [--dry-run] [--restaurant-id <id>] [--limit <n>] [--remote]
 
@@ -55,7 +56,7 @@ const dryRun = options["dry-run"] === true;
 // The whole run; the pool is closed in the `finally` below.
 async function run(opened) {
   const { db } = opened;
-  console.log(`Baza: ${opened.host}`);
+  console.log(`Baza: ${opened.host}/${opened.database}`);
   if (!opened.local && !options.remote) {
     throw new PlatformError(
       "To nie jest lokalna baza. Jeśli naprawdę chcesz usunąć dane gości w tej bazie, dodaj --remote.",

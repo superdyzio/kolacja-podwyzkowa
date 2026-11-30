@@ -1,8 +1,8 @@
 import postgres from "postgres";
 
 // The one place that builds a postgres.js client and decides how values come back (own-postgres). Every value equals
-// what Postgres's `to_json` — and so PostgREST — gives for it: ids and counts are numbers, a `date` is its
-// "2026-11-11" text, a `timestamptz` is "2026-11-11T12:06:54.197263+00:00", never a `Date` object or a bigint string.
+// what Postgres's `to_json` gives for it: ids and counts are numbers, a `date` is its "2026-11-11" text, a
+// `timestamptz` is "2026-11-11T12:06:54.197263+00:00", never a `Date` object or a bigint string.
 // tests/integration/pg-driver.test.ts checks every type in use against Postgres's own `to_json`.
 //
 // Pure (no `astro:*` and no `@/` imports, only erasable TypeScript), so the scripts can import it under

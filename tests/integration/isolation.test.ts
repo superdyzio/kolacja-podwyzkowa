@@ -50,11 +50,9 @@ import {
   createTestEvent,
   createTestSeating,
   hasLocalDb,
-  hasSupabaseRest,
   localDb,
   readGuestKeys,
   releaseTestEvent,
-  supabaseRestEnv,
   testTag,
   TINY_PNG,
   writeGuestAccessEnabled,
@@ -433,8 +431,9 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     ];
     expect(codes).toEqual(Array.from({ length: codes.length }, () => "23503"));
 
-    // The one accepted gap (plan-review F3): guess.guest_id keeps its single-column foreign key (PostgREST's guest →
-    // guess one-to-one embed), so only the service and the DB functions guard it (see the test above).
+    // The one accepted gap (plan-review F3): guess.guest_id keeps its single-column foreign key (once needed by the
+    // former REST API's guest → guess one-to-one embed), so only the service and the DB functions guard it (see the
+    // test above).
     const stray = await insertCode("guess", { event_id: id, guest_id: b1, amount_grosze: 1 });
     expect(stray).toBeNull();
     await db`delete from public.guess where guest_id = ${b1} and event_id = ${id}`;
@@ -485,27 +484,6 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
       ] as const) {
         expect((await resolveAccess(localDb(), role, key))?.event.id).toBe(event.id);
       }
-    }
-  });
-
-  it.skipIf(!hasSupabaseRest)("does not serve restaurants to anonymous REST requests", async () => {
-    const env = supabaseRestEnv();
-    if (!env) {
-      throw new Error("unreachable: the probe is skipped without a local Supabase");
-    }
-    for (const headers of [{}, { apikey: "anything" }] as Record<string, string>[]) {
-      const response = await fetch(`${env.url}/rest/v1/restaurant?select=*`, { headers });
-      const body = await response.text();
-      expect(body).not.toContain(`Restauracja A`);
-      if (response.ok) {
-        expect(JSON.parse(body)).toEqual([]);
-      }
-      const insert = await fetch(`${env.url}/rest/v1/restaurant`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ name: "Obca" }),
-      });
-      expect(insert.ok).toBe(false);
     }
   });
 

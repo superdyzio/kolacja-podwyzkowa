@@ -1,11 +1,12 @@
 import type postgres from "postgres";
 import type { DbClient } from "@/lib/postgres-client";
 
-// Small helpers for the PostgREST conveniences the ported code relied on, so the queries themselves stay plain SQL
-// (own-postgres). Type-only imports, so the scripts can import it under `node --experimental-strip-types`.
+// Small helpers around postgres.js (row counts, calls of database functions, JSON parameters), so the queries
+// themselves stay plain SQL (own-postgres). Type-only imports, so the scripts can import it under
+// `node --experimental-strip-types`.
 //
-// Errors are postgres.js's `PostgresError` (`code`, `message`, `detail`, `hint` — PostgREST's `details` is `detail`
-// here), thrown as they are: "DB errors throw" stays the rule.
+// Errors are postgres.js's `PostgresError` (`code`, `message`, `detail`, `hint`), thrown as they are: "DB errors throw"
+// stays the rule.
 
 // A client or a transaction handle (`db.begin(async (tx) => …)`).
 export type PgQueryable = DbClient | postgres.TransactionSql;
@@ -86,7 +87,7 @@ export async function rpcVoid(db: PgQueryable, name: string, args: RpcArgs = {})
 }
 
 // ---- Errors ----------------------------------------------------------------------------------------------------------
-// A query throws (PostgREST's `{ error }` is gone): services catch, test these and re-throw their own error class.
+// A query throws (there is no `{ error }` result): services catch, test these and re-throw their own error class.
 
 // The text of whatever was thrown: a PostgresError's server message (a RAISE's own text, e.g. "ACCOUNT_NOT_FOUND"), a
 // connection failure's, or a `{ message }` object's.
@@ -106,7 +107,7 @@ export function sqlState(error: unknown): string | null {
   return null;
 }
 
-// Exactly one row, like supabase-js `.single()`; 0 or more rows throw.
+// Exactly one row; 0 or more than 1 throw.
 export function one<T>(rows: readonly T[]): T {
   if (rows.length !== 1) {
     throw new Error(`Expected exactly 1 row, got ${rows.length}`);
@@ -114,7 +115,7 @@ export function one<T>(rows: readonly T[]): T {
   return rows[0];
 }
 
-// The row or null, like supabase-js `.maybeSingle()`; more than one row throws.
+// The row or null; more than one row throws.
 export function maybeOne<T>(rows: readonly T[]): T | null {
   if (rows.length > 1) {
     throw new Error(`Expected at most 1 row, got ${rows.length}`);

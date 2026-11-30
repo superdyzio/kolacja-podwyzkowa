@@ -3,13 +3,10 @@ import type { DbClient } from "@/lib/postgres-client";
 import {
   createTestEvent,
   cleanupTestSeating,
-  countSnapshots,
   createTestSeating,
   hasLocalDb,
-  hasSupabaseRest,
   localDb,
   releaseTestEvent,
-  supabaseRestEnv,
   testTag,
   type TestEvent,
   type TestSeating,
@@ -29,20 +26,16 @@ async function seatsAt(db: DbClient, tableId: number): Promise<number[]> {
   return rows.map((row) => row.seat);
 }
 
-// The browser never talks to the database, and the seating invariants hold in the database itself (one seat per
-// guest, one guest per seat, seats within the table, the S-02 deletion semantics).
+// The seating invariants hold in the database itself (one seat per guest, one guest per seat, seats within the table,
+// the S-02 deletion semantics); that nobody but the app's roles reaches these tables: privileges.test.ts.
 describe.skipIf(!hasLocalDb)("seating schema", () => {
   let db: DbClient;
   let event: TestEvent;
-  let restUrl: string;
   let seating: TestSeating | null = null;
 
   beforeAll(async () => {
     db = localDb();
     event = await createTestEvent(db);
-    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
-    const rest = supabaseRestEnv();
-    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterEach(async () => {
@@ -67,47 +60,6 @@ describe.skipIf(!hasLocalDb)("seating schema", () => {
     );
     return seating;
   }
-
-  const anonymousHeaders: Record<string, string>[] = [{}, { apikey: "anything" }];
-
-  it
-    .skipIf(!hasSupabaseRest)
-    .each(["seat_assignment", "seating_snapshot", "seating_snapshot_table", "seating_snapshot_seat"])(
-    "does not serve %s rows to anonymous requests",
-    async (table) => {
-      const { guestIds, tableIds, guestNames } = await setup();
-      await seatDirect(db, event.id, guestIds[0], tableIds[0], 1);
-      for (const headers of anonymousHeaders) {
-        const response = await fetch(`${restUrl}/${table}?select=*`, { headers });
-        const body = await response.text();
-        expect(body).not.toContain(guestNames[0]);
-        if (response.ok) {
-          expect(JSON.parse(body)).toEqual([]);
-        }
-      }
-    },
-  );
-
-  it.skipIf(!hasSupabaseRest)("does not let anonymous requests seat a guest or publish", async () => {
-    const { guestIds, tableIds } = await setup();
-    const before = await countSnapshots(db, event.id);
-    for (const headers of anonymousHeaders) {
-      const seat = await fetch(`${restUrl}/rpc/seat_guest`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ p_event_id: event.id, p_guest_id: guestIds[0], p_table_id: tableIds[0], p_seat: 1 }),
-      });
-      expect(seat.ok).toBe(false);
-      const publish = await fetch(`${restUrl}/rpc/publish_seating`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ p_event_id: event.id }),
-      });
-      expect(publish.ok).toBe(false);
-    }
-    expect(await seatsAt(db, tableIds[0])).toEqual([]);
-    expect(await countSnapshots(db, event.id)).toBe(before);
-  });
 
   it("gives a guest at most one seat and a seat at most one guest", async () => {
     const { guestIds, tableIds } = await setup();

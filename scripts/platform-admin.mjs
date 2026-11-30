@@ -3,8 +3,9 @@
 // an invitation link (7 days), an account with one gets a password-reset link (24 hours) — the way back in for an
 // administrator who lost the password. Every run replaces the account's earlier unused links.
 //
-// Works against the database of .env (or the DATABASE_URL given on the command line) and prints its host first; a
-// non-local database needs --remote, so a production admin is never created by accident. The link is secret: do not
+// Works against the database of .env (or the DATABASE_URL given on the command line) and prints its host and name
+// first; a non-local database (current_database() not ending in _local, whatever the host) needs --remote, so a
+// production admin is never created by accident. The link is secret: do not
 // paste the output anywhere public.
 //
 // Usage: npm run platform:admin -- <email> [--name "<name>"] [--remote]
@@ -53,7 +54,7 @@ let db = null;
 try {
   const opened = await openDb();
   db = opened.db;
-  console.log(`Baza: ${opened.host}`);
+  console.log(`Baza: ${opened.host}/${opened.database}`);
   if (!opened.local && !options.remote) {
     throw new PlatformError(
       "To nie jest lokalna baza. Jeśli naprawdę chcesz założyć administratora platformy w tej bazie, dodaj --remote.",

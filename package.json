@@ -17,7 +17,6 @@
     "db:reset": "node scripts/db-setup.mjs --reset",
     "db:migrate": "node --experimental-strip-types --env-file-if-exists=.env scripts/migrate.mjs",
     "db:status": "node --experimental-strip-types --env-file-if-exists=.env scripts/migrate.mjs --status",
-    "env:local": "node scripts/local-env.mjs",
     "links": "node --experimental-strip-types --env-file-if-exists=.env scripts/links.mjs",
     "event:create": "node --experimental-strip-types --env-file-if-exists=.env scripts/create-event.mjs",
     "platform:admin": "node --experimental-strip-types --env-file-if-exists=.env scripts/platform-admin.mjs",
@@ -35,7 +34,6 @@
     "@astrojs/sitemap": "^3.7.4",
     "@eslint/config-helpers": "^0.7.0",
     "@radix-ui/react-slot": "^1.1.2",
-    "@supabase/supabase-js": "^2.99.1",
     "@tailwindcss/vite": "^4.2.4",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
@@ -68,7 +66,6 @@
     "prettier": "^3.9.6",
     "prettier-plugin-astro": "^1.0.0",
     "prettier-plugin-tailwindcss": "^0.8.1",
-    "supabase": "^2.23.4",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.70.0",
     "vitest": "^5.0.5"

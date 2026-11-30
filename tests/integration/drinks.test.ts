@@ -12,23 +12,13 @@ import {
 import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, one, sqlState } from "@/lib/sql";
 import type { DrinkItemDto } from "@/types";
-import {
-  createTestEvent,
-  hasLocalDb,
-  hasSupabaseRest,
-  localDb,
-  releaseTestEvent,
-  supabaseRestEnv,
-  testTag,
-  type TestEvent,
-} from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, testTag, type TestEvent } from "./helpers";
 
 // The drinks on the bill (bill-drinks) against the local DB. The suite works only on the drinks it creates (names end
 // with its tag) and deletes them again.
 describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
   let db: DbClient;
   let event: TestEvent;
-  let restUrl: string;
   const tag = testTag();
 
   // The SQLSTATE an insert fails with, null when it succeeds (an error without one gives its text instead).
@@ -45,9 +35,6 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
   beforeAll(async () => {
     db = localDb();
     event = await createTestEvent(db);
-    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
-    const rest = supabaseRestEnv();
-    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterAll(async () => {
@@ -137,20 +124,5 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
     expect(
       await insertCode({ event_id: event.id, name: `Piwo ${tag}`, quantity: 999, unit_price_grosze: 0 }),
     ).toBeNull();
-  });
-
-  it.skipIf(!hasSupabaseRest)("gives browser roles nothing", async () => {
-    for (const headers of [{}, { apikey: "anything" }] as Record<string, string>[]) {
-      const rows = await fetch(`${restUrl}/drink_item?select=*`, { headers });
-      if (rows.ok) {
-        expect(await rows.json()).toEqual([]);
-      }
-      const insert = await fetch(`${restUrl}/drink_item`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ name: "Wstrzyknięte", quantity: 1, unit_price_grosze: 100 }),
-      });
-      expect(insert.ok).toBe(false);
-    }
   });
 });

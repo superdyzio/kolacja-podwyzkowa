@@ -26,10 +26,8 @@ import {
   createTestSeating,
   deleteTestSnapshots,
   hasLocalDb,
-  hasSupabaseRest,
   localDb,
   releaseTestEvent,
-  supabaseRestEnv,
   testTag,
   type TestEvent,
   type TestSeating,
@@ -345,24 +343,5 @@ describe.skipIf(!hasLocalDb)("draw: history, drafts and restore", () => {
     }
     expect(await saveDraft(localDb(), event.id, result.seats)).toEqual({ status: "saved" });
     expect(repeatedNeighbours(await getSeatingBoard(localDb(), event.id), history.pairs)).toEqual([]);
-  });
-
-  it.skipIf(!hasSupabaseRest)("does not let anonymous requests replace the seating", async (ctx) => {
-    const s = await setup(ctx, [{ seatCount: 6, shape: "round" }], 2);
-    const [t1] = s.tableIds;
-    const [g1, g2] = s.guestIds;
-    await seatGuest(localDb(), event.id, g1, t1, 1);
-    const before = rows(await getAssignments(localDb(), event.id));
-    const env = supabaseRestEnv();
-    const anonymousHeaders: Record<string, string>[] = [{}, { apikey: "anything" }];
-    for (const headers of anonymousHeaders) {
-      const response = await fetch(`${env?.url ?? ""}/rest/v1/rpc/replace_seating`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ p_event_id: event.id, p_seats: [{ guest_id: g2, table_id: t1, seat: 2 }] }),
-      });
-      expect(response.ok).toBe(false);
-    }
-    expect(rows(await getAssignments(localDb(), event.id))).toEqual(before);
   });
 });

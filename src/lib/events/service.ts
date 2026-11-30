@@ -183,7 +183,7 @@ export async function updateEvent(
   if (patch.venueLeads !== undefined) {
     values.venue_leads = patch.venueLeads;
   }
-  // An empty patch (the route never sends one) changed no row over PostgREST either.
+  // An empty patch (the route never sends one) changes no row.
   if (Object.keys(values).length === 0) {
     return "not-found";
   }

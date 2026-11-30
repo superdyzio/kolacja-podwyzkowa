@@ -47,11 +47,9 @@ export default defineConfig({
   },
   env: {
     schema: {
-      SUPABASE_URL: envField.string({ context: "server", access: "secret", optional: true }),
-      // Service-role key: bypasses RLS, so it must never reach the browser. All DB access goes through the server.
-      SUPABASE_SERVICE_ROLE_KEY: envField.string({ context: "server", access: "secret", optional: true }),
-      // Direct Postgres connection for postgres.js (own-postgres), e.g. postgres://user:password@127.0.0.1:5432/db.
-      // Holds the password: server only. Read only by getPg() in src/lib/db.ts.
+      // The Postgres connection of the app's role kp_app for postgres.js (own-postgres), e.g.
+      // postgres://kp_app:password@127.0.0.1:5432/kp_prod. Holds the password and writes past RLS, so it must never
+      // reach the browser: all DB access goes through the server. Read only by getDb() in src/lib/db.ts.
       DATABASE_URL: envField.string({ context: "server", access: "secret", optional: true }),
       // AI conversation topics (S-08). `mock` (default) answers from a built-in catalog without network or cost;
       // `anthropic` calls Claude and needs ANTHROPIC_API_KEY. A plain string, parsed in src/lib/ai-topics/config.ts,

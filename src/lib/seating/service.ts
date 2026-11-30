@@ -49,7 +49,7 @@ function fail(action: string, message: string): never {
   throw new Error(`Nie udało się ${action}: ${message}`);
 }
 
-// The DETAIL line of a PostgresError (PostgREST called it `details`), else "". Read for a column name only: never
+// The DETAIL line of a PostgresError, else "". Read for a column name only: never
 // logged (it can name the failing row).
 function errorDetail(error: unknown): string {
   if (typeof error === "object" && error !== null && "detail" in error && typeof error.detail === "string") {
@@ -440,7 +440,7 @@ export type RestoreSnapshotResult =
 
 // The neighbour history (S-04): every pair of guests who sat next to each other in any published snapshot of the
 // event, from the snapshot's own table geometry. One read each of the snapshots, their tables and their seats (no row
-// cap: own-postgres dropped the paging around PostgREST's max_rows).
+// cap, no paging).
 export async function getNeighbourHistory(db: DbClient, eventId: number): Promise<NeighbourHistoryDto> {
   const read = (error: unknown) => fail("odczytać historii", errorMessage(error));
   const snapshots = await db<{ id: number }[]>`

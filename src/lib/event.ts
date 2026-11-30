@@ -8,7 +8,7 @@ import { errorMessage, one, sqlState } from "@/lib/sql";
 // DB errors always throw: a broken DB must never look like "no event" or "no access".
 //
 // The restaurant panel creates events through createEvent (restaurant-events, S-11: src/lib/events/service.ts), as do
-// the integration tests; the scripts (npm run event:create, smoke, demo) insert the same rows over PostgREST
+// the integration tests; the scripts (npm run event:create, smoke, demo) insert the same rows straight in Postgres
 // (scripts/lib/platform.mjs). An event without a date gets today's (Europe/Warsaw) from the column default.
 
 const FOREIGN_KEY_VIOLATION = "23503";

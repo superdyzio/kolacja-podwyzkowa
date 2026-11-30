@@ -5,21 +5,19 @@ import {
   createTestEvent,
   deleteTestQuestions,
   hasLocalDb,
-  hasSupabaseRest,
   localDb,
   releaseTestEvent,
-  supabaseRestEnv,
   testTag,
   type TestEvent,
 } from "./helpers";
 
 // The question schema (S-07) against the local DB: category and text checks, case-insensitive uniqueness across
-// categories through the generated text_key, the upsert-ignore the services rely on, and nothing for browser roles.
-// Only the test's own (tagged) questions are touched; the event's real questions are left alone.
+// categories through the generated text_key and the upsert-ignore the services rely on (that nobody but the app's
+// roles reaches the table: privileges.test.ts). Only the test's own (tagged) questions are touched; the event's real
+// questions are left alone.
 describe.skipIf(!hasLocalDb)("question schema", () => {
   let db: DbClient;
   let event: TestEvent;
-  let restUrl: string;
   const tag = testTag();
   const created: number[] = [];
 
@@ -28,9 +26,6 @@ describe.skipIf(!hasLocalDb)("question schema", () => {
   beforeAll(async () => {
     db = localDb();
     event = await createTestEvent(db);
-    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
-    const rest = supabaseRestEnv();
-    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterEach(async () => {
@@ -100,26 +95,5 @@ describe.skipIf(!hasLocalDb)("question schema", () => {
     `;
     created.push(...data.map((row) => row.id));
     expect(data.map((row) => row.text)).toEqual([tagged("Nowe")]);
-  });
-
-  it.skipIf(!hasSupabaseRest)("gives browser roles no questions", async () => {
-    expect((await insert("generyczne", tagged("Tajne pytanie"))).error).toBeNull();
-    const anonymousHeaders: Record<string, string>[] = [{}, { apikey: "anything" }];
-    for (const headers of anonymousHeaders) {
-      const rows = await fetch(`${restUrl}/question?select=*`, { headers });
-      const body = await rows.text();
-      expect(body).not.toContain(tag);
-      if (rows.ok) {
-        expect(JSON.parse(body)).toEqual([]);
-      }
-      const write = await fetch(`${restUrl}/question`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ category: "generyczne", text: tagged("Od przeglądarki") }),
-      });
-      expect(write.ok).toBe(false);
-    }
-    const data = await db<{ id: number }[]>`select id from public.question where text = ${tagged("Od przeglądarki")}`;
-    expect([...data]).toEqual([]);
   });
 });

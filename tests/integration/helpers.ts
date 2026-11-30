@@ -3,29 +3,11 @@ import type { DbClient } from "@/lib/postgres-client";
 import { maybeOne, one } from "@/lib/sql";
 import { localDb } from "./local-pg";
 
-// Integration tests run only against a LOCAL database (DATABASE_URL on 127.0.0.1 / localhost) so they can never touch
-// a hosted one, even if .env points at one. Without it they are skipped (e.g. in the CI lint job). The client is the
-// postgres.js pool of tests/integration/local-pg.ts (one per test file, closed after it).
+// Integration tests run only against a LOCAL database — one whose current_database() ends in _local, checked once per
+// run by tests/setup/database-guard.ts — so they can never touch another one, even if .env points at it (or a tunnel
+// to it listens on 127.0.0.1). Without it they are skipped (e.g. in the CI lint job). The client is the postgres.js
+// pool of tests/integration/local-pg.ts (one per test file, closed after it).
 export { hasLocalDb, localDb } from "./local-pg";
-
-const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
-
-// The local Supabase stack's public REST API (PostgREST), only for the probes that prove the browser roles (anonymous
-// requests) get nothing: its URL when SUPABASE_URL points at 127.0.0.1 / localhost, else null and those probes skip.
-// Removed in phase 4 with Supabase (privileges.test.ts checks the grants instead).
-export function supabaseRestEnv(): { url: string } | null {
-  const url = process.env.SUPABASE_URL;
-  if (!url) {
-    return null;
-  }
-  try {
-    return LOCAL_HOSTS.has(new URL(url).hostname) ? { url } : null;
-  } catch {
-    return null;
-  }
-}
-
-export const hasSupabaseRest = supabaseRestEnv() !== null;
 
 // multi-tenant-events: every test file works on its OWN restaurant and event (never on events that were already in
 // the DB, which may be real data) and deletes them afterwards; every row of the event goes with it (ON DELETE CASCADE).
@@ -186,7 +168,7 @@ export async function createTestSeating(
   };
 }
 
-// Guests by name (an empty list inserts nothing, as PostgREST did).
+// Guests by name (an empty list inserts nothing).
 async function insertGuests(
   eventId: number,
   names: readonly string[],

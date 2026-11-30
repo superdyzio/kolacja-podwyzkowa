@@ -5,11 +5,18 @@
 //
 // 1. Schema: `pg_dump --schema-only --no-owner --no-privileges --schema=public` of the database equals
 //    <baseline>/schema.sql. The only normalisation: pg_dump's `\restrict` / `\unrestrict` lines (a random key per run)
-//    are dropped, trailing whitespace is cut and runs of blank lines become one.
+//    are dropped, the build label after the version in the two `-- Dumped from/by … version` lines ("17.11 (Debian
+//    17.11-1.pgdg13+2)" → "17.11"; the version itself is still compared) is cut, trailing whitespace is cut and runs
+//    of blank lines become one.
 // 2. Privileges: db/privileges.sql for kp_app equals <baseline>/privileges.tsv on what kp_app is meant to have —
 //    tables SELECT/INSERT/UPDATE/DELETE, sequences USAGE/SELECT, functions EXECUTE, PUBLIC's EXECUTE on functions. Left
 //    out on purpose and checked to be false instead: tables TRUNCATE/REFERENCES/TRIGGER and sequences UPDATE (the old
 //    role had them through the hosting's defaults; the app never uses them).
+//    One accepted difference, printed line by line and never counted as a difference: EXECUTE on a TRIGGER function
+//    (it returns `trigger` in this database), baseline true and kp_app false. The old role got EXECUTE on every new
+//    function from the hosting's defaults; the migrations grant it only on the functions the app calls, and Postgres
+//    checks EXECUTE on a trigger function at CREATE TRIGGER (as kp_owner), not when the trigger fires. Any other value
+//    on a trigger function (kp_app true, or a missing line) is still a difference.
 //
 // Usage: node scripts/db-parity-check.mjs [--db kp_local] [--baseline context/changes/own-postgres/baseline]
 
@@ -52,6 +59,7 @@ function normaliseDump(text) {
   return `${text
     .split("\n")
     .filter((line) => !/^\\(un)?restrict\b/.test(line))
+    .map((line) => line.replace(/^(-- Dumped (?:from database|by pg_dump) version \S+) \(.*\)$/, "$1"))
     .map((line) => line.replace(/\s+$/, ""))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -91,7 +99,10 @@ try {
   writeFileSync(actualPath, normaliseDump(dump));
   try {
     execFileSync("diff", ["-u", expectedPath, actualPath], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    console.log(`Schemat: ${options.db} = baseline/schema.sql (po odrzuceniu linii \\restrict i białych znaków).`);
+    console.log(
+      `Schemat: ${options.db} = baseline/schema.sql (po odrzuceniu linii \\restrict, etykiety kompilacji w nagłówku ` +
+        "pg_dump i białych znaków).",
+    );
   } catch (error) {
     different = true;
     console.log(`Schemat: RÓŻNICE ${options.db} względem baseline/schema.sql:`);
@@ -117,8 +128,7 @@ const actual = parsePrivileges(
   ),
 );
 
-// Trigger functions, to explain a difference (Postgres checks EXECUTE on them only at CREATE TRIGGER, not when the
-// trigger fires), never to hide one.
+// Trigger functions: the one accepted difference (see the header) and the note on any other difference of theirs.
 const triggerFunctions = new Set(
   inContainer(
     ["psql", "-X", "-q", "-A", "-t", "-U", "postgres", "-d", options.db, "-v", "ON_ERROR_STOP=1", "-f", "-"],
@@ -130,6 +140,7 @@ const triggerFunctions = new Set(
 );
 
 const problems = [];
+const accepted = [];
 let compared = 0;
 let notGranted = 0;
 const isCompared = (key) => {
@@ -144,7 +155,13 @@ for (const [key, granted] of baseline) {
   if (!actual.has(key)) {
     problems.push(`brak w ${options.db}: ${key.replaceAll("\t", " ")}${note}`);
   } else if (actual.get(key) !== granted) {
-    problems.push(`${key.replaceAll("\t", " ")}: baseline ${granted}, ${ROLE} ${actual.get(key)}${note}`);
+    const line = `${key.replaceAll("\t", " ")}: baseline ${granted}, ${ROLE} ${actual.get(key)}${note}`;
+    const triggerExecute = kind === "function" && triggerFunctions.has(object) && keyPrivilege(key)[2] === "EXECUTE";
+    if (triggerExecute && granted === "true" && actual.get(key) === "false") {
+      accepted.push(line);
+    } else {
+      problems.push(line);
+    }
   }
 }
 for (const [key, granted] of actual) {
@@ -164,12 +181,22 @@ console.log(
     `USAGE/SELECT, funkcje EXECUTE, PUBLIC EXECUTE); celowo bez nadania i sprawdzone jako false: ${notGranted} ` +
     "(tabele TRUNCATE/REFERENCES/TRIGGER, sekwencje UPDATE).",
 );
+if (accepted.length > 0) {
+  console.log(
+    `Uprawnienia: przyjęte różnice (${accepted.length}; funkcje wyzwalaczy nie potrzebują EXECUTE, zob. nagłówek):`,
+  );
+  for (const line of accepted) console.log(`  ${line}`);
+}
 if (problems.length > 0) {
   different = true;
   console.log(`Uprawnienia: RÓŻNICE (${problems.length}):`);
   for (const problem of problems) console.log(`  ${problem}`);
 } else {
-  console.log("Uprawnienia: zgodne z baseline/privileges.tsv.");
+  console.log(
+    accepted.length > 0
+      ? "Uprawnienia: zgodne z baseline/privileges.tsv poza przyjętymi różnicami wyżej."
+      : "Uprawnienia: zgodne z baseline/privileges.tsv.",
+  );
 }
 
 process.exit(different ? 1 : 0);

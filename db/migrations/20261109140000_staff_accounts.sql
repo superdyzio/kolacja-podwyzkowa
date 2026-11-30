@@ -13,7 +13,7 @@
 --   Only the SHA-256 of the token is stored; it is valid once, until expires_at, and a newer link of the same person
 --   supersedes the older ones.
 -- login_attempt: throttling of password guessing, per typed e-mail (the key is a hash, so nothing reveals whether an
---   account exists). Lambda instances share no memory, so the count lives here.
+--   account exists). App processes share no memory, so the count lives here.
 --
 -- Access model as in the earlier migrations: browser roles get nothing. RLS on, no policies, privileges revoked
 -- (the former host gave its API roles everything on new tables and EXECUTE on new functions by default). Additive:

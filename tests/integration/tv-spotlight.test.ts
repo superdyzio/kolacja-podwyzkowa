@@ -15,10 +15,8 @@ import {
   createTestGuests,
   deleteTestGuests,
   hasLocalDb,
-  hasSupabaseRest,
   localDb,
   releaseTestEvent,
-  supabaseRestEnv,
   testTag,
   type TestEvent,
 } from "./helpers";
@@ -28,7 +26,6 @@ import {
 describe.skipIf(!hasLocalDb)("TV spotlight", () => {
   let db: DbClient;
   let event: TestEvent;
-  let restUrl: string;
   const guestIds: number[] = [];
 
   async function rowCount(): Promise<number> {
@@ -40,9 +37,6 @@ describe.skipIf(!hasLocalDb)("TV spotlight", () => {
   beforeAll(async () => {
     db = localDb();
     event = await createTestEvent(db);
-    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
-    const rest = supabaseRestEnv();
-    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterEach(async () => {
@@ -120,21 +114,5 @@ describe.skipIf(!hasLocalDb)("TV spotlight", () => {
       previous = result.spotlight.text;
     }
     expect(await rowCount()).toBe(1);
-  });
-
-  it.skipIf(!hasSupabaseRest)("gives browser roles nothing", async () => {
-    await showOnTv(localDb(), event.id, "question", "Widać mnie bez klucza?");
-    for (const headers of [{}, { apikey: "anything" }] as Record<string, string>[]) {
-      const rows = await fetch(`${restUrl}/tv_spotlight?select=*`, { headers });
-      if (rows.ok) {
-        expect(await rows.json()).toEqual([]);
-      }
-      const insert = await fetch(`${restUrl}/tv_spotlight`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "question", text: "Wstrzyknięte" }),
-      });
-      expect(insert.ok).toBe(false);
-    }
   });
 });

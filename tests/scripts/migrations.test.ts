@@ -3,6 +3,7 @@ import {
   compareWithLedger,
   describeTarget,
   isInSync,
+  isLocalDatabaseName,
   MigrationError,
   migrationProblems,
   orderMigrationFiles,
@@ -126,6 +127,16 @@ describe("compareWithLedger", () => {
     const state = compareWithLedger([A, B], [...APPLIED_AB, row(C.version, C.name, "create table c ();")]);
     expect(state.missing).toHaveLength(1);
     expect(state.newestApplied).toBe(C.version);
+  });
+});
+
+describe("isLocalDatabaseName", () => {
+  it("is true only for a name that ends in _local", () => {
+    expect(isLocalDatabaseName("kp_local")).toBe(true);
+    expect(isLocalDatabaseName("kp_restore_local")).toBe(true);
+    for (const name of ["kp_prod", "postgres", "kp_local_copy", "kplocal", "_local_kp", "", null, undefined]) {
+      expect(isLocalDatabaseName(name)).toBe(false);
+    }
   });
 });
 

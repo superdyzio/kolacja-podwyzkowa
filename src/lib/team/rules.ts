@@ -2,7 +2,7 @@ import type { StaffRole } from "@/lib/auth/types";
 
 // The restaurant team's role matrix (restaurant-team, S-12; PRD v2 FR-023 and the Access Control table). Pure: the
 // islands and the routes share it. The database checks the same matrix under a lock on the restaurant row
-// (supabase/migrations/20261110140000_restaurant_team.sql, team_role_manages / team_role_invites) and decides; this
+// (db/migrations/20261110140000_restaurant_team.sql, team_role_manages / team_role_invites) and decides; this
 // copy drives what the UI offers. tests/integration/restaurant-team.test.ts compares the two.
 //
 //   owner   acts on every member (also other owners and themself) and gives any role; invites managers and waiters
