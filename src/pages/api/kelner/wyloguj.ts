@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { readFormBody, seeOther } from "@/lib/auth/forms";
-import { getDb } from "@/lib/db";
+import { getPg } from "@/lib/db";
 import { clearedWaiterCookie, logoutWaiter, WAITER_ENTRY_PATH } from "@/lib/event-waiters";
 import { httpMessages, jsonError } from "@/lib/http";
 
@@ -15,7 +15,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
   if (form === "too-large") {
     return jsonError(413, httpMessages(locals.locale).tooLarge);
   }
-  const db = getDb();
+  const db = getPg();
   if (db && locals.waiter) {
     await logoutWaiter(db, locals.waiter.waiterId);
   }

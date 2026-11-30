@@ -89,10 +89,10 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
 
     // Seat 30 guests at the 30-seat table (seat 30 included) and publish: the snapshot keeps 30 seats.
     for (let seat = 1; seat <= MAX_SEATS; seat++) {
-      expect(await seatGuest(db, eventId, guests[seat - 1].id, bigId, seat)).toEqual({ status: "seated" });
+      expect(await seatGuest(localPg(), eventId, guests[seat - 1].id, bigId, seat)).toEqual({ status: "seated" });
     }
-    expect((await publishSeating(db, eventId)).status).toBe("published");
-    const snapshot = await getLatestSnapshot(db, eventId);
+    expect((await publishSeating(localPg(), eventId)).status).toBe("published");
+    const snapshot = await getLatestSnapshot(localPg(), eventId);
     expect(snapshot?.tables.find((table) => table.tableId === bigId)?.seatCount).toBe(30);
     expect(
       snapshot?.seats.filter(

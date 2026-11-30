@@ -13,7 +13,7 @@ import { getRoomPrintSource, printMessages } from "@/lib/prints";
 const locale = Astro.locals.locale;
 const t = printMessages(locale);
 const panel = await findFloorEvent(Astro.locals, Astro.params.id);
-const source = panel ? await getRoomPrintSource(panel.db, panel.pg, panel.event.id, { diets: true }) : null;
+const source = panel ? await getRoomPrintSource(panel.pg, panel.event.id, { diets: true }) : null;
 if (!panel || !source) {
   Astro.response.status = 404;
 }

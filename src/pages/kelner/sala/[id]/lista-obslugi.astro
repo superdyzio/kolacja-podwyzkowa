@@ -13,7 +13,7 @@ import { findWaiterFloorEvent } from "@/lib/waiter-api";
 const locale = Astro.locals.locale;
 const t = printMessages(locale);
 const floor = await findWaiterFloorEvent(Astro.locals, Astro.params.id);
-const source = floor ? await getRoomPrintSource(floor.db, floor.pg, floor.event.id, { diets: true }) : null;
+const source = floor ? await getRoomPrintSource(floor.pg, floor.event.id, { diets: true }) : null;
 if (!floor || !source) {
   Astro.response.status = 404;
 }

@@ -18,6 +18,7 @@ import {
   deleteTestSnapshots,
   hasLocalDb,
   localDb,
+  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -62,9 +63,9 @@ describe.skipIf(!hasLocalDb)("restaurant orders", () => {
       3,
     );
     const [round] = seating.tableIds;
-    expect((await seatGuest(db, event.id, seating.guestIds[0], round, 2)).status).toBe("seated");
-    expect((await seatGuest(db, event.id, seating.guestIds[1], round, 1)).status).toBe("seated");
-    const published = await publishSeating(db, event.id);
+    expect((await seatGuest(localPg(), event.id, seating.guestIds[0], round, 2)).status).toBe("seated");
+    expect((await seatGuest(localPg(), event.id, seating.guestIds[1], round, 1)).status).toBe("seated");
+    const published = await publishSeating(localPg(), event.id);
     snapshotId = published.status === "published" ? published.snapshotId : null;
   });
 

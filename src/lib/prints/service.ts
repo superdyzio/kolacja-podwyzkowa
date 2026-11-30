@@ -5,7 +5,6 @@ import type { PgClient } from "@/lib/postgres-client";
 import { isUpToDate, toPublishedSeating } from "@/lib/seating/published";
 import { getAssignments, getLatestSnapshot } from "@/lib/seating/service";
 import { errorMessage, maybeOne } from "@/lib/sql";
-import type { DbClient } from "@/lib/supabase-client";
 import { getVenue } from "@/lib/venue/service";
 import type { RoomPrintSourceDto } from "@/types";
 
@@ -14,29 +13,25 @@ import type { RoomPrintSourceDto } from "@/types";
 // brand, the latest PUBLISHED seating (id-free), whether the working arrangement still matches it (the same reads as
 // the seating board) and — only with `diets` (the staff list) — the diets at the published seats (S-23's diet board).
 // Null for an unknown id or a venue template.
-//
-// own-postgres (phases 2–3): `pg` for the event row, the brand, the guest list and the venue (ported); `db`
-// (supabase-js) only for the working arrangement and the latest snapshot (seating), until area d.
 
 function fail(action: string, message: string): never {
   throw new Error(`Nie udało się ${action}: ${message}`);
 }
 
 export async function getRoomPrintSource(
-  db: DbClient,
-  pg: PgClient,
+  db: PgClient,
   eventId: number,
   { diets }: { diets: boolean },
 ): Promise<RoomPrintSourceDto | null> {
   const [eventRow, branding, guestList, venue, assignments, latest] = await Promise.all([
-    pg<{ name: string; event_date: string; guest_data_purged_at: string | null }[]>`
+    db<{ name: string; event_date: string; guest_data_purged_at: string | null }[]>`
       select name, event_date, guest_data_purged_at from public.event where id = ${eventId} and is_template = false
     `
       .then(maybeOne)
       .catch((error: unknown) => fail("odczytać wydarzenia do wydruku", errorMessage(error))),
-    getEventBranding(pg, eventId),
-    getGuestList(pg, eventId),
-    getVenue(pg, eventId),
+    getEventBranding(db, eventId),
+    getGuestList(db, eventId),
+    getVenue(db, eventId),
     getAssignments(db, eventId),
     getLatestSnapshot(db, eventId),
   ]);

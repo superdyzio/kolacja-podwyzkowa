@@ -53,8 +53,8 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
   }
 
   async function tvTokensAgree(): Promise<string> {
-    const screen = await getTvScreen(db, a.id, true, true);
-    expect(await getTvScreenVersion(db, a.id, true, true)).toBe(screen.version);
+    const screen = await getTvScreen(localPg(), a.id, true, true);
+    expect(await getTvScreenVersion(localPg(), a.id, true, true)).toBe(screen.version);
     return screen.version;
   }
 
@@ -86,13 +86,13 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
     const board = await getQuizBoard(db, a.id);
     expect(board).toMatchObject({ run: null, questions: [], standings: [], closed: 0, guestCount: 4 });
     expect(await getGuestQuiz(db, a.id, guest.Ania.id)).toBeNull();
-    expect(await getTvQuiz(db, a.id)).toBeNull();
-    expect(await getTvQuizVersion(db, a.id)).toBeNull();
-    const off = await getTvScreenVersion(db, a.id, true, false);
-    const on = await getTvScreenVersion(db, a.id, true, true);
+    expect(await getTvQuiz(localPg(), a.id)).toBeNull();
+    expect(await getTvQuizVersion(localPg(), a.id)).toBeNull();
+    const off = await getTvScreenVersion(localPg(), a.id, true, false);
+    const on = await getTvScreenVersion(localPg(), a.id, true, true);
     expect(on).toBe(off);
     expect(on.split(".")).toHaveLength(3);
-    expect((await getTvScreen(db, a.id, true, false)).quiz).toBeNull();
+    expect((await getTvScreen(localPg(), a.id, true, false)).quiz).toBeNull();
     const quizOff = await getGuestState(db, localPg(), a.id, guest.Ania, { ...ALL_GUEST_MODULES, pubQuiz: false });
     expect(quizOff.quiz).toBeNull();
   });
@@ -141,7 +141,7 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
       points: 0,
       result: null,
     });
-    expect((await getTvQuiz(db, a.id))?.quiz.question).toMatchObject({
+    expect((await getTvQuiz(localPg(), a.id))?.quiz.question).toMatchObject({
       number: 1,
       answered: 0,
       correct: null,
@@ -171,7 +171,7 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
     expect((await getGuestQuiz(db, a.id, guest.Ania.id))?.answer).toBe(1);
     expect(await phoneTokensAgree("Ania")).not.toBe(phoneBefore);
     expect(await tvTokensAgree()).not.toBe(tvBefore);
-    const tv = await getTvQuiz(db, a.id);
+    const tv = await getTvQuiz(localPg(), a.id);
     expect(tv?.quiz.question).toMatchObject({ answered: 3, correct: null, counts: null });
     expect(JSON.stringify(tv)).not.toContain("Ania Quiz");
   });
@@ -187,7 +187,7 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
       points: 1,
     });
     expect((await getGuestQuiz(db, a.id, guest.Bartek.id))?.points).toBe(0);
-    expect((await getTvQuiz(db, a.id))?.quiz.question).toMatchObject({ correct: 1, counts: [0, 2, 1] });
+    expect((await getTvQuiz(localPg(), a.id))?.quiz.question).toMatchObject({ correct: 1, counts: [0, 2, 1] });
     expect((await runQuizAction(db, a.id, { action: "ask", questionId: question[0] })).status).toBe("question-asked");
     expect((await deleteQuizQuestion(db, a.id, question[0])).status).toBe("on-tv");
     const board = await getQuizBoard(db, a.id);
@@ -205,13 +205,13 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
     expect((await answerQuiz(db, a.id, guest.Darek.id, question[1], 1)).status).toBe("saved");
     expect((await runQuizAction(db, a.id, { action: "end" })).status).toBe("done");
     expect(await getGuestQuiz(db, a.id, guest.Ania.id)).toBeNull();
-    expect(await getTvQuiz(db, a.id)).toBeNull();
+    expect(await getTvQuiz(localPg(), a.id)).toBeNull();
     const ended = await getQuizBoard(db, a.id);
     expect(ended?.run).toBeNull();
     expect(ended?.questions[1]?.closedAt).not.toBeNull();
 
     expect((await runQuizAction(db, a.id, { action: "results" })).status).toBe("done");
-    const tv = await getTvQuiz(db, a.id);
+    const tv = await getTvQuiz(localPg(), a.id);
     expect(tv?.quiz.phase).toBe("results");
     expect(tv?.quiz.question).toBeNull();
     // Ania 1, Celina 1, Bartek 1 (0 + 1), Darek 1 → everyone first.
@@ -238,7 +238,7 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
 
   it("takes a deleted guest's answers and score with them", async () => {
     expect((await deleteGuest(localPg(), a.id, guest.Darek.id)).status).toBe("deleted");
-    const tv = await getTvQuiz(db, a.id);
+    const tv = await getTvQuiz(localPg(), a.id);
     expect(tv?.quiz.results?.players).toBe(3);
     expect(JSON.stringify(tv)).not.toContain("Darek");
     expect((await getQuizBoard(db, a.id))?.standings.map((row) => row.name)).not.toContain("Darek Quiz");
@@ -267,12 +267,12 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
   it("a question added or deleted during a run changes the TV token; the 204 and the 200 path still agree (review-fixes)", async () => {
     expect((await runQuizAction(db, a.id, { action: "start" })).status).toBe("done");
     const before = await tvTokensAgree();
-    const totalBefore = (await getTvQuiz(db, a.id))?.quiz.total ?? 0;
+    const totalBefore = (await getTvQuiz(localPg(), a.id))?.quiz.total ?? 0;
     // A draft added mid-run: the TV's count changes, and so does its token (else the 204 path hides it).
     const draft = await add(a.id, "Dopisane w trakcie?", ["A", "B"], 1);
     const added = await tvTokensAgree();
     expect(added).not.toBe(before);
-    expect((await getTvQuiz(db, a.id))?.quiz.total).toBe(totalBefore + 1);
+    expect((await getTvQuiz(localPg(), a.id))?.quiz.total).toBe(totalBefore + 1);
     const phoneBefore = await phoneTokensAgree("Ania");
     // An edit of a never-asked question changes nothing the TV shows (no new token needed).
     expect((await updateQuizQuestion(db, a.id, draft, { text: "Dopisane i poprawione?" })).status).toBe("updated");
@@ -281,7 +281,7 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
     expect((await deleteQuizQuestion(db, a.id, draft)).status).toBe("deleted");
     const deleted = await tvTokensAgree();
     expect(deleted).not.toBe(added);
-    expect((await getTvQuiz(db, a.id))?.quiz.total).toBe(totalBefore);
+    expect((await getTvQuiz(localPg(), a.id))?.quiz.total).toBe(totalBefore);
     expect(await phoneTokensAgree("Ania")).not.toBe(phoneBefore);
     // The question on the TV is never deleted (one DB function under the quiz lock); another event's is unknown.
     const shown = await add(a.id, "Na ekranie?", ["A", "B"], 0);
@@ -292,9 +292,9 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
     expect((await runQuizAction(db, a.id, { action: "end" })).status).toBe("done");
     expect((await deleteQuizQuestion(db, a.id, shown)).status).toBe("deleted");
     // Without a run nothing changes on the TV (no quiz part) and a question still adds and deletes.
-    const idle = await getTvScreenVersion(db, a.id, true, true);
+    const idle = await getTvScreenVersion(localPg(), a.id, true, true);
     const later = await add(a.id, "Bez quizu?", ["A", "B"], 0);
-    expect(await getTvScreenVersion(db, a.id, true, true)).toBe(idle);
+    expect(await getTvScreenVersion(localPg(), a.id, true, true)).toBe(idle);
     expect((await deleteQuizQuestion(db, a.id, later)).status).toBe("deleted");
     expect((await getQuizBoard(db, b.id))?.questions).toHaveLength(1);
   });

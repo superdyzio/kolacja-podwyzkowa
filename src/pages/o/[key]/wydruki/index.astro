@@ -5,7 +5,7 @@ import PrintLinks from "@/components/prints/PrintLinks.astro";
 import PrintState from "@/components/prints/PrintState.astro";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, organizerPath } from "@/lib/access";
-import { getDb, getPg } from "@/lib/db";
+import { getPg } from "@/lib/db";
 import { getRoomPrintSource, printMessages } from "@/lib/prints";
 
 // The client's room prints (room-prints, S-24; FR-038): /o/<key>/wydruki — the publication state, the four prints
@@ -14,9 +14,8 @@ import { getRoomPrintSource, printMessages } from "@/lib/prints";
 const locale = Astro.locals.locale;
 const t = printMessages(locale);
 const access = accessFor(Astro.locals, "organizer");
-const db = access ? getDb() : null;
-const pg = access ? getPg() : null;
-const source = access && db && pg ? await getRoomPrintSource(db, pg, access.event.id, { diets: false }) : null;
+const db = access ? getPg() : null;
+const source = access && db ? await getRoomPrintSource(db, access.event.id, { diets: false }) : null;
 if (!access || !source) {
   Astro.response.status = 404;
 }

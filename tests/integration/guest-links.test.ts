@@ -67,7 +67,7 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
   }
 
   async function publish(): Promise<number> {
-    const result = await publishSeating(db, event.id);
+    const result = await publishSeating(localPg(), event.id);
     if (result.status === "published") {
       createdSnapshots.push(result.snapshotId);
     }
@@ -127,7 +127,7 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
 
   it("shows the guest's seat from the latest PUBLISHED arrangement only", async () => {
     const { s, t1, g1, g2, n1, n2 } = await setup();
-    await seatGuest(db, event.id, g1, t1, 2);
+    await seatGuest(localPg(), event.id, g1, t1, 2);
     await publish();
 
     const seated = await getGuestState(db, localPg(), event.id, { id: g1, displayName: n1 });
@@ -148,7 +148,7 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
     });
 
     // An unpublished move changes nothing for the guest.
-    await seatGuest(db, event.id, g1, t1, 5);
+    await seatGuest(localPg(), event.id, g1, t1, 5);
     expect((await getGuestState(db, localPg(), event.id, { id: g1, displayName: n1 })).seat?.seat).toBe(2);
 
     // The next publish does.
@@ -171,10 +171,10 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
     const [t1, t2] = seating.tableIds;
     const [g1, g2, g3, g4] = seating.guestIds;
     const [n1, n2, n3, n4] = seating.guestNames;
-    await seatGuest(db, event.id, g1, t1, 2);
-    await seatGuest(db, event.id, g2, t1, 1);
-    await seatGuest(db, event.id, g3, t1, 5);
-    await seatGuest(db, event.id, g4, t2, 1);
+    await seatGuest(localPg(), event.id, g1, t1, 2);
+    await seatGuest(localPg(), event.id, g2, t1, 1);
+    await seatGuest(localPg(), event.id, g3, t1, 5);
+    await seatGuest(localPg(), event.id, g4, t2, 1);
     await publish();
 
     const expected = [
@@ -192,7 +192,7 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
     expect((await getGuestState(db, localPg(), event.id, { id: g4, displayName: n4 })).seat?.tablemates).toEqual([]);
 
     // An unpublished move changes nothing.
-    await seatGuest(db, event.id, g3, t1, 6);
+    await seatGuest(localPg(), event.id, g3, t1, 6);
     expect((await getGuestState(db, localPg(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual(
       expected,
     );
@@ -205,7 +205,7 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
 
   it("leaves absent guests out (they are not in the snapshot)", async () => {
     const { t1, g1, n1 } = await setup();
-    await seatGuest(db, event.id, g1, t1, 1);
+    await seatGuest(localPg(), event.id, g1, t1, 1);
     await updateGuest(localPg(), event.id, g1, { isAbsent: true });
     await publish();
     expect(await getGuestState(db, localPg(), event.id, { id: g1, displayName: n1 })).toMatchObject({
@@ -216,13 +216,13 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
 
   it("keeps the polling token until a publish or a rename", async () => {
     const { t1, g1, n1 } = await setup();
-    await seatGuest(db, event.id, g1, t1, 3);
+    await seatGuest(localPg(), event.id, g1, t1, 3);
     await publish();
     const guest = { id: g1, displayName: n1 };
     const state = await getGuestState(db, localPg(), event.id, guest);
     expect(await getGuestStateVersion(db, localPg(), event.id, guest)).toBe(state.version);
 
-    await seatGuest(db, event.id, g1, t1, 4);
+    await seatGuest(localPg(), event.id, g1, t1, 4);
     expect(await getGuestStateVersion(db, localPg(), event.id, guest)).toBe(state.version);
     expect(await getGuestStateVersion(db, localPg(), event.id, { ...guest, displayName: `${n1} K.` })).not.toBe(
       state.version,

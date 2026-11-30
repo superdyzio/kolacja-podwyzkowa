@@ -1,4 +1,6 @@
 import type { z } from "astro/zod";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage, rpcValue } from "@/lib/sql";
 import type { DbClient } from "@/lib/supabase-client";
 import type { GuestQuizDto, QuizBoardDto, TvQuizDto } from "@/types";
 import { GuestQuizRpcSchema, QuizBoardRpcSchema, TvQuizRpcSchema, type QuizRunRequest } from "./api";
@@ -266,11 +268,11 @@ export interface TvQuizState {
 }
 
 // What the TV shows of the quiz with its token part (computed in the same statement), or null without a run.
-export async function getTvQuiz(db: DbClient, eventId: number): Promise<TvQuizState | null> {
-  const { data, error } = await db.rpc("quiz_tv_state", { p_event_id: eventId });
-  if (error) {
-    fail("odczytać quizu na TV", error.message);
-  }
+// own-postgres: ported with area d (the TV screen reads it).
+export async function getTvQuiz(db: PgClient, eventId: number): Promise<TvQuizState | null> {
+  const data = await rpcValue(db, "quiz_tv_state", { p_event_id: eventId }).catch((error: unknown) =>
+    fail("odczytać quizu na TV", errorMessage(error)),
+  );
   if (data === null) {
     return null;
   }
@@ -287,11 +289,11 @@ export async function getTvQuiz(db: DbClient, eventId: number): Promise<TvQuizSt
   };
 }
 
-// The TV token's quiz part without reading the state (the 204 path), or null without a run.
-export async function getTvQuizVersion(db: DbClient, eventId: number): Promise<string | null> {
-  const { data, error } = await db.rpc("quiz_tv_version", { p_event_id: eventId });
-  if (error) {
-    fail("odczytać wersji quizu na TV", error.message);
-  }
+// The TV token's quiz part without reading the state (the 204 path), or null without a run. own-postgres: ported with
+// area d (the TV screen's token reads it).
+export async function getTvQuizVersion(db: PgClient, eventId: number): Promise<string | null> {
+  const data = await rpcValue<string | null>(db, "quiz_tv_version", { p_event_id: eventId }).catch((error: unknown) =>
+    fail("odczytać wersji quizu na TV", errorMessage(error)),
+  );
   return data ?? null;
 }

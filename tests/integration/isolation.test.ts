@@ -108,9 +108,9 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
       throw new Error(group.status);
     }
     for (const [index, guestId] of [g0, g1, g2].entries()) {
-      expect((await seatGuest(db, event.id, guestId, round, index + 1)).status).toBe("seated");
+      expect((await seatGuest(localPg(), event.id, guestId, round, index + 1)).status).toBe("seated");
     }
-    const published = await publishSeating(db, event.id);
+    const published = await publishSeating(localPg(), event.id);
     expect((await saveGuessByOrganizer(db, event.id, g0, 150_000)).status).toBe("saved");
     const questions = await addQuestions(db, event.id, "generyczne", [`Pytanie ${tag} o izolację?`]);
     if (questions.status !== "added") {
@@ -135,7 +135,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     const drinkId = drink.id;
     expect((await generateTopic(db, event.id, fast, { guestId: null, category: null })).status).toBe("generated");
     const spotlight = `Na ekranie ${tag}?`;
-    expect((await showOnTv(db, event.id, "question", spotlight)).status).toBe("shown");
+    expect((await showOnTv(localPg(), event.id, "question", spotlight)).status).toBe("shown");
     await writeGuestAccessEnabled(db, event.id, true);
     return {
       event,
@@ -157,16 +157,16 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
       await Promise.all([
         getGuestList(localPg(), id),
         getVenue(localPg(), id),
-        getAssignments(db, id),
+        getAssignments(localPg(), id),
         getSeatOccupancy(localPg(), id),
-        getLatestSnapshot(db, id),
-        getNeighbourHistory(db, id),
+        getLatestSnapshot(localPg(), id),
+        getNeighbourHistory(localPg(), id),
         getGuessBoard(db, id),
         getQuestionList(db, id),
         getOrderItems(db, id),
         getDrinkItems(db, id),
         getAiTopicUsage(db, id),
-        getTvSpotlight(db, id),
+        getTvSpotlight(localPg(), id),
         getResetPreview(localPg(), id),
       ]);
     const links = await getGuestLinks(localPg(), id);
@@ -253,13 +253,13 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     ).toEqual({ status: "table-not-found" });
 
     // Seating, snapshots and drafts.
-    expect(await seatGuest(db, id, guestB, tableA, 5)).toEqual({ status: "guest-not-found" });
-    expect(await seatGuest(db, id, a3, tableB, 5)).toEqual({ status: "table-not-found" });
-    expect(await setPinned(db, id, guestB, true)).toEqual({ status: "guest-not-found" });
-    expect(await unseatGuest(db, id, guestB)).toEqual({ status: "guest-not-found" });
-    expect(await getSnapshot(db, id, b.snapshotId)).toBeNull();
-    expect(await restoreSnapshot(db, id, b.snapshotId)).toEqual({ status: "not-found" });
-    expect((await saveDraft(db, id, [{ guestId: guestB, tableId: tableB, seat: 1 }])).status).toBe("invalid");
+    expect(await seatGuest(localPg(), id, guestB, tableA, 5)).toEqual({ status: "guest-not-found" });
+    expect(await seatGuest(localPg(), id, a3, tableB, 5)).toEqual({ status: "table-not-found" });
+    expect(await setPinned(localPg(), id, guestB, true)).toEqual({ status: "guest-not-found" });
+    expect(await unseatGuest(localPg(), id, guestB)).toEqual({ status: "guest-not-found" });
+    expect(await getSnapshot(localPg(), id, b.snapshotId)).toBeNull();
+    expect(await restoreSnapshot(localPg(), id, b.snapshotId)).toEqual({ status: "not-found" });
+    expect((await saveDraft(localPg(), id, [{ guestId: guestB, tableId: tableB, seat: 1 }])).status).toBe("invalid");
 
     // Guesses.
     expect(await saveGuessByOrganizer(db, id, guestB, 1)).toEqual({ status: "not-found" });
@@ -298,8 +298,8 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     // AI topics and the TV.
     expect(await generateTopic(db, id, fast, { guestId: guestB, category: null })).toEqual({ status: "not-found" });
     await hideTvSpotlight(localPg(), id);
-    expect(await getTvSpotlight(db, b.event.id)).toMatchObject({ text: b.spotlight });
-    await showOnTv(db, id, "question", a.spotlight);
+    expect(await getTvSpotlight(localPg(), b.event.id)).toMatchObject({ text: b.spotlight });
+    await showOnTv(localPg(), id, "question", a.spotlight);
 
     expect(await everything(b)).toEqual(before);
   });
@@ -359,14 +359,14 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
         }),
       ),
     ).toBe("GUEST_NOT_FOUND");
-    const assignmentsOfA = await getAssignments(db, id);
+    const assignmentsOfA = await getAssignments(localPg(), id);
     const replaced = await db.rpc("replace_seating", {
       p_event_id: id,
       // B's guest 3 has no seat (a seated one would hit the one-seat-per-guest key first).
       p_seats: [{ guest_id: b3, table_id: tableA, seat: 6 }],
     });
     expect(replaced.error?.code).toBe("23503");
-    expect(await getAssignments(db, id)).toEqual(assignmentsOfA);
+    expect(await getAssignments(localPg(), id)).toEqual(assignmentsOfA);
 
     expect(await everything(b)).toEqual(before);
   });
@@ -422,15 +422,15 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     const guestA = { id: a0, displayName: a.seating.guestNames[0] };
     const read = () =>
       Promise.all([
-        getTvScreenVersion(db, a.event.id),
+        getTvScreenVersion(localPg(), a.event.id),
         getGuestStateVersion(db, localPg(), a.event.id, guestA),
         getRestaurantView(db, a.event.id).then((view) => view.version),
       ]);
     const before = await read();
 
-    expect((await unseatGuest(db, b.event.id, b2)).status).toBe("unseated");
-    expect((await publishSeating(db, b.event.id)).status).toBe("published");
-    expect((await showOnTv(db, b.event.id, "question", `Nowe ${b.tag}?`)).status).toBe("shown");
+    expect((await unseatGuest(localPg(), b.event.id, b2)).status).toBe("unseated");
+    expect((await publishSeating(localPg(), b.event.id)).status).toBe("published");
+    expect((await showOnTv(localPg(), b.event.id, "question", `Nowe ${b.tag}?`)).status).toBe("shown");
     expect(
       await addOrderItem(db, b.event.id, {
         name: `Woda ${b.tag}`,
@@ -488,7 +488,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     expect(outcome.status).toBe("reset");
     const afterA = await getResetPreview(localPg(), a.event.id);
     expect(afterA?.counts).toMatchObject({ guests: 0, orders: 0, snapshots: 0, aiAttempts: 0, plan: false });
-    expect(await getTvSpotlight(db, a.event.id)).toBeNull();
+    expect(await getTvSpotlight(localPg(), a.event.id)).toBeNull();
     expect(await everything(b)).toEqual(before);
   });
 });

@@ -26,7 +26,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  const waiters = await getEventWaiters(api.db, api.event.restaurantId, api.event.id, new Date());
+  const waiters = await getEventWaiters(api.pg, api.event.restaurantId, api.event.id, new Date());
   return waiters ? jsonResponse(waiters) : denied(locals);
 };
 
@@ -40,7 +40,7 @@ export const POST: APIRoute = async ({ locals, params, request }) => {
     return body.response;
   }
   const t = eventWaiterMessages(locals.locale);
-  const result = await addEventWaiter(api.db, {
+  const result = await addEventWaiter(api.pg, {
     restaurantId: api.event.restaurantId,
     eventId: api.event.id,
     name: body.data.name,
@@ -56,7 +56,7 @@ export const POST: APIRoute = async ({ locals, params, request }) => {
     case "too-many":
       return jsonError(409, t.tooMany(MAX_EVENT_WAITERS));
     case "added": {
-      const waiters = await getEventWaiters(api.db, api.event.restaurantId, api.event.id, new Date());
+      const waiters = await getEventWaiters(api.pg, api.event.restaurantId, api.event.id, new Date());
       if (!waiters) {
         return denied(locals);
       }

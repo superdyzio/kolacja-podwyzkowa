@@ -69,7 +69,7 @@ const panel = await findPanelEvent(Astro.locals, Astro.params.id, EVENT_STAFF_RO
 const loaded = panel
   ? await Promise.all([
       getEventCard(panel.pg, panel.event.restaurantId, panel.event.id, new Date()),
-      getSeatingBoard(panel.db, panel.event.id),
+      getSeatingBoard(panel.pg, panel.event.id),
       getGuestAccessEnabled(panel.pg, panel.event.id),
       getGuessBoard(panel.db, panel.event.id),
       getQuestionList(panel.db, panel.event.id),
@@ -86,7 +86,7 @@ const loaded = panel
       // event-waiter-access (S-21b): „Kelnerzy na imprezę” (members only; never credentials, those are shown once).
       panel.support
         ? Promise.resolve(null)
-        : getEventWaiters(panel.db, panel.event.restaurantId, panel.event.id, new Date()),
+        : getEventWaiters(panel.pg, panel.event.restaurantId, panel.event.id, new Date()),
       // guest-rsvp-menu (S-25): the venue's counts on „Potwierdzenia i wybór dania”.
       getRsvpBoard(panel.pg, panel.event.id, new Date()),
       // privacy-retention (S-26): „Dane gości i eksport” (the guard has applied the retention already).

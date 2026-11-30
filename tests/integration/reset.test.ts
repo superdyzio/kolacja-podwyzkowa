@@ -143,10 +143,10 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
     const [round] = seating.tableIds;
     expect((await createGroup(localPg(), event.id, [a, b])).status).toBe("created");
     for (const [index, guestId] of [a, b, c].entries()) {
-      expect((await seatGuest(db, event.id, guestId, round, index + 1)).status).toBe("seated");
+      expect((await seatGuest(localPg(), event.id, guestId, round, index + 1)).status).toBe("seated");
     }
-    expect((await setPinned(db, event.id, c, true)).status).toBe("updated");
-    expect((await publishSeating(db, event.id)).status).toBe("published");
+    expect((await setPinned(localPg(), event.id, c, true)).status).toBe("updated");
+    expect((await publishSeating(localPg(), event.id)).status).toBe("published");
     expect((await saveGuessByOrganizer(db, event.id, a, 150_000)).status).toBe("saved");
     expect((await saveGuessByOrganizer(db, event.id, b, 99_900)).status).toBe("saved");
     await setCorrectAmount(db, event.id, 120_000);
@@ -395,7 +395,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
         rsvpDeadlineSet: false,
       });
       expect(await readEventKeys(db, event.id)).toEqual(keys);
-      const published = await publishSeating(db, event.id);
+      const published = await publishSeating(localPg(), event.id);
       expect(published.snapshotId).toBeGreaterThan(lastSnapshot);
     });
 

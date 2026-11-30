@@ -2,7 +2,8 @@ import { randomInt } from "node:crypto";
 import { LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_SECONDS } from "@/lib/auth/limits";
 import { generateSecretToken, hashSecretToken, isWellFormedSecretToken } from "@/lib/auth/tokens";
 import { isFloorOpen } from "@/lib/floor/rules";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage, maybeOne, rpcRows } from "@/lib/sql";
 import type { EventWaiterDto, EventWaiterIssuedDto, EventWaitersDto } from "@/types";
 import { waiterLinkPath } from "./paths";
 import {
@@ -19,7 +20,7 @@ import {
 import type { NewWaiterSession, WaiterSession } from "./types";
 
 // Per-event waiters in the database (event-waiter-access, S-21b): the event card's list, adding and revoking, the
-// one-time link and code, the waiter's session. Results are status unions; Supabase errors throw (null / empty = not
+// one-time link and code, the waiter's session. Results are status unions; DB errors throw (null / empty = not
 // found). Secrets (the link token, the code, the session token) leave this module only as return values meant for the
 // once-shown card or a Set-Cookie header; the database sees their SHA-256 only.
 
@@ -30,55 +31,46 @@ export class EventWaiterError extends Error {
   }
 }
 
-function fail(action: string, error: { message: string }): never {
-  throw new EventWaiterError(action, error.message);
+function fail(action: string, error: unknown): never {
+  throw new EventWaiterError(action, errorMessage(error));
 }
-
-const LIST_COLUMNS = "id, display_name, created_at, expires_at, redeemed_at";
 
 // --- The event card (owners and managers) ---------------------------------------------------------------------------
 
 // The event's per-event waiters (oldest first) and whether one may be added — null when the event is not this
 // restaurant's (or a template). Never a hash.
 export async function getEventWaiters(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   eventId: number,
   now: Date,
 ): Promise<EventWaitersDto | null> {
   const [event, rows] = await Promise.all([
-    db
-      .from("event")
-      .select("event_date, archived_at")
-      .eq("id", eventId)
-      .eq("restaurant_id", restaurantId)
-      .eq("is_template", false)
-      .maybeSingle(),
-    db
-      .from("event_waiter")
-      .select(LIST_COLUMNS)
-      .eq("event_id", eventId)
-      .eq("restaurant_id", restaurantId)
-      .order("created_at")
-      .order("id"),
+    db<{ event_date: string; archived_at: string | null }[]>`
+      select event_date, archived_at
+        from public.event
+        where id = ${eventId} and restaurant_id = ${restaurantId} and is_template = false
+    `
+      .then(maybeOne)
+      .catch((error: unknown) => fail("odczyt wydarzenia", error)),
+    db<{ id: number; display_name: string; created_at: string; expires_at: string; redeemed_at: string | null }[]>`
+      select id, display_name, created_at, expires_at, redeemed_at
+        from public.event_waiter
+        where event_id = ${eventId} and restaurant_id = ${restaurantId}
+        order by created_at, id
+    `.catch((error: unknown) => fail("lista", error)),
   ]);
-  if (event.error) {
-    fail("odczyt wydarzenia", event.error);
-  }
-  if (rows.error) {
-    fail("lista", rows.error);
-  }
-  if (!event.data) {
+  if (!event) {
     return null;
   }
-  const waiters: EventWaiterDto[] = rows.data.map((row) => ({
+  const waiters: EventWaiterDto[] = rows.map((row) => ({
     id: row.id,
     name: row.display_name,
     status: waiterStatus({ redeemedAt: row.redeemed_at, expiresAt: row.expires_at }, now),
     createdAt: row.created_at,
     expiresAt: row.expires_at,
   }));
-  return { eventId, canAdd: canAddWaiter(event.data.event_date, event.data.archived_at, now), waiters };
+  return { eventId, canAdd: canAddWaiter(event.event_date, event.archived_at, now), waiters };
 }
 
 function generateCodeSecret(): string {
@@ -110,7 +102,7 @@ export type AddEventWaiterResult =
 // A new per-event waiter with its one-time link and code (returned ONCE, for the card; the database keeps hashes).
 // The name goes through parseWaiterName; `createdBy` = the staff account that added it.
 export async function addEventWaiter(
-  db: DbClient,
+  db: PgClient,
   input: { restaurantId: number; eventId: number; name: string; createdBy: number },
 ): Promise<AddEventWaiterResult> {
   const name = parseWaiterName(input.name);
@@ -119,7 +111,7 @@ export async function addEventWaiter(
   }
   const token = generateSecretToken();
   const secret = generateCodeSecret();
-  const { data, error } = await db.rpc("add_event_waiter", {
+  const data = await rpcRows<{ waiter_id: number; expires_at: string }>(db, "add_event_waiter", {
     p_event_id: input.eventId,
     p_restaurant_id: input.restaurantId,
     p_display_name: name.name,
@@ -127,18 +119,21 @@ export async function addEventWaiter(
     p_link_hash: hashSecretToken(token),
     p_code_hash: codeHash(secret),
     p_max: MAX_EVENT_WAITERS,
-  });
-  if (error) {
-    if (error.message.includes("EVENT_NOT_FOUND")) {
-      return { status: "not-found" };
+  }).catch((error: unknown) => {
+    const message = errorMessage(error);
+    if (message.includes("EVENT_NOT_FOUND")) {
+      return { status: "not-found" } as const;
     }
-    if (error.message.includes("EVENT_CLOSED")) {
-      return { status: "closed" };
+    if (message.includes("EVENT_CLOSED")) {
+      return { status: "closed" } as const;
     }
-    if (error.message.includes("TOO_MANY")) {
-      return { status: "too-many" };
+    if (message.includes("TOO_MANY")) {
+      return { status: "too-many" } as const;
     }
     fail("dodawanie", error);
+  });
+  if ("status" in data) {
+    return data;
   }
   const row = data.at(0);
   if (!row) {
@@ -158,21 +153,16 @@ export async function addEventWaiter(
 
 // Revoke: the row goes, and with it the link, the code and the session (the next request of the waiter is refused).
 export async function deleteEventWaiter(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   eventId: number,
   waiterId: number,
 ): Promise<"deleted" | "not-found"> {
-  const { data, error } = await db
-    .from("event_waiter")
-    .delete()
-    .eq("id", waiterId)
-    .eq("event_id", eventId)
-    .eq("restaurant_id", restaurantId)
-    .select("id");
-  if (error) {
-    fail("cofanie dostępu", error);
-  }
+  const data = await db`
+    delete from public.event_waiter
+      where id = ${waiterId} and event_id = ${eventId} and restaurant_id = ${restaurantId}
+      returning id
+  `.catch((error: unknown) => fail("cofanie dostępu", error));
   return data.length > 0 ? "deleted" : "not-found";
 }
 
@@ -190,35 +180,35 @@ interface Redeemable {
 // The ONE „redeemable” check shared by the link page and the redemption: an unused, unexpired row whose event is a
 // real event of an enabled restaurant, on the floor right now (isFloorOpen). Anything else is null — the identical
 // denial for every reason.
-async function findRedeemable(db: DbClient, secret: Secret, now: Date): Promise<Redeemable | null> {
-  let query = db
-    .from("event_waiter")
-    .select("id, display_name, event_id, restaurant_id")
-    .is("redeemed_at", null)
-    .gt("expires_at", now.toISOString());
-  query =
-    secret.kind === "link"
-      ? query.eq("link_hash", secret.hash)
-      : query.eq("id", secret.waiterId).eq("code_hash", secret.hash);
-  const { data, error } = await query.maybeSingle();
-  if (error) {
-    fail("odczyt linku", error);
-  }
+async function findRedeemable(db: PgClient, secret: Secret, now: Date): Promise<Redeemable | null> {
+  const data = await db<{ id: number; display_name: string; event_id: number; restaurant_id: number }[]>`
+    select id, display_name, event_id, restaurant_id
+      from public.event_waiter
+      where redeemed_at is null
+        and expires_at > ${now.toISOString()}
+        ${
+          secret.kind === "link"
+            ? db`and link_hash = ${secret.hash}`
+            : db`and id = ${secret.waiterId} and code_hash = ${secret.hash}`
+        }
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczyt linku", error));
   if (!data) {
     return null;
   }
-  const event = await db
-    .from("event")
-    .select("name, event_date, archived_at, restaurant(disabled_at)")
-    .eq("id", data.event_id)
-    .eq("restaurant_id", data.restaurant_id)
-    .eq("is_template", false)
-    .maybeSingle();
-  if (event.error) {
-    fail("odczyt wydarzenia", event.error);
-  }
-  const row = event.data;
-  if (row?.restaurant.disabled_at !== null || !isFloorOpen(row.event_date, row.archived_at, now)) {
+  // The event with its restaurant (a flat join; the restaurant row always exists).
+  const row = await db<{ name: string; event_date: string; archived_at: string | null; disabled_at: string | null }[]>`
+    select e.name, e.event_date, e.archived_at, r.disabled_at
+      from public.event e
+      join public.restaurant r on r.id = e.restaurant_id
+      where e.id = ${data.event_id}
+        and e.restaurant_id = ${data.restaurant_id}
+        and e.is_template = false
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczyt wydarzenia", error));
+  if (row?.disabled_at !== null || !isFloorOpen(row.event_date, row.archived_at, now)) {
     return null;
   }
   return { id: data.id, name: data.display_name, eventId: data.event_id, eventName: row.name };
@@ -226,7 +216,7 @@ async function findRedeemable(db: DbClient, secret: Secret, now: Date): Promise<
 
 // What the one-time link page shows (the waiter's name and the event), or null. Opening the page uses nothing up.
 export async function findWaiterLink(
-  db: DbClient,
+  db: PgClient,
   token: string,
   now: Date,
 ): Promise<{ name: string; eventName: string } | null> {
@@ -239,24 +229,20 @@ export async function findWaiterLink(
 
 // Consumes the link AND the code in ONE conditional UPDATE (still unused, still unexpired, the same secret): of two
 // taps at once exactly one gets the row back, the other nothing.
-async function consume(db: DbClient, waiter: Redeemable, secret: Secret, now: Date): Promise<NewWaiterSession | null> {
+async function consume(db: PgClient, waiter: Redeemable, secret: Secret, now: Date): Promise<NewWaiterSession | null> {
   const token = generateSecretToken();
-  let query = db
-    .from("event_waiter")
-    .update({
-      session_hash: hashSecretToken(token),
-      link_hash: null,
-      code_hash: null,
-      redeemed_at: now.toISOString(),
-    })
-    .eq("id", waiter.id)
-    .is("redeemed_at", null)
-    .gt("expires_at", now.toISOString());
-  query = secret.kind === "link" ? query.eq("link_hash", secret.hash) : query.eq("code_hash", secret.hash);
-  const { data, error } = await query.select("event_id, expires_at");
-  if (error) {
-    fail("wejście", error);
-  }
+  const data = await db<{ event_id: number; expires_at: string }[]>`
+    update public.event_waiter
+      set session_hash = ${hashSecretToken(token)},
+          link_hash = null,
+          code_hash = null,
+          redeemed_at = ${now.toISOString()}
+      where id = ${waiter.id}
+        and redeemed_at is null
+        and expires_at > ${now.toISOString()}
+        ${secret.kind === "link" ? db`and link_hash = ${secret.hash}` : db`and code_hash = ${secret.hash}`}
+      returning event_id, expires_at
+  `.catch((error: unknown) => fail("wejście", error));
   const row = data.at(0);
   return row ? { token, expiresAt: new Date(row.expires_at).toISOString(), eventId: row.event_id } : null;
 }
@@ -266,7 +252,7 @@ export type RedeemWaiterResult =
   | { status: "invalid" }
   | { status: "throttled"; retryAfterSeconds: number };
 
-export async function redeemWaiterLink(db: DbClient, token: string, now: Date): Promise<RedeemWaiterResult> {
+export async function redeemWaiterLink(db: PgClient, token: string, now: Date): Promise<RedeemWaiterResult> {
   if (!isWellFormedSecretToken(token)) {
     return { status: "invalid" };
   }
@@ -278,21 +264,18 @@ export async function redeemWaiterLink(db: DbClient, token: string, now: Date): 
 
 // The typed code. A malformed one is refused without a database call (the format is public); otherwise the throttle
 // of its waiter id comes first and refuses without looking at the secret, like the login.
-export async function redeemWaiterCode(db: DbClient, typed: string, now: Date): Promise<RedeemWaiterResult> {
+export async function redeemWaiterCode(db: PgClient, typed: string, now: Date): Promise<RedeemWaiterResult> {
   const parsed = parseWaiterCode(typed);
   if (!parsed) {
     return { status: "invalid" };
   }
   const keyHash = waiterCodeKeyHash(parsed.waiterId);
-  const attempt = await db.rpc("begin_login_attempt", {
+  const attempt = await rpcRows<{ allowed: boolean; retry_after_seconds: number }>(db, "begin_login_attempt", {
     p_key_hash: keyHash,
     p_limit: LOGIN_FAILURE_LIMIT,
     p_window_seconds: LOGIN_WINDOW_SECONDS,
-  });
-  if (attempt.error) {
-    fail("limit prób", attempt.error);
-  }
-  const allowed = attempt.data.at(0);
+  }).catch((error: unknown) => fail("limit prób", error));
+  const allowed = attempt.at(0);
   if (!allowed?.allowed) {
     return { status: "throttled", retryAfterSeconds: allowed?.retry_after_seconds ?? LOGIN_WINDOW_SECONDS };
   }
@@ -302,28 +285,28 @@ export async function redeemWaiterCode(db: DbClient, typed: string, now: Date): 
   if (!session) {
     return { status: "invalid" };
   }
-  const cleared = await db.from("login_attempt").delete().eq("key_hash", keyHash);
-  if (cleared.error) {
-    fail("limit prób", cleared.error);
-  }
+  await db`delete from public.login_attempt where key_hash = ${keyHash}`.catch((error: unknown) =>
+    fail("limit prób", error),
+  );
   return { status: "ok", session };
 }
 
 // The waiter of a cookie token, or null (malformed, unknown, logged out, revoked or expired). The event's state
 // (archived, the window, a switched-off restaurant) is the guard's: it never costs the waiter the cookie.
-export async function getWaiterSession(db: DbClient, token: string | null): Promise<WaiterSession | null> {
+export async function getWaiterSession(db: PgClient, token: string | null): Promise<WaiterSession | null> {
   if (!token || !isWellFormedSecretToken(token)) {
     return null;
   }
-  const { data, error } = await db
-    .from("event_waiter")
-    .select("id, event_id, restaurant_id, display_name, expires_at")
-    .eq("session_hash", hashSecretToken(token))
-    .gt("expires_at", new Date().toISOString())
-    .maybeSingle();
-  if (error) {
-    fail("odczyt sesji", error);
-  }
+  const data = await db<
+    { id: number; event_id: number; restaurant_id: number; display_name: string; expires_at: string }[]
+  >`
+    select id, event_id, restaurant_id, display_name, expires_at
+      from public.event_waiter
+      where session_hash = ${hashSecretToken(token)}
+        and expires_at > ${new Date().toISOString()}
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczyt sesji", error));
   if (!data) {
     return null;
   }
@@ -338,9 +321,8 @@ export async function getWaiterSession(db: DbClient, token: string | null): Prom
 
 // Logout: the session ends (the row stays, listed as on the floor until it expires or is revoked; getting back in
 // needs a new waiter).
-export async function logoutWaiter(db: DbClient, waiterId: number): Promise<void> {
-  const { error } = await db.from("event_waiter").update({ session_hash: null }).eq("id", waiterId);
-  if (error) {
-    fail("wylogowanie", error);
-  }
+export async function logoutWaiter(db: PgClient, waiterId: number): Promise<void> {
+  await db`update public.event_waiter set session_hash = null where id = ${waiterId}`.catch((error: unknown) =>
+    fail("wylogowanie", error),
+  );
 }

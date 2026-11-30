@@ -77,10 +77,10 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
     );
     const [round, rectangular] = seating.tableIds;
     // Guests 0 and 1 at the round table, guest 2 at the rectangular one, guest 3 nowhere.
-    expect((await seatGuest(db, event.id, seating.guestIds[0], round, 1)).status).toBe("seated");
-    expect((await seatGuest(db, event.id, seating.guestIds[1], round, 2)).status).toBe("seated");
-    expect((await seatGuest(db, event.id, seating.guestIds[2], rectangular, 1)).status).toBe("seated");
-    const published = await publishSeating(db, event.id);
+    expect((await seatGuest(localPg(), event.id, seating.guestIds[0], round, 1)).status).toBe("seated");
+    expect((await seatGuest(localPg(), event.id, seating.guestIds[1], round, 2)).status).toBe("seated");
+    expect((await seatGuest(localPg(), event.id, seating.guestIds[2], rectangular, 1)).status).toBe("seated");
+    const published = await publishSeating(localPg(), event.id);
     snapshotId = published.status === "published" ? published.snapshotId : null;
     expect(snapshotId).not.toBeNull();
 

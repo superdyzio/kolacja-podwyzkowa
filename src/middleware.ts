@@ -16,7 +16,7 @@ import {
   SESSION_COOKIE,
   type AuthArea,
 } from "@/lib/auth";
-import { getDb, getPg } from "@/lib/db";
+import { getPg } from "@/lib/db";
 import {
   classifyWaiterPath,
   clearedWaiterCookie,
@@ -147,7 +147,8 @@ async function guardWaiterArea(context: APIContext, next: MiddlewareNext, area: 
 
   const cookieHeader = request.headers.get("cookie");
   const token = readWaiterToken(cookieHeader);
-  const db = getDb();
+  // own-postgres: the waiter's session reads through postgres.js.
+  const db = getPg();
   locals.waiter = db && token ? await getWaiterSession(db, token) : null;
 
   const stale = !locals.waiter && (cookieHeader ?? "").includes(`${WAITER_COOKIE}=`);

@@ -1,7 +1,7 @@
 ---
 import Layout from "@/layouts/Layout.astro";
 import { Button } from "@/components/ui/button";
-import { getDb } from "@/lib/db";
+import { getPg } from "@/lib/db";
 import { findWaiterLink } from "@/lib/event-waiters";
 import { eventWaiterMessages } from "@/lib/event-waiters/messages";
 import { WAITER_ENTER_API, WAITER_ENTRY_PATH } from "@/lib/event-waiters/paths";
@@ -12,7 +12,7 @@ import { WAITER_ENTER_API, WAITER_ENTRY_PATH } from "@/lib/event-waiters/paths";
 // expired, revoked or malformed link and one of an event that has not started yet get ONE 404 page with the same words.
 const t = eventWaiterMessages(Astro.locals.locale);
 const token = Astro.params.token ?? "";
-const db = getDb();
+const db = getPg();
 const info = db ? await findWaiterLink(db, token, new Date()) : null;
 if (!info) {
   Astro.response.status = 404;

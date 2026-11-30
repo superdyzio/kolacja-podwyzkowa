@@ -21,9 +21,9 @@ import { guestStateVersion, toGuestState, toTablemates } from "./state";
 // the published seating of that snapshot (names at their chairs, what the TV shows anyway).
 //
 // own-postgres (phases 2–3): the guest's state (getGuestState, getGuestStateVersion) takes `db` (supabase-js) next to
-// `pg` for what other areas still read over it — the published version and the snapshot's rooms (seating, area d),
-// the order lines (orders, e), the own guess and the quiz (games, f); `pg` for the rest. The last of those areas to be
-// ported folds the two clients into one.
+// `pg` for what other areas still read over it — the order lines (orders, e), the own guess and the quiz (games, f);
+// `pg` for the rest (the published version and the drawing too, since area d). The last of those areas to be ported
+// folds the two clients into one.
 
 const UNIQUE_VIOLATION = "23505";
 
@@ -142,9 +142,8 @@ async function guestSeat(db: PgClient, snapshotId: number, guestId: number): Pro
 
 // The drawing of snapshot `snapshotId` as a guest may see it (venue-drawing): every table's geometry and name, the
 // outlined rooms, the pitch and (guest-venue-names) the published names at their chairs — what the TV shows, no ids. A
-// guest deleted since has no seat row (guest-erasure), so their chair is empty. own-postgres: `db` only for the
-// snapshot's rooms (readSnapshotRooms, seating), until area d.
-async function guestDrawing(db: DbClient, pg: PgClient, snapshotId: number): Promise<GuestDrawingDto> {
+// guest deleted since has no seat row (guest-erasure), so their chair is empty.
+async function guestDrawing(pg: PgClient, snapshotId: number): Promise<GuestDrawingDto> {
   const drawn = (error: unknown) => fail("odczytać rysunku sali", errorMessage(error));
   const [snapshot, tables, seats, rooms] = await Promise.all([
     pg<{ chair_pitch: number | null }[]>`
@@ -171,7 +170,7 @@ async function guestDrawing(db: DbClient, pg: PgClient, snapshotId: number): Pro
     pg<{ snapshot_table_id: number; seat: number; guest_name: string }[]>`
       select snapshot_table_id, seat, guest_name from public.seating_snapshot_seat where snapshot_id = ${snapshotId}
     `.catch(drawn),
-    readSnapshotRooms(db, snapshotId),
+    readSnapshotRooms(pg, snapshotId),
   ]);
   return {
     chairPitch: snapshot?.chair_pitch ?? DEFAULT_CHAIR_PITCH,
@@ -211,7 +210,7 @@ export async function getGuestState(
   modules: GuestModules = ALL_GUEST_MODULES,
 ): Promise<GuestStateDto> {
   const [published, guess, orders, rsvp, quiz] = await Promise.all([
-    getPublishedVersion(db, eventId),
+    getPublishedVersion(pg, eventId),
     getGuestGuess(db, eventId, guest.id),
     getGuestOrders(db, guest.id),
     // guest-rsvp-menu: the guest's own RSVP (null while off), the same RPC as the 204 path.
@@ -222,7 +221,7 @@ export async function getGuestState(
   const snapshotId = published.snapshotId;
   const seat = snapshotId === null ? null : await guestSeat(pg, snapshotId, guest.id);
   // Only a seated guest sees the drawing (state.ts drops it otherwise): unseated phones skip its queries.
-  const drawing = snapshotId === null || seat === null ? null : await guestDrawing(db, pg, snapshotId);
+  const drawing = snapshotId === null || seat === null ? null : await guestDrawing(pg, snapshotId);
   return toGuestState({
     seatingVersion: published.version,
     snapshotId: published.snapshotId,
@@ -249,7 +248,7 @@ export async function getGuestStateVersion(
   modules: GuestModules = ALL_GUEST_MODULES,
 ): Promise<string> {
   const [published, guess, orders, rsvp, quiz] = await Promise.all([
-    getPublishedVersion(db, eventId),
+    getPublishedVersion(pg, eventId),
     getGuestGuess(db, eventId, guest.id),
     getGuestOrders(db, guest.id),
     getGuestRsvp(pg, eventId, guest.id),

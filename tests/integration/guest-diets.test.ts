@@ -102,9 +102,9 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
   it("shows the diet at the published seat on the board and the tablet, never to guests or the TV", async () => {
     const [g1, g2] = seating.guestIds;
     const [round] = seating.tableIds;
-    expect((await seatGuest(db, eventA.id, g1, round, 1)).status).toBe("seated");
-    expect((await seatGuest(db, eventA.id, g2, round, 2)).status).toBe("seated");
-    expect((await publishSeating(db, eventA.id)).status).toBe("published");
+    expect((await seatGuest(localPg(), eventA.id, g1, round, 1)).status).toBe("seated");
+    expect((await seatGuest(localPg(), eventA.id, g2, round, 2)).status).toBe("seated");
+    expect((await publishSeating(localPg(), eventA.id)).status).toBe("published");
 
     const view = await getRestaurantView(db, eventA.id);
     expect(view.diets.tables).toEqual([
@@ -140,7 +140,7 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
       expect(state).not.toMatch(/vegetarian|nut-allergy|halal|diet/);
       expect(state).not.toContain(NOTE);
     }
-    const tv = JSON.stringify(await getTvScreen(db, eventA.id));
+    const tv = JSON.stringify(await getTvScreen(localPg(), eventA.id));
     expect(tv).toContain(`G1 ${tag}`);
     expect(tv).not.toMatch(/vegetarian|nut-allergy|halal|diet/);
     expect(tv).not.toContain(NOTE);

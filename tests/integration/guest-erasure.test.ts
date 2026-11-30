@@ -33,7 +33,7 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
   let snapshotB = 0;
 
   async function publish(eventId: number): Promise<number> {
-    const result = await publishSeating(db, eventId);
+    const result = await publishSeating(localPg(), eventId);
     expect(result.status).toBe("published");
     return result.snapshotId;
   }
@@ -59,8 +59,8 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
 
   async function everyToken(event: TestEvent, guest: { id: number; displayName: string }) {
     const [tv, tvScreen, guestVersion, guestState, tablet] = await Promise.all([
-      getTvScreenVersion(db, event.id),
-      getTvScreen(db, event.id),
+      getTvScreenVersion(localPg(), event.id),
+      getTvScreen(localPg(), event.id),
       getGuestStateVersion(db, localPg(), event.id, guest),
       getGuestState(db, localPg(), event.id, guest),
       getRestaurantView(db, event.id),
@@ -82,15 +82,15 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
     const [t1] = seatingA.tableIds;
     const [g1, g2, g3] = seatingA.guestIds;
     // G1, G2, G3 at T1 (G4 never seated); two snapshots, G2 in both.
-    await seatGuest(db, a.id, g1, t1, 1);
-    await seatGuest(db, a.id, g2, t1, 2);
-    await seatGuest(db, a.id, g3, t1, 3);
+    await seatGuest(localPg(), a.id, g1, t1, 1);
+    await seatGuest(localPg(), a.id, g2, t1, 2);
+    await seatGuest(localPg(), a.id, g3, t1, 3);
     snapshotsA.push(await publish(a.id));
-    await seatGuest(db, a.id, g3, t1, 4);
+    await seatGuest(localPg(), a.id, g3, t1, 4);
     snapshotsA.push(await publish(a.id));
     const [tb] = seatingB.tableIds;
-    await seatGuest(db, b.id, seatingB.guestIds[0], tb, 1);
-    await seatGuest(db, b.id, seatingB.guestIds[1], tb, 2);
+    await seatGuest(localPg(), b.id, seatingB.guestIds[0], tb, 1);
+    await seatGuest(localPg(), b.id, seatingB.guestIds[1], tb, 2);
     snapshotB = await publish(b.id);
   });
 
@@ -101,9 +101,9 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
 
   it("starts with untouched snapshots and the two-part tokens", async () => {
     expect(await erasedSeats(snapshotsA[1])).toBe(0);
-    const published = await getPublishedVersion(db, a.id);
+    const published = await getPublishedVersion(localPg(), a.id);
     expect(published.erasedSeats).toBe(0);
-    expect(await getSeatingVersion(db, a.id)).toBe(published.version);
+    expect(await getSeatingVersion(localPg(), a.id)).toBe(published.version);
   });
 
   it("changes no token for a guest without a published seat", async () => {
@@ -127,10 +127,10 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
     const [nb1, nb2] = seatingB.guestNames;
 
     // G2 drawn as the person on the TV (three present guests: the draw never repeats the person on screen).
-    for (let attempt = 0; attempt < 40 && (await getTvSpotlight(db, a.id))?.text !== n2; attempt++) {
-      await drawPersonOnTv(db, a.id);
+    for (let attempt = 0; attempt < 40 && (await getTvSpotlight(localPg(), a.id))?.text !== n2; attempt++) {
+      await drawPersonOnTv(localPg(), a.id);
     }
-    expect(await getTvSpotlight(db, a.id)).toMatchObject({ kind: "person", text: n2 });
+    expect(await getTvSpotlight(localPg(), a.id)).toMatchObject({ kind: "person", text: n2 });
     const { data: personRow } = await db.from("tv_spotlight").select("guest_id").eq("event_id", a.id).single();
     expect(personRow?.guest_id).toBe(g2);
 
@@ -138,7 +138,7 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
     const beforeB = await everyToken(b, { id: b1, displayName: nb1 });
     expect(namesOnTv(before.tvScreen)).toContain(n2);
     expect(before.guestState.seat?.tablemates.map((mate) => mate.name)).toContain(n2);
-    expect((await getSeatingBoard(db, a.id)).upToDate).toBe(true);
+    expect((await getSeatingBoard(localPg(), a.id)).upToDate).toBe(true);
 
     expect(await deleteGuest(localPg(), a.id, g2)).toEqual({ status: "deleted" });
 
@@ -150,7 +150,7 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
     );
     expect(await erasedSeats(snapshotsA[0])).toBe(1);
     expect(await erasedSeats(snapshotsA[1])).toBe(1);
-    expect(await getTvSpotlight(db, a.id)).toBeNull();
+    expect(await getTvSpotlight(localPg(), a.id)).toBeNull();
 
     // Every screen: new tokens (still equal on the 204 and the 200 path), no name of G2.
     const after = await everyToken(a, { id: g1, displayName: n1 });
@@ -161,16 +161,16 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
     expect(namesOnTv(after.tvScreen)).not.toContain(n2);
     expect(after.guestVersion).not.toBe(before.guestVersion);
     // The guests' token keeps its two-part seating prefix (the erasure is in its hashed part).
-    expect(after.guestVersion.startsWith(`${(await getPublishedVersion(db, a.id)).version}.`)).toBe(true);
+    expect(after.guestVersion.startsWith(`${(await getPublishedVersion(localPg(), a.id)).version}.`)).toBe(true);
     expect(after.guestState.seat?.tablemates).toEqual([{ seat: 4, name: n3, relation: null }]);
     const drawingNames = (after.guestState.drawing?.tables ?? []).flatMap((table) => table.seats.map((s) => s.name));
     expect(drawingNames).not.toContain(n2);
     expect(drawingNames).toEqual(expect.arrayContaining([n1, n3]));
     expect(after.tablet.version).not.toBe(before.tablet.version);
     expect(JSON.stringify(after.tablet)).not.toContain(n2);
-    expect(JSON.stringify(await getPublishedSeating(db, a.id))).not.toContain(n2);
+    expect(JSON.stringify(await getPublishedSeating(localPg(), a.id))).not.toContain(n2);
     // The working arrangement lost G2 too, so the board stays up to date (a publish would change nothing).
-    const board = await getSeatingBoard(db, a.id);
+    const board = await getSeatingBoard(localPg(), a.id);
     expect(board.upToDate).toBe(true);
     expect(board.guestList.guests.map((guest) => guest.id).sort()).toEqual([g1, g3].sort());
 

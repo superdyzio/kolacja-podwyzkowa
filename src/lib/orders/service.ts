@@ -2,7 +2,7 @@ import { generateAccessKey } from "@/lib/access/keys";
 import { dietBoard } from "@/lib/diets/board";
 import { getGuestListOverSupabase } from "@/lib/guests/legacy-supabase";
 import { toTvSeating } from "@/lib/seating/published";
-import { getLatestSnapshot, getPlanVersion } from "@/lib/seating/service";
+import { getLatestSnapshotOverSupabase, getPlanVersionOverSupabase } from "@/lib/seating/legacy-supabase";
 import type { DbClient } from "@/lib/supabase-client";
 import { getVenueOverSupabase } from "@/lib/venue/legacy-supabase";
 import type {
@@ -145,7 +145,7 @@ export async function getOrderBoard(db: DbClient, eventId: number): Promise<Orde
     getOrderItems(db, eventId),
     getGuestListOverSupabase(db, eventId),
     getVenueOverSupabase(db, eventId),
-    getLatestSnapshot(db, eventId),
+    getLatestSnapshotOverSupabase(db, eventId),
     getDrinkItems(db, eventId),
     getAvailableMenuOverSupabase(db, eventId),
   ]);
@@ -159,8 +159,8 @@ export async function getRestaurantView(db: DbClient, eventId: number): Promise<
     getOrderItems(db, eventId),
     getGuestListOverSupabase(db, eventId),
     getVenueOverSupabase(db, eventId),
-    getLatestSnapshot(db, eventId),
-    getPlanVersion(db, eventId),
+    getLatestSnapshotOverSupabase(db, eventId),
+    getPlanVersionOverSupabase(db, eventId),
     readKitchenRsvpOverSupabase(db, eventId),
   ]);
   return toRestaurantView(

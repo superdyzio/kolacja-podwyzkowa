@@ -81,7 +81,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
   }
 
   async function publish(): Promise<number> {
-    const result = await publishSeating(db, event.id);
+    const result = await publishSeating(localPg(), event.id);
     if (result.status === "published") {
       createdSnapshots.push(result.snapshotId);
     }
@@ -89,7 +89,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
   }
 
   async function snapshot(id: number): Promise<SeatingSnapshot> {
-    const found = await getSnapshot(db, event.id, id);
+    const found = await getSnapshot(localPg(), event.id, id);
     if (!found) {
       throw new Error(`no snapshot ${id}`);
     }
@@ -101,8 +101,8 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
     const [t1, t2] = s.tableIds;
     expect((await updateTable(localPg(), event.id, t2, { rotation: -90 })).status).toBe("updated");
     expect((await updateRoom(localPg(), event.id, s.roomId, { outline: OUTLINE })).status).toBe("updated");
-    await seatGuest(db, event.id, s.guestIds[0], t1, 1);
-    await seatGuest(db, event.id, s.guestIds[1], t1, 2);
+    await seatGuest(localPg(), event.id, s.guestIds[0], t1, 1);
+    await seatGuest(localPg(), event.id, s.guestIds[1], t1, 2);
 
     const venue = await getVenue(localPg(), event.id);
     expect(venue.tables.find((table) => table.id === t2)?.rotation).toBe(270);
@@ -112,9 +112,9 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
     expect(snap.tables.find((table) => table.tableId === t2)?.rotation).toBe(270);
     expect(snap.chairPitch).toBe(venue.chairPitch);
     expect(snap.rooms).toContainEqual({ name: `Sala ${s.tableNames[0].split(" ")[1]}`, ...OUTLINE });
-    expect((await getSeatingBoard(db, event.id)).upToDate).toBe(true);
+    expect((await getSeatingBoard(localPg(), event.id)).upToDate).toBe(true);
 
-    const tv = await getTvSeating(db, event.id);
+    const tv = await getTvSeating(localPg(), event.id);
     expect(tv.tables.find((table) => table.name === s.tableNames[1])?.rotation).toBe(270);
     expect(tv.rooms.map((room) => room.name)).toContain(`Sala ${s.tableNames[0].split(" ")[1]}`);
 
@@ -139,10 +139,10 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
 
     // Any drawing change is an unpublished change.
     await updateTable(localPg(), event.id, t2, { rotation: 0 });
-    expect((await getSeatingBoard(db, event.id)).upToDate).toBe(false);
+    expect((await getSeatingBoard(localPg(), event.id)).upToDate).toBe(false);
     await publish();
     await updateRoom(localPg(), event.id, s.roomId, { outline: null });
-    expect((await getSeatingBoard(db, event.id)).upToDate).toBe(false);
+    expect((await getSeatingBoard(localPg(), event.id)).upToDate).toBe(false);
   });
 
   it("reads a snapshot published before the drawing as the defaults, so an untouched board stays up to date", async () => {
@@ -168,7 +168,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
       venue.tables.every((table) => table.rotation === 0);
     // Only meaningful on a venue that was never drawn (fresh DB, demo data); a drawn local venue skips this check.
     if (untouched) {
-      expect((await getSeatingBoard(db, event.id)).upToDate).toBe(true);
+      expect((await getSeatingBoard(localPg(), event.id)).upToDate).toBe(true);
     }
   });
 
@@ -176,10 +176,10 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
     const { tag, s } = await setup();
     const [t1, t2] = s.tableIds;
     const [g1, g2] = s.guestIds;
-    await seatGuest(db, event.id, g1, t1, 3);
-    await setPinned(db, event.id, g1, true);
-    await seatGuest(db, event.id, g2, t2, 4);
-    const before = await getAssignments(db, event.id);
+    await seatGuest(localPg(), event.id, g1, t1, 3);
+    await setPinned(localPg(), event.id, g1, true);
+    await seatGuest(localPg(), event.id, g2, t2, 4);
+    const before = await getAssignments(localPg(), event.id);
     const tableCount = (await getVenue(localPg(), event.id)).tables.length;
     const originalPitch = (await getVenue(localPg(), event.id)).chairPitch;
     const hasPlan = await planExists(db, event.id);
@@ -210,7 +210,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
         expect(venue.chairPitch).toBe(0.04);
       }
       // Seat assignments and pins are untouched.
-      expect(await getAssignments(db, event.id)).toEqual(before);
+      expect(await getAssignments(localPg(), event.id)).toEqual(before);
     } finally {
       if (hasPlan) {
         await setChairPitch(localPg(), event.id, originalPitch);
@@ -222,10 +222,10 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
     const { s } = await setup();
     const [t1, t2] = s.tableIds;
     const [g1, g2] = s.guestIds;
-    await seatGuest(db, event.id, g1, t1, 2);
-    await setPinned(db, event.id, g1, true);
-    await seatGuest(db, event.id, g2, t2, 1);
-    const before = await getAssignments(db, event.id);
+    await seatGuest(localPg(), event.id, g1, t1, 2);
+    await setPinned(localPg(), event.id, g1, true);
+    await seatGuest(localPg(), event.id, g2, t2, 1);
+    const before = await getAssignments(localPg(), event.id);
     // The plan is a singleton: upload one only when there is none, and remove it again.
     const uploadedPlan = !(await planExists(db, event.id));
     if (uploadedPlan) {
@@ -251,7 +251,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
         expect(prompts[0]).not.toContain(name);
       }
       // Nothing is written by the read.
-      expect(await getAssignments(db, event.id)).toEqual(before);
+      expect(await getAssignments(localPg(), event.id)).toEqual(before);
 
       // Apply only what concerns this test's own rows (the event may hold real tables).
       const ours = result.proposal.updates.filter((update) => s.tableIds.includes(update.tableId));
@@ -277,7 +277,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
       // The rectangular table turned 90° (the mock's tell).
       expect(venue.tables.find((table) => table.id === t2)?.rotation).toBe(90);
       expect(venue.tables.filter((table) => table.roomId === s.roomId)).toHaveLength(3);
-      expect(await getAssignments(db, event.id)).toEqual(before);
+      expect(await getAssignments(localPg(), event.id)).toEqual(before);
     } finally {
       if (uploadedPlan) {
         await deleteTestPlan(db, event.id);

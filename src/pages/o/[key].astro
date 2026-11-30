@@ -57,7 +57,7 @@ const [
 ] =
   access && db && pg
     ? await Promise.all([
-        getSeatingBoard(db, access.event.id),
+        getSeatingBoard(pg, access.event.id),
         getGuestAccessEnabled(pg, access.event.id),
         on?.guessing ? getGuessBoard(db, access.event.id) : null,
         on?.questions ? getQuestionList(db, access.event.id) : null,

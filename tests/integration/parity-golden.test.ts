@@ -117,7 +117,7 @@ vi.mock("@/lib/db", () => ({ getDb: () => dbModule.raw, getPg: () => dbModule.co
 const openCore = localPg; // a. event.ts, access, waiter-api, auth, team
 const openEvents = localPg; // b. events, branding, venue
 const openGuests = localPg; // c. guests, guest links, RSVP, privacy, export
-const openSeating = localDb; // d. seating, event waiters
+const openSeating = localPg; // d. seating, event waiters
 const openOrders = localDb; // e. orders, drinks, menu
 const openGames = localDb; // f. guesses, questions, quiz, AI topics
 

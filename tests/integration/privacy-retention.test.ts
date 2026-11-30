@@ -375,9 +375,9 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
       .throwOnError();
     await db.from("guess").insert({ guest_id: g1, event_id: eventId, amount_grosze: 150_000 }).throwOnError();
     for (const [index, guestId] of [g1, g2, g3].entries()) {
-      expect((await seatGuest(db, eventId, guestId, tableId, index + 1)).status).toBe("seated");
+      expect((await seatGuest(localPg(), eventId, guestId, tableId, index + 1)).status).toBe("seated");
     }
-    expect((await publishSeating(db, eventId)).status).toBe("published");
+    expect((await publishSeating(localPg(), eventId)).status).toBe("published");
     await db
       .from("tv_spotlight")
       .insert({ event_id: eventId, kind: "person", text: `G1 ${tag}` })
@@ -596,9 +596,9 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
       .from("guess")
       .insert({ guest_id: g2, event_id: eventId, amount_grosze: 123_456, predicted_place: 1 })
       .throwOnError();
-    expect((await seatGuest(db, eventId, g1, tableId, 1)).status).toBe("seated");
-    expect((await seatGuest(db, eventId, g2, tableId, 2)).status).toBe("seated");
-    expect((await publishSeating(db, eventId)).status).toBe("published");
+    expect((await seatGuest(localPg(), eventId, g1, tableId, 1)).status).toBe("seated");
+    expect((await seatGuest(localPg(), eventId, g2, tableId, 2)).status).toBe("seated");
+    expect((await publishSeating(localPg(), eventId)).status).toBe("published");
     await db
       .from("order_item")
       .insert([

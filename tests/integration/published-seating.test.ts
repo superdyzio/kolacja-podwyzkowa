@@ -6,6 +6,7 @@ import {
   createTestSeating,
   hasLocalDb,
   localDb,
+  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -28,7 +29,7 @@ describe.skipIf(!hasLocalDb)("published seating for the offline readout", () => 
   });
 
   it("is null before the first publish", async () => {
-    expect(await getPublishedSeating(db, event.id)).toBeNull();
+    expect(await getPublishedSeating(localPg(), event.id)).toBeNull();
   });
 
   it("is the projection of the latest snapshot, with rooms and without ids", async () => {
@@ -45,12 +46,15 @@ describe.skipIf(!hasLocalDb)("published seating for the offline readout", () => 
     );
     const [round, rectangular] = seating.tableIds;
     const [first, second, third] = seating.guestIds;
-    expect((await seatGuest(db, event.id, first, round, 2)).status).toBe("seated");
-    expect((await seatGuest(db, event.id, second, round, 1)).status).toBe("seated");
-    expect((await seatGuest(db, event.id, third, rectangular, 4)).status).toBe("seated");
-    expect((await publishSeating(db, event.id)).status).toBe("published");
+    expect((await seatGuest(localPg(), event.id, first, round, 2)).status).toBe("seated");
+    expect((await seatGuest(localPg(), event.id, second, round, 1)).status).toBe("seated");
+    expect((await seatGuest(localPg(), event.id, third, rectangular, 4)).status).toBe("seated");
+    expect((await publishSeating(localPg(), event.id)).status).toBe("published");
 
-    const [published, latest] = await Promise.all([getPublishedSeating(db, event.id), getLatestSnapshot(db, event.id)]);
+    const [published, latest] = await Promise.all([
+      getPublishedSeating(localPg(), event.id),
+      getLatestSnapshot(localPg(), event.id),
+    ]);
     expect(published).toEqual(toPublishedSeating(latest));
     expect(published?.snapshotId).toBe(latest?.id);
     expect(published?.tables).toHaveLength(2);

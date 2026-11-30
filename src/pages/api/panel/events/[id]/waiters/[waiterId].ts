@@ -19,10 +19,10 @@ export const DELETE: APIRoute = async ({ locals, params }) => {
   if (waiterId === null) {
     return denied(locals);
   }
-  const result = await deleteEventWaiter(api.db, api.event.restaurantId, api.event.id, waiterId);
+  const result = await deleteEventWaiter(api.pg, api.event.restaurantId, api.event.id, waiterId);
   if (result === "not-found") {
     return denied(locals);
   }
-  const waiters = await getEventWaiters(api.db, api.event.restaurantId, api.event.id, new Date());
+  const waiters = await getEventWaiters(api.pg, api.event.restaurantId, api.event.id, new Date());
   return waiters ? jsonResponse(waiters) : denied(locals);
 };

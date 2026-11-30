@@ -106,7 +106,7 @@ const loaded =
       : section === "sale"
         ? { section, venue: await getVenue(pg, eventId), occupancy: await getSeatOccupancy(pg, eventId) }
         : section === "rozsadzenie"
-          ? { section, board: await getSeatingBoard(db, eventId), history: await getNeighbourHistory(db, eventId) }
+          ? { section, board: await getSeatingBoard(pg, eventId), history: await getNeighbourHistory(pg, eventId) }
           : section === "linki"
             ? { section, links: await getGuestLinks(pg, eventId) }
             : section === "potwierdzenia"
@@ -119,7 +119,7 @@ const loaded =
                       list: await getQuestionList(db, eventId),
                       // The island shows the counts only; the costs are on the event page („Koszty AI”).
                       ai: clientAiUsage(await getAiTopicUsage(db, eventId, locale)),
-                      tv: await getTvSpotlight(db, eventId),
+                      tv: await getTvSpotlight(pg, eventId),
                     }
                   : section === "quiz"
                     ? { section, quiz: quizOn ? await getQuizBoard(db, eventId) : null }
