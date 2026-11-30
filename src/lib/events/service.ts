@@ -1,7 +1,7 @@
 import { compareTableNames } from "@/lib/venue/rules";
 import { generateAccessKey, organizerPath, restaurantPath, tvPath } from "@/lib/access";
 import { createEvent } from "@/lib/event";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, one } from "@/lib/sql";
 import { createEventFromTemplate } from "@/lib/templates/service";
 import type { EventCardDto, EventSummaryDto, RestaurantEventListDto } from "@/types";
@@ -41,7 +41,7 @@ function toSummary(row: SummaryRow, now: Date): EventSummaryDto {
 
 // Every event of the restaurant in the three lists of the panel (see partitionEvents).
 export async function listRestaurantEvents(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   now: Date,
 ): Promise<RestaurantEventListDto> {
@@ -69,7 +69,7 @@ interface CardRow extends SummaryRow {
 
 // The event card, or null when the event is not this restaurant's (or does not exist).
 export async function getEventCard(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   eventId: number,
   now: Date,
@@ -118,7 +118,7 @@ export type CreateRestaurantEventResult =
 // venue-templates (S-15): with `templateId` the event starts with a copy of that template's venue (one transaction);
 // a template of another restaurant or an unknown one → "restaurant-not-found" (the route's identical 404).
 export async function createRestaurantEvent(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   input: { name: string; date: string; expectedGuests: number | null; templateId?: number | null },
   now: Date,
@@ -162,7 +162,7 @@ export interface EventPatch extends ValidEventInput {
 
 // Edits the event's name, date or expected guests and archives (archived_at = now) or restores it.
 export async function updateEvent(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   eventId: number,
   patch: EventPatch,
@@ -199,7 +199,7 @@ export async function updateEvent(
 // A fresh key for one of the event's links: the old link opens nothing from the next request on (the middleware
 // resolves keys per request). Guests' personal links are never touched.
 export async function rotateEventKey(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   eventId: number,
   kind: EventLinkKind,
@@ -218,7 +218,7 @@ export async function rotateEventKey(
 // Deletes the event permanently: every row of it goes with it (ON DELETE CASCADE, multi-tenant-events), and with it
 // every link (client, TV, tablet, guests). Never touches another event.
 export async function deleteEvent(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   eventId: number,
 ): Promise<"deleted" | "not-found"> {

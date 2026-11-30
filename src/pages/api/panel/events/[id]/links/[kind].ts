@@ -19,10 +19,10 @@ export const POST: APIRoute = async ({ locals, params }) => {
   if (!isEventLinkKind(params.kind)) {
     return denied(locals);
   }
-  if ((await rotateEventKey(api.pg, api.event.restaurantId, api.event.id, params.kind)) === "not-found") {
+  if ((await rotateEventKey(api.db, api.event.restaurantId, api.event.id, params.kind)) === "not-found") {
     return denied(locals);
   }
-  const card = await getEventCard(api.pg, api.event.restaurantId, api.event.id, new Date());
+  const card = await getEventCard(api.db, api.event.restaurantId, api.event.id, new Date());
   if (!card) {
     return denied(locals);
   }

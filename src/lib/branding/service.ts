@@ -1,4 +1,4 @@
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne } from "@/lib/sql";
 import { base64ToBytes, bytesToBase64, isPlanImageType, sniffImageType } from "@/lib/venue/image";
 import type { BrandingDto, LogoDto, PlanImageType, RestaurantBrandingDto } from "@/types";
@@ -48,7 +48,7 @@ function textColorOf(color: string | null): "#000000" | "#ffffff" | null {
 }
 
 // The event's restaurant id (a template or an unknown event → null).
-async function restaurantIdOfEvent(db: PgClient, eventId: number): Promise<number | null> {
+async function restaurantIdOfEvent(db: DbClient, eventId: number): Promise<number | null> {
   const data = await db<{ restaurant_id: number }[]>`
     select restaurant_id from public.event where id = ${eventId} and is_template = false
   `
@@ -57,7 +57,7 @@ async function restaurantIdOfEvent(db: PgClient, eventId: number): Promise<numbe
   return data?.restaurant_id ?? null;
 }
 
-async function readEventLogoMetadata(db: PgClient, eventId: number, action: string): Promise<LogoMetadataRow | null> {
+async function readEventLogoMetadata(db: DbClient, eventId: number, action: string): Promise<LogoMetadataRow | null> {
   return db<LogoMetadataRow[]>`
     select mime_type, byte_size, updated_at from public.event_logo where event_id = ${eventId}
   `
@@ -66,7 +66,7 @@ async function readEventLogoMetadata(db: PgClient, eventId: number, action: stri
 }
 
 async function readRestaurantLogoMetadata(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   action: string,
 ): Promise<LogoMetadataRow | null> {
@@ -78,7 +78,7 @@ async function readRestaurantLogoMetadata(
 }
 
 // The brand every page of an event's links shows (guest, TV, tablet, client shell, cards). Metadata only.
-export async function getEventBranding(db: PgClient, eventId: number): Promise<BrandingDto | null> {
+export async function getEventBranding(db: DbClient, eventId: number): Promise<BrandingDto | null> {
   const action = "odczytać marki wydarzenia";
   const event = await db<{ brand_name: string | null; restaurant_id: number }[]>`
     select brand_name, restaurant_id from public.event where id = ${eventId} and is_template = false
@@ -111,7 +111,7 @@ export async function getEventBranding(db: PgClient, eventId: number): Promise<B
   };
 }
 
-export async function setEventBrandName(db: PgClient, eventId: number, name: string | null): Promise<void> {
+export async function setEventBrandName(db: DbClient, eventId: number, name: string | null): Promise<void> {
   await db`
     update public.event set brand_name = ${name} where id = ${eventId} and is_template = false
   `.catch((error: unknown) => fail("zapisać nazwy marki", errorMessage(error)));
@@ -140,7 +140,7 @@ function logoRow(
   };
 }
 
-export async function saveEventLogo(db: PgClient, eventId: number, bytes: Uint8Array): Promise<SaveLogoResult> {
+export async function saveEventLogo(db: DbClient, eventId: number, bytes: Uint8Array): Promise<SaveLogoResult> {
   const prepared = logoRow(bytes);
   if (!prepared.ok) {
     return prepared.result;
@@ -156,13 +156,13 @@ export async function saveEventLogo(db: PgClient, eventId: number, bytes: Uint8A
   return { status: "saved" };
 }
 
-export async function deleteEventLogo(db: PgClient, eventId: number): Promise<void> {
+export async function deleteEventLogo(db: DbClient, eventId: number): Promise<void> {
   await db`delete from public.event_logo where event_id = ${eventId}`.catch((error: unknown) =>
     fail("usunąć logo wydarzenia", errorMessage(error)),
   );
 }
 
-export async function getEventLogo(db: PgClient, eventId: number): Promise<LogoImage | null> {
+export async function getEventLogo(db: DbClient, eventId: number): Promise<LogoImage | null> {
   const data = await db<{ mime_type: string; image_base64: string }[]>`
     select mime_type, image_base64 from public.event_logo where event_id = ${eventId}
   `
@@ -171,7 +171,7 @@ export async function getEventLogo(db: PgClient, eventId: number): Promise<LogoI
   return toImage(data);
 }
 
-export async function getRestaurantLogo(db: PgClient, restaurantId: number): Promise<LogoImage | null> {
+export async function getRestaurantLogo(db: DbClient, restaurantId: number): Promise<LogoImage | null> {
   const data = await db<{ mime_type: string; image_base64: string }[]>`
     select mime_type, image_base64 from public.restaurant_logo where restaurant_id = ${restaurantId}
   `
@@ -181,7 +181,7 @@ export async function getRestaurantLogo(db: PgClient, restaurantId: number): Pro
 }
 
 // The logo an event's links show: its own (the client's) or its restaurant's — never any other.
-export async function getLogoOfEvent(db: PgClient, eventId: number, kind: LogoKind): Promise<LogoImage | null> {
+export async function getLogoOfEvent(db: DbClient, eventId: number, kind: LogoKind): Promise<LogoImage | null> {
   if (kind === "event") {
     return getEventLogo(db, eventId);
   }
@@ -189,7 +189,7 @@ export async function getLogoOfEvent(db: PgClient, eventId: number, kind: LogoKi
   return restaurantId === null ? null : getRestaurantLogo(db, restaurantId);
 }
 
-export async function getRestaurantBranding(db: PgClient, restaurantId: number): Promise<RestaurantBrandingDto | null> {
+export async function getRestaurantBranding(db: DbClient, restaurantId: number): Promise<RestaurantBrandingDto | null> {
   const action = "odczytać marki lokalu";
   const [restaurant, logo] = await Promise.all([
     db<{ id: number; name: string; brand_color: string | null }[]>`
@@ -213,7 +213,7 @@ export async function getRestaurantBranding(db: PgClient, restaurantId: number):
 
 // Name and/or colour (already validated by the rules); undefined = unchanged.
 export async function updateRestaurantBranding(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   change: { name?: string; color?: string | null },
 ): Promise<void> {
@@ -234,7 +234,7 @@ export async function updateRestaurantBranding(
 }
 
 export async function saveRestaurantLogo(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   bytes: Uint8Array,
 ): Promise<SaveLogoResult> {
@@ -253,7 +253,7 @@ export async function saveRestaurantLogo(
   return { status: "saved" };
 }
 
-export async function deleteRestaurantLogo(db: PgClient, restaurantId: number): Promise<void> {
+export async function deleteRestaurantLogo(db: DbClient, restaurantId: number): Promise<void> {
   await db`delete from public.restaurant_logo where restaurant_id = ${restaurantId}`.catch((error: unknown) =>
     fail("usunąć logo lokalu", errorMessage(error)),
   );

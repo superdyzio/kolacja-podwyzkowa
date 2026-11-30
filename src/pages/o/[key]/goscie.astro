@@ -6,7 +6,7 @@ import { OfflineSync } from "@/components/offline/OfflineSync";
 import { GuestManager } from "@/components/guests/GuestManager";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, organizerPath } from "@/lib/access";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getGuestList, guestManagerMessages } from "@/lib/guests";
 
 // Organizer guest page (S-01, FR-001..FR-003): guest list, inseparable groups and absences.
@@ -14,7 +14,7 @@ import { getGuestList, guestManagerMessages } from "@/lib/guests";
 const locale = Astro.locals.locale;
 const t = guestManagerMessages(locale);
 const access = accessFor(Astro.locals, "organizer");
-const db = access ? getPg() : null;
+const db = access ? getDb() : null;
 if (!access || !db) {
   Astro.response.status = 404;
 }

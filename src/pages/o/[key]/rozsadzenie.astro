@@ -5,7 +5,7 @@ import ReadOnlyFrame from "@/components/lead/ReadOnlyFrame.astro";
 import { SeatingEditor } from "@/components/seating/SeatingEditor";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, organizerPath } from "@/lib/access";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getNeighbourHistory, getSeatingBoard } from "@/lib/seating";
 import { seatingEditorMessages } from "@/lib/seating/messages";
 
@@ -15,7 +15,7 @@ import { seatingEditorMessages } from "@/lib/seating/messages";
 const locale = Astro.locals.locale;
 const t = seatingEditorMessages(locale);
 const access = accessFor(Astro.locals, "organizer");
-const db = access ? getPg() : null;
+const db = access ? getDb() : null;
 if (!access || !db) {
   Astro.response.status = 404;
 }

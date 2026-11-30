@@ -8,7 +8,7 @@ import postgres from "postgres";
 // Pure (no `astro:*` and no `@/` imports, only erasable TypeScript), so the scripts can import it under
 // `node --experimental-strip-types` and the tests can build the same client from process.env.
 
-export type PgClient = postgres.Sql;
+export type DbClient = postgres.Sql;
 
 // ---- Converters (text from Postgres → the value `to_json` would give) ----------------------------------------------
 
@@ -213,7 +213,7 @@ export interface PgClientOptions {
 // an optional column out of the SQL instead. Errors are postgres.js's `PostgresError` (`code`, `message`, `detail`,
 // `hint`). The session runs in UTC with ISO date output (pinned, because the date and timestamp converters parse the ISO
 // text form); the converters are correct for any offset anyway.
-export function createPgClient(url: string, options: PgClientOptions = {}): PgClient {
+export function createPgClient(url: string, options: PgClientOptions = {}): DbClient {
   return postgres(url, {
     max: options.max ?? 10,
     idle_timeout: 30,

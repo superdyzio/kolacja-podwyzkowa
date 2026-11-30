@@ -27,14 +27,14 @@ export const PUT: APIRoute = async ({ locals, params, request }) => {
   if (!body.ok) {
     return body.response;
   }
-  const result = await saveRsvpByOrganizer(api.pg, api.access.event.id, id, body.data.attending, body.data.dish);
+  const result = await saveRsvpByOrganizer(api.db, api.access.event.id, id, body.data.attending, body.data.dish);
   switch (result.status) {
     case "not-found":
       return jsonError(404, notFound);
     case "not-offered":
       return jsonError(400, rsvpMessages(locals.locale).notOffered, { code: RSVP_CODES.notOffered });
     case "saved": {
-      const board = await getRsvpBoard(api.pg, api.access.event.id, new Date());
+      const board = await getRsvpBoard(api.db, api.access.event.id, new Date());
       return board ? jsonResponse(board) : jsonError(404, noAccessMessages(locals.locale).title);
     }
   }

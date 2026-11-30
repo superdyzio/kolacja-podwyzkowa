@@ -19,7 +19,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
     return body.response;
   }
   const answer: QuestionDrawDto = {
-    question: await drawQuestion(api.pg, api.access.event.id, {
+    question: await drawQuestion(api.db, api.access.event.id, {
       category: body.data.category,
       recent: body.data.recent ?? [],
     }),

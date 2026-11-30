@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { updateGuest } from "@/lib/guests";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { one } from "@/lib/sql";
 import {
   drawPersonOnTv,
@@ -15,9 +15,10 @@ import {
   createTestGuests,
   deleteTestGuests,
   hasLocalDb,
-  localDbEnv,
-  localPg,
+  hasSupabaseRest,
+  localDb,
   releaseTestEvent,
+  supabaseRestEnv,
   testTag,
   type TestEvent,
 } from "./helpers";
@@ -25,7 +26,7 @@ import {
 // The TV spotlight (tv-spotlight) against the local DB, on the suite's own event (multi-tenant-events: one spotlight
 // per event); the guests a test creates are deleted again.
 describe.skipIf(!hasLocalDb)("TV spotlight", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent;
   let restUrl: string;
   const guestIds: number[] = [];
@@ -37,13 +38,11 @@ describe.skipIf(!hasLocalDb)("TV spotlight", () => {
   }
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db);
-    const env = localDbEnv();
-    if (!env) {
-      throw new Error("unreachable: suite is skipped without a local DB");
-    }
-    restUrl = `${env.url}/rest/v1`;
+    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
+    const rest = supabaseRestEnv();
+    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterEach(async () => {
@@ -55,52 +54,52 @@ describe.skipIf(!hasLocalDb)("TV spotlight", () => {
   });
 
   it("shows a question, replaces it with a topic and hides it; every show is a new TV version", async () => {
-    await hideTvSpotlight(localPg(), event.id);
-    const plan = await getTvScreen(localPg(), event.id);
+    await hideTvSpotlight(localDb(), event.id);
+    const plan = await getTvScreen(localDb(), event.id);
     expect(plan.spotlight).toBeNull();
     expect(plan.version.endsWith(".0")).toBe(true);
-    expect(await getTvScreenVersion(localPg(), event.id)).toBe(plan.version);
+    expect(await getTvScreenVersion(localDb(), event.id)).toBe(plan.version);
 
-    const question = await showOnTv(localPg(), event.id, "question", "  Co  było najlepsze w tym roku?  ");
+    const question = await showOnTv(localDb(), event.id, "question", "  Co  było najlepsze w tym roku?  ");
     expect(question).toMatchObject({
       status: "shown",
       spotlight: { kind: "question", text: "Co było najlepsze w tym roku?" },
     });
-    const withQuestion = await getTvScreen(localPg(), event.id);
+    const withQuestion = await getTvScreen(localDb(), event.id);
     expect(withQuestion.spotlight).toEqual(question.status === "shown" ? question.spotlight : null);
     expect(withQuestion.version).not.toBe(plan.version);
-    expect(await getTvScreenVersion(localPg(), event.id)).toBe(withQuestion.version);
+    expect(await getTvScreenVersion(localDb(), event.id)).toBe(withQuestion.version);
     // The seating part of the token is untouched.
     expect(withQuestion.version.split(".").slice(0, 2)).toEqual(plan.version.split(".").slice(0, 2));
 
-    await showOnTv(localPg(), event.id, "topic", "Najdziwniejsze jedzenie z podróży");
-    const withTopic = await getTvScreen(localPg(), event.id);
+    await showOnTv(localDb(), event.id, "topic", "Najdziwniejsze jedzenie z podróży");
+    const withTopic = await getTvScreen(localDb(), event.id);
     expect(withTopic.spotlight).toMatchObject({ kind: "topic", text: "Najdziwniejsze jedzenie z podróży" });
     expect(withTopic.version).not.toBe(withQuestion.version);
     expect(await rowCount()).toBe(1);
 
     // The same text again is still a new show.
-    await showOnTv(localPg(), event.id, "topic", "Najdziwniejsze jedzenie z podróży");
-    expect(await getTvScreenVersion(localPg(), event.id)).not.toBe(withTopic.version);
+    await showOnTv(localDb(), event.id, "topic", "Najdziwniejsze jedzenie z podróży");
+    expect(await getTvScreenVersion(localDb(), event.id)).not.toBe(withTopic.version);
 
-    await hideTvSpotlight(localPg(), event.id);
-    expect(await getTvSpotlight(localPg(), event.id)).toBeNull();
+    await hideTvSpotlight(localDb(), event.id);
+    expect(await getTvSpotlight(localDb(), event.id)).toBeNull();
     expect(await rowCount()).toBe(0);
-    expect(await getTvScreenVersion(localPg(), event.id)).toBe(plan.version);
+    expect(await getTvScreenVersion(localDb(), event.id)).toBe(plan.version);
   });
 
   it("refuses an empty or too long text and keeps what was shown", async () => {
-    await showOnTv(localPg(), event.id, "question", "Zostaje na ekranie?");
-    expect(await showOnTv(localPg(), event.id, "question", " \n ")).toEqual({ status: "invalid" });
-    expect(await showOnTv(localPg(), event.id, "topic", "a".repeat(301))).toEqual({ status: "invalid" });
-    expect(await getTvSpotlight(localPg(), event.id)).toMatchObject({ kind: "question", text: "Zostaje na ekranie?" });
+    await showOnTv(localDb(), event.id, "question", "Zostaje na ekranie?");
+    expect(await showOnTv(localDb(), event.id, "question", " \n ")).toEqual({ status: "invalid" });
+    expect(await showOnTv(localDb(), event.id, "topic", "a".repeat(301))).toEqual({ status: "invalid" });
+    expect(await getTvSpotlight(localDb(), event.id)).toMatchObject({ kind: "question", text: "Zostaje na ekranie?" });
   });
 
   it("draws only present guests and never the person on the TV right now", async () => {
     const { ids, names } = await createTestGuests(db, event.id, testTag(), 2);
     guestIds.push(...ids);
     const [, absentId] = ids;
-    await updateGuest(localPg(), event.id, absentId, { isAbsent: true });
+    await updateGuest(localDb(), event.id, absentId, { isAbsent: true });
     const present = await db<{ display_name: string }[]>`
       select display_name from public.guest where event_id = ${event.id} and is_absent = false
     `;
@@ -109,7 +108,7 @@ describe.skipIf(!hasLocalDb)("TV spotlight", () => {
 
     let previous: string | null = null;
     for (let draw = 0; draw < 15; draw++) {
-      const result = await drawPersonOnTv(localPg(), event.id);
+      const result = await drawPersonOnTv(localDb(), event.id);
       if (result.status !== "shown") {
         throw new Error("expected a drawn guest");
       }
@@ -123,8 +122,8 @@ describe.skipIf(!hasLocalDb)("TV spotlight", () => {
     expect(await rowCount()).toBe(1);
   });
 
-  it("gives browser roles nothing", async () => {
-    await showOnTv(localPg(), event.id, "question", "Widać mnie bez klucza?");
+  it.skipIf(!hasSupabaseRest)("gives browser roles nothing", async () => {
+    await showOnTv(localDb(), event.id, "question", "Widać mnie bez klucza?");
     for (const headers of [{}, { apikey: "anything" }] as Record<string, string>[]) {
       const rows = await fetch(`${restUrl}/tv_spotlight?select=*`, { headers });
       if (rows.ok) {

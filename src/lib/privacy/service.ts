@@ -1,4 +1,4 @@
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, rpcRows, rpcValue } from "@/lib/sql";
 import type {
   EventRetentionDto,
@@ -64,7 +64,7 @@ export function toPurgeResult(eventId: number, data: unknown): PurgeResultDto {
 }
 
 // Deletes the guests' data of one event if (and only if) it is past its term; idempotent. Throws on a DB error.
-export async function purgeEventGuestData(db: PgClient, eventId: number, now: Date): Promise<PurgeResultDto> {
+export async function purgeEventGuestData(db: DbClient, eventId: number, now: Date): Promise<PurgeResultDto> {
   const data = await rpcValue(db, "purge_event_guest_data", { p_event_id: eventId, p_now: now.toISOString() }).catch(
     (error: unknown) => fail("usunąć danych gości", errorMessage(error)),
   );
@@ -82,7 +82,7 @@ export interface RetentionRow {
 // lock when nothing is left). null = inside the term (no RPC at all). Throws on a DB error — a guard then answers 500,
 // never the expired data.
 export async function enforceGuestRetention(
-  db: PgClient,
+  db: DbClient,
   row: RetentionRow,
   now: Date,
 ): Promise<PurgeResultDto | null> {
@@ -94,7 +94,7 @@ export async function enforceGuestRetention(
 
 // Every event past its term whose guests' data is still (or again) there, oldest first — of one restaurant or all.
 export async function listExpiredGuestDataEvents(
-  db: PgClient,
+  db: DbClient,
   now: Date,
   options: { restaurantId?: number | null; limit?: number } = {},
 ): Promise<number[]> {
@@ -108,7 +108,7 @@ export async function listExpiredGuestDataEvents(
 
 // Purges every listed event, one transaction each (a failure stops the run and throws; what was purged stays purged).
 export async function purgeExpiredGuestData(
-  db: PgClient,
+  db: DbClient,
   now: Date,
   options: { restaurantId?: number | null; limit?: number } = {},
 ): Promise<PurgeResultDto[]> {
@@ -121,7 +121,7 @@ export async function purgeExpiredGuestData(
 }
 
 // One caller per interval across every server instance (the singleton row retention_sweep).
-export async function claimRetentionSweep(db: PgClient, now: Date, intervalMs: number): Promise<boolean> {
+export async function claimRetentionSweep(db: DbClient, now: Date, intervalMs: number): Promise<boolean> {
   return rpcValue<boolean>(db, "claim_retention_sweep", {
     p_now: now.toISOString(),
     p_interval_seconds: Math.round(intervalMs / 1000),
@@ -133,7 +133,7 @@ const sweepThrottle = createSweepThrottle(RETENTION_SWEEP_INTERVAL_MS);
 // The lazy sweep of panel page views: at most once per interval in this instance, then only if the database lets this
 // caller claim it, then at most RETENTION_SWEEP_LIMIT events. Best effort: a failure is logged and the page is served
 // (the guards' hook is the guarantee that expired data is never read). Returns what it purged (null = not run).
-export async function sweepGuestRetention(db: PgClient, now: Date): Promise<PurgeResultDto[] | null> {
+export async function sweepGuestRetention(db: DbClient, now: Date): Promise<PurgeResultDto[] | null> {
   if (!sweepThrottle.due(now.getTime())) {
     return null;
   }
@@ -152,7 +152,7 @@ export async function sweepGuestRetention(db: PgClient, now: Date): Promise<Purg
 }
 
 // The restaurant's term (null = unknown restaurant).
-export async function getRestaurantRetention(db: PgClient, restaurantId: number): Promise<RetentionSettingsDto | null> {
+export async function getRestaurantRetention(db: DbClient, restaurantId: number): Promise<RetentionSettingsDto | null> {
   const data = await db<{ id: number; guest_retention_days: number }[]>`
     select id, guest_retention_days from public.restaurant where id = ${restaurantId}
   `
@@ -170,7 +170,7 @@ export async function getRestaurantRetention(db: PgClient, restaurantId: number)
 }
 
 export async function setRestaurantRetention(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   days: number,
 ): Promise<"updated" | "not-found"> {
@@ -184,7 +184,7 @@ export async function setRestaurantRetention(
 // — the events (no templates) still holding guest data that `days` puts past their term while the current term keeps
 // them (DB retention_change_preview, the purge's own rule). null = unknown restaurant. Reads only.
 export async function previewRetentionChange(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   days: number,
   now: Date,
@@ -210,7 +210,7 @@ export async function previewRetentionChange(
 }
 
 // One event's term as its pages show it (null = unknown id or a venue template).
-export async function getEventRetention(db: PgClient, eventId: number): Promise<EventRetentionDto | null> {
+export async function getEventRetention(db: DbClient, eventId: number): Promise<EventRetentionDto | null> {
   const data = await db<{ event_date: string; guest_data_purged_at: string | null; guest_retention_days: number }[]>`
     select e.event_date, e.guest_data_purged_at, r.guest_retention_days
       from public.event e
@@ -243,7 +243,7 @@ export interface DatePurgeWarning {
 // term and the event still holds guest data; null otherwise (also for an unknown id or a template). Creating events
 // with old dates, adding guests to old events and the term setting are not affected.
 export async function dateChangePurgesGuestData(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   date: string,
   now: Date,

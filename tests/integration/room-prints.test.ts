@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { setEventBrandName } from "@/lib/branding/service";
 import { EMPTY_DIET_BOARD } from "@/lib/diets/board";
 import { updateGuest } from "@/lib/guests";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { boardEntries, getRoomPrintSource, staffList } from "@/lib/prints";
 import { publishSeating, seatGuest } from "@/lib/seating";
 import { createVenueTemplate } from "@/lib/templates/service";
@@ -10,7 +10,7 @@ import {
   createTestEvent,
   createTestSeating,
   hasLocalDb,
-  localPg,
+  localDb,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -22,7 +22,7 @@ import {
 // only when asked (the staff list), never another event's rows and never a venue template. Two events of their own;
 // deleted afterwards (the template goes with its restaurant's cleanup: templates are event rows).
 describe.skipIf(!hasLocalDb)("room prints against the local DB", () => {
-  let db: PgClient;
+  let db: DbClient;
   let eventA: TestEvent;
   let eventB: TestEvent;
   let seating: TestSeating;
@@ -32,7 +32,7 @@ describe.skipIf(!hasLocalDb)("room prints against the local DB", () => {
   const NOTE = `bez selera ${tag}`;
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     eventA = await createTestEvent(db, "wydruki A");
     eventB = await createTestEvent(db, "wydruki B");
     seating = await createTestSeating(db, eventA.id, tag, [{ seatCount: 4, shape: "round" }], 3);
@@ -48,7 +48,7 @@ describe.skipIf(!hasLocalDb)("room prints against the local DB", () => {
   });
 
   it("has nothing to print before the first publish", async () => {
-    const source = await getRoomPrintSource(localPg(), eventA.id, { diets: true });
+    const source = await getRoomPrintSource(localDb(), eventA.id, { diets: true });
     expect(source).not.toBeNull();
     expect(source?.event.name).toBe(eventA.name);
     expect(source?.event.purgedAt).toBeNull();
@@ -60,17 +60,17 @@ describe.skipIf(!hasLocalDb)("room prints against the local DB", () => {
   it("prints the published seating with the diets only when asked", async () => {
     const [ania, bartek, celina] = seating.guestIds;
     const table = seating.tableIds[0];
-    expect(await seatGuest(localPg(), eventA.id, ania, table, 1)).toMatchObject({ status: "seated" });
-    expect(await seatGuest(localPg(), eventA.id, bartek, table, 2)).toMatchObject({ status: "seated" });
-    expect(await updateGuest(localPg(), eventA.id, ania, { diets: ["nut-allergy"], dietNote: NOTE })).toMatchObject({
+    expect(await seatGuest(localDb(), eventA.id, ania, table, 1)).toMatchObject({ status: "seated" });
+    expect(await seatGuest(localDb(), eventA.id, bartek, table, 2)).toMatchObject({ status: "seated" });
+    expect(await updateGuest(localDb(), eventA.id, ania, { diets: ["nut-allergy"], dietNote: NOTE })).toMatchObject({
       status: "updated",
     });
     // A diet of a guest without a seat: the staff list's „with a diet but no seat”.
-    expect(await updateGuest(localPg(), eventA.id, celina, { diets: ["vegan"] })).toMatchObject({ status: "updated" });
-    expect(await publishSeating(localPg(), eventA.id)).toMatchObject({ status: "published" });
-    await setEventBrandName(localPg(), eventA.id, `Acme ${tag}`);
+    expect(await updateGuest(localDb(), eventA.id, celina, { diets: ["vegan"] })).toMatchObject({ status: "updated" });
+    expect(await publishSeating(localDb(), eventA.id)).toMatchObject({ status: "published" });
+    await setEventBrandName(localDb(), eventA.id, `Acme ${tag}`);
 
-    const plain = await getRoomPrintSource(localPg(), eventA.id, { diets: false });
+    const plain = await getRoomPrintSource(localDb(), eventA.id, { diets: false });
     expect(plain?.upToDate).toBe(true);
     expect(plain?.diets).toBeNull();
     expect(plain?.branding?.client.name).toBe(`Acme ${tag}`);
@@ -78,7 +78,7 @@ describe.skipIf(!hasLocalDb)("room prints against the local DB", () => {
     expect(boardEntries(plain?.published ?? null).map((entry) => entry.name)).toEqual(seating.guestNames.slice(0, 2));
     expect(JSON.stringify(plain)).not.toContain(NOTE);
 
-    const withDiets = await getRoomPrintSource(localPg(), eventA.id, { diets: true });
+    const withDiets = await getRoomPrintSource(localDb(), eventA.id, { diets: true });
     expect(withDiets?.diets).not.toBeNull();
     const list = staffList(withDiets?.published ?? null, withDiets?.diets ?? EMPTY_DIET_BOARD);
     expect(list.tables).toHaveLength(1);
@@ -92,23 +92,23 @@ describe.skipIf(!hasLocalDb)("room prints against the local DB", () => {
 
   it("keeps printing the published version while the working arrangement differs", async () => {
     const [ania] = seating.guestIds;
-    expect(await updateGuest(localPg(), eventA.id, ania, { isAbsent: true })).toMatchObject({ status: "updated" });
-    const source = await getRoomPrintSource(localPg(), eventA.id, { diets: true });
+    expect(await updateGuest(localDb(), eventA.id, ania, { isAbsent: true })).toMatchObject({ status: "updated" });
+    const source = await getRoomPrintSource(localDb(), eventA.id, { diets: true });
     expect(source?.upToDate).toBe(false);
     // The name stays as published (as on the TV), the diet goes: the kitchen cooks for who is here.
     const list = staffList(source?.published ?? null, source?.diets ?? EMPTY_DIET_BOARD);
     expect(list.tables[0].seats[0]).toMatchObject({ name: seating.guestNames[0], diets: [], note: null });
-    expect(await updateGuest(localPg(), eventA.id, ania, { isAbsent: false })).toMatchObject({ status: "updated" });
-    expect((await getRoomPrintSource(localPg(), eventA.id, { diets: false }))?.upToDate).toBe(true);
+    expect(await updateGuest(localDb(), eventA.id, ania, { isAbsent: false })).toMatchObject({ status: "updated" });
+    expect((await getRoomPrintSource(localDb(), eventA.id, { diets: false }))?.upToDate).toBe(true);
   });
 
   it("never reads another event's rows", async () => {
-    expect(await seatGuest(localPg(), eventB.id, seatingB.guestIds[0], seatingB.tableIds[0], 1)).toMatchObject({
+    expect(await seatGuest(localDb(), eventB.id, seatingB.guestIds[0], seatingB.tableIds[0], 1)).toMatchObject({
       status: "seated",
     });
-    expect(await publishSeating(localPg(), eventB.id)).toMatchObject({ status: "published" });
-    const a = await getRoomPrintSource(localPg(), eventA.id, { diets: true });
-    const b = await getRoomPrintSource(localPg(), eventB.id, { diets: true });
+    expect(await publishSeating(localDb(), eventB.id)).toMatchObject({ status: "published" });
+    const a = await getRoomPrintSource(localDb(), eventA.id, { diets: true });
+    const b = await getRoomPrintSource(localDb(), eventB.id, { diets: true });
     const aText = JSON.stringify(a);
     const bText = JSON.stringify(b);
     for (const name of seatingB.guestNames) {
@@ -122,12 +122,12 @@ describe.skipIf(!hasLocalDb)("room prints against the local DB", () => {
   });
 
   it("answers null for an unknown id and a venue template", async () => {
-    expect(await getRoomPrintSource(localPg(), 2_000_000_000, { diets: true })).toBeNull();
-    const created = await createVenueTemplate(localPg(), eventA.restaurantId, `Szablon ${tag}`, eventA.id);
+    expect(await getRoomPrintSource(localDb(), 2_000_000_000, { diets: true })).toBeNull();
+    const created = await createVenueTemplate(localDb(), eventA.restaurantId, `Szablon ${tag}`, eventA.id);
     expect(created.status).toBe("created");
     if (created.status === "created") {
       templateId = created.template.id;
-      expect(await getRoomPrintSource(localPg(), templateId, { diets: true })).toBeNull();
+      expect(await getRoomPrintSource(localDb(), templateId, { diets: true })).toBeNull();
     }
   });
 });

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { DbClient } from "@/lib/postgres-client";
 import {
   addQuestions,
   deleteQuestion,
@@ -9,14 +10,12 @@ import {
   starterQuestionRows,
   updateQuestion,
 } from "@/lib/questions";
-import type { DbClient } from "@/lib/supabase-client";
 import type { QuestionCategory, QuestionDto } from "@/types";
 import {
   createTestEvent,
   deleteTestQuestions,
   hasLocalDb,
   localDb,
-  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -36,7 +35,7 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
   const UNKNOWN_ID = 2_000_000_000;
 
   async function add(category: QuestionCategory, ...texts: string[]): Promise<QuestionDto[]> {
-    const result = await addQuestions(localPg(), event.id, category, texts);
+    const result = await addQuestions(localDb(), event.id, category, texts);
     if (result.status !== "added") {
       throw new Error(`addQuestions failed: ${JSON.stringify(result)}`);
     }
@@ -45,7 +44,7 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
   }
 
   async function idsOf(category: QuestionCategory): Promise<number[]> {
-    return (await getQuestionList(localPg(), event.id)).questions
+    return (await getQuestionList(localDb(), event.id)).questions
       .filter((question) => question.category === category)
       .map((question) => question.id);
   }
@@ -69,7 +68,7 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
       const [first, second] = await add("refleksyjne", tagged("Pierwsze"), tagged("Drugie"));
       const [third] = await add("kontrowersyjne", tagged("Trzecie"));
       expect(first).toMatchObject({ category: "refleksyjne", text: tagged("Pierwsze") });
-      const list = await getQuestionList(localPg(), event.id);
+      const list = await getQuestionList(localDb(), event.id);
       const own = list.questions.filter((question) => created.includes(question.id));
       expect(own.map((question) => question.id)).toEqual([third.id, first.id, second.id]);
       const categories = list.questions.map((question) => question.category);
@@ -84,7 +83,7 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
 
     it("reports duplicates of the base in any category and letter case, adding the rest", async () => {
       await add("generyczne", tagged("Żółta łódź"));
-      const result = await addQuestions(localPg(), event.id, "refleksyjne", [
+      const result = await addQuestions(localDb(), event.id, "refleksyjne", [
         tagged("ŻÓŁTA ŁÓDŹ"),
         tagged("Całkiem nowe"),
       ]);
@@ -96,18 +95,18 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
     });
 
     it("refuses a paste that would grow the base past the limit, adding nothing", async () => {
-      const count = (await getQuestionList(localPg(), event.id)).questions.length;
+      const count = (await getQuestionList(localDb(), event.id)).questions.length;
       const refused = await addQuestions(
-        localPg(),
+        localDb(),
         event.id,
         "generyczne",
         [tagged("Za dużo 1"), tagged("Za dużo 2")],
         count + 1,
       );
       expect(refused).toEqual({ status: "too-many", limit: count + 1, existing: count });
-      expect((await getQuestionList(localPg(), event.id)).questions).toHaveLength(count);
+      expect((await getQuestionList(localDb(), event.id)).questions).toHaveLength(count);
       const [fits] = await (async () => {
-        const result = await addQuestions(localPg(), event.id, "generyczne", [tagged("Mieści się")], count + 1);
+        const result = await addQuestions(localDb(), event.id, "generyczne", [tagged("Mieści się")], count + 1);
         if (result.status !== "added") throw new Error(JSON.stringify(result));
         created.push(...result.added.map((question) => question.id));
         return result.added;
@@ -116,15 +115,15 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
     });
 
     it("rejects unparsed text as a caller bug", async () => {
-      await expect(addQuestions(localPg(), event.id, "generyczne", ["  nieznormalizowane  "])).rejects.toThrow(
+      await expect(addQuestions(localDb(), event.id, "generyczne", ["  nieznormalizowane  "])).rejects.toThrow(
         TypeError,
       );
-      await expect(addQuestions(localPg(), event.id, "generyczne", ["abc"])).rejects.toThrow(TypeError);
+      await expect(addQuestions(localDb(), event.id, "generyczne", ["abc"])).rejects.toThrow(TypeError);
     });
 
     it("edits text and category, normalizing the text", async () => {
       const [question] = await add("generyczne", tagged("Do zmiany"));
-      const result = await updateQuestion(localPg(), event.id, question.id, {
+      const result = await updateQuestion(localDb(), event.id, question.id, {
         text: `  ${tagged("Po   zmianie")} `,
         category: "kontrowersyjne",
       });
@@ -136,27 +135,27 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
 
     it("refuses an edit to an existing text, an invalid text and an unknown id", async () => {
       const [a, b] = await add("generyczne", tagged("Pytanie A"), tagged("Pytanie B"));
-      expect(await updateQuestion(localPg(), event.id, b.id, { text: tagged("PYTANIE a") })).toEqual({
+      expect(await updateQuestion(localDb(), event.id, b.id, { text: tagged("PYTANIE a") })).toEqual({
         status: "duplicate",
       });
-      expect(await updateQuestion(localPg(), event.id, a.id, { text: "abc" })).toEqual({
+      expect(await updateQuestion(localDb(), event.id, a.id, { text: "abc" })).toEqual({
         status: "invalid",
         reason: "too-short",
       });
-      expect(await updateQuestion(localPg(), event.id, a.id, { text: "x".repeat(301) })).toEqual({
+      expect(await updateQuestion(localDb(), event.id, a.id, { text: "x".repeat(301) })).toEqual({
         status: "invalid",
         reason: "too-long",
       });
-      expect(await updateQuestion(localPg(), event.id, UNKNOWN_ID, { category: "generyczne" })).toEqual({
+      expect(await updateQuestion(localDb(), event.id, UNKNOWN_ID, { category: "generyczne" })).toEqual({
         status: "not-found",
       });
-      expect(await updateQuestion(localPg(), event.id, a.id, {})).toMatchObject({ status: "updated" });
+      expect(await updateQuestion(localDb(), event.id, a.id, {})).toMatchObject({ status: "updated" });
     });
 
     it("deletes a question once", async () => {
       const [question] = await add("refleksyjne", tagged("Do usunięcia"));
-      expect(await deleteQuestion(localPg(), event.id, question.id)).toEqual({ status: "deleted" });
-      expect(await deleteQuestion(localPg(), event.id, question.id)).toEqual({ status: "not-found" });
+      expect(await deleteQuestion(localDb(), event.id, question.id)).toEqual({ status: "deleted" });
+      expect(await deleteQuestion(localDb(), event.id, question.id)).toEqual({ status: "not-found" });
     });
   });
 
@@ -164,10 +163,10 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
     it("draws only from the chosen category", async () => {
       await add("refleksyjne", tagged("Losowane"));
       for (let index = 0; index < 10; index++) {
-        const drawn = await drawQuestion(localPg(), event.id, { category: "refleksyjne", recent: [] });
+        const drawn = await drawQuestion(localDb(), event.id, { category: "refleksyjne", recent: [] });
         expect(drawn?.category).toBe("refleksyjne");
       }
-      const any = await drawQuestion(localPg(), event.id, { category: null, recent: [] });
+      const any = await drawQuestion(localDb(), event.id, { category: null, recent: [] });
       expect(any).not.toBeNull();
     });
 
@@ -175,7 +174,7 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
       const [own] = await add("kontrowersyjne", tagged("Jedyne świeże"));
       const others = (await idsOf("kontrowersyjne")).filter((id) => id !== own.id);
       for (let index = 0; index < 5; index++) {
-        expect(await drawQuestion(localPg(), event.id, { category: "kontrowersyjne", recent: others })).toEqual(own);
+        expect(await drawQuestion(localDb(), event.id, { category: "kontrowersyjne", recent: others })).toEqual(own);
       }
     });
 
@@ -183,7 +182,7 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
       const [own] = await add("generyczne", tagged("Najdawniej losowane"));
       const others = (await idsOf("generyczne")).filter((id) => id !== own.id);
       const drawn = await drawQuestion(
-        localPg(),
+        localDb(),
         event.id,
         { category: "generyczne", recent: [own.id, ...others] },
         () => 0,
@@ -194,39 +193,39 @@ describe.skipIf(!hasLocalDb)("question base and draw against the local DB", () =
 
   describe("starter base (on the suite's own event)", () => {
     it("a new event starts with exactly the starter base", async () => {
-      const list = await getQuestionList(localPg(), event.id);
+      const list = await getQuestionList(localDb(), event.id);
       expect(list.questions).toHaveLength(starterQuestionRows().length);
       expect(list.starterMissing).toBe(0);
       expect(list.questions.map(({ category, text }) => ({ category, text }))).toEqual(starterQuestionRows());
     });
 
     it("loading again adds nothing; a deleted starter question comes back on request", async () => {
-      expect(await loadStarterQuestions(localPg(), event.id)).toEqual({ added: 0 });
-      const list = await getQuestionList(localPg(), event.id);
+      expect(await loadStarterQuestions(localDb(), event.id)).toEqual({ added: 0 });
+      const list = await getQuestionList(localDb(), event.id);
       const victim = list.questions.find((question) => question.text === STARTER_QUESTIONS.generyczne[0]);
-      expect(await deleteQuestion(localPg(), event.id, victim?.id ?? 0)).toEqual({ status: "deleted" });
-      expect((await getQuestionList(localPg(), event.id)).starterMissing).toBe(1);
-      expect(await loadStarterQuestions(localPg(), event.id)).toEqual({ added: 1 });
-      expect((await getQuestionList(localPg(), event.id)).starterMissing).toBe(0);
+      expect(await deleteQuestion(localDb(), event.id, victim?.id ?? 0)).toEqual({ status: "deleted" });
+      expect((await getQuestionList(localDb(), event.id)).starterMissing).toBe(1);
+      expect(await loadStarterQuestions(localDb(), event.id)).toEqual({ added: 1 });
+      expect((await getQuestionList(localDb(), event.id)).starterMissing).toBe(0);
     });
 
     it("a starter question moved to another category is not added twice", async () => {
-      const list = await getQuestionList(localPg(), event.id);
+      const list = await getQuestionList(localDb(), event.id);
       const moved = list.questions.find((question) => question.text === STARTER_QUESTIONS.refleksyjne[0]);
-      await updateQuestion(localPg(), event.id, moved?.id ?? 0, { category: "generyczne" });
-      expect(await loadStarterQuestions(localPg(), event.id)).toEqual({ added: 0 });
-      expect((await getQuestionList(localPg(), event.id)).starterMissing).toBe(0);
-      await updateQuestion(localPg(), event.id, moved?.id ?? 0, { category: "refleksyjne" });
+      await updateQuestion(localDb(), event.id, moved?.id ?? 0, { category: "generyczne" });
+      expect(await loadStarterQuestions(localDb(), event.id)).toEqual({ added: 0 });
+      expect((await getQuestionList(localDb(), event.id)).starterMissing).toBe(0);
+      await updateQuestion(localDb(), event.id, moved?.id ?? 0, { category: "refleksyjne" });
     });
 
     it("an empty category draws nothing until the starter base is loaded again", async () => {
       for (const id of await idsOf("refleksyjne")) {
-        await deleteQuestion(localPg(), event.id, id);
+        await deleteQuestion(localDb(), event.id, id);
       }
-      expect(await drawQuestion(localPg(), event.id, { category: "refleksyjne", recent: [] })).toBeNull();
-      expect(await drawQuestion(localPg(), event.id, { category: "generyczne", recent: [] })).not.toBeNull();
-      expect(await loadStarterQuestions(localPg(), event.id)).toEqual({ added: STARTER_QUESTIONS.refleksyjne.length });
-      expect((await drawQuestion(localPg(), event.id, { category: "refleksyjne", recent: [] }))?.category).toBe(
+      expect(await drawQuestion(localDb(), event.id, { category: "refleksyjne", recent: [] })).toBeNull();
+      expect(await drawQuestion(localDb(), event.id, { category: "generyczne", recent: [] })).not.toBeNull();
+      expect(await loadStarterQuestions(localDb(), event.id)).toEqual({ added: STARTER_QUESTIONS.refleksyjne.length });
+      expect((await drawQuestion(localDb(), event.id, { category: "refleksyjne", recent: [] }))?.category).toBe(
         "refleksyjne",
       );
     });

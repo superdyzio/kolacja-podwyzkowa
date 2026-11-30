@@ -1,7 +1,7 @@
 import { secureRandom } from "@/lib/questions/draw";
 import { getTvQuiz, getTvQuizVersion } from "@/lib/quiz/service";
 import { getSeatingVersion, getTvSeating } from "@/lib/seating/service";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, one } from "@/lib/sql";
 import type { TvScreenDto, TvSpotlightDto } from "@/types";
 import { pickPerson } from "./draw";
@@ -25,7 +25,7 @@ interface SpotlightRow {
   spotlight: TvSpotlightDto;
 }
 
-async function newestRow(db: PgClient, eventId: number): Promise<SpotlightRow | null> {
+async function newestRow(db: DbClient, eventId: number): Promise<SpotlightRow | null> {
   const data = await db<{ id: number; kind: string; text: string; shown_at: string }[]>`
     select id, kind, text, shown_at
       from public.tv_spotlight
@@ -44,7 +44,7 @@ async function newestRow(db: PgClient, eventId: number): Promise<SpotlightRow | 
   return { id: data.id, spotlight: { kind: data.kind, text: data.text, shownAt: data.shown_at } };
 }
 
-async function newestId(db: PgClient, eventId: number): Promise<number | null> {
+async function newestId(db: DbClient, eventId: number): Promise<number | null> {
   const data = await db<{ id: number }[]>`
     select id from public.tv_spotlight where event_id = ${eventId} order by id desc limit 1
   `
@@ -54,12 +54,12 @@ async function newestId(db: PgClient, eventId: number): Promise<number | null> {
 }
 
 // What is on the TV now (null = the plan).
-export async function getTvSpotlight(db: PgClient, eventId: number): Promise<TvSpotlightDto | null> {
+export async function getTvSpotlight(db: DbClient, eventId: number): Promise<TvSpotlightDto | null> {
   return (await newestRow(db, eventId))?.spotlight ?? null;
 }
 
 async function show(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   kind: TvSpotlightDto["kind"],
   text: string,
@@ -81,7 +81,7 @@ export type ShowOnTvResult = { status: "shown"; spotlight: TvSpotlightDto } | { 
 
 // The organizer sends a question or an AI topic to the TV; it stays there until hidden or replaced.
 export async function showOnTv(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   kind: "question" | "topic",
   rawText: string,
@@ -97,7 +97,7 @@ export type DrawPersonResult = { status: "shown"; spotlight: TvSpotlightDto } | 
 
 // Draws one PRESENT guest (CSPRNG) and puts their name on the TV; never the person on the TV right now unless they
 // are the only one present.
-export async function drawPersonOnTv(db: PgClient, eventId: number): Promise<DrawPersonResult> {
+export async function drawPersonOnTv(db: DbClient, eventId: number): Promise<DrawPersonResult> {
   const [guests, current] = await Promise.all([
     db<{ id: number; display_name: string }[]>`
       select id, display_name from public.guest where event_id = ${eventId} and is_absent = false order by id
@@ -119,7 +119,7 @@ export async function drawPersonOnTv(db: PgClient, eventId: number): Promise<Dra
 }
 
 // Back to the plan. own-postgres: ported with area b (the reset calls it); the error carries the message only.
-export async function hideTvSpotlight(db: PgClient, eventId: number): Promise<void> {
+export async function hideTvSpotlight(db: DbClient, eventId: number): Promise<void> {
   await db`delete from public.tv_spotlight where event_id = ${eventId}`.catch((error: unknown) =>
     fail("schować z TV", errorMessage(error)),
   );
@@ -131,7 +131,7 @@ export async function hideTvSpotlight(db: PgClient, eventId: number): Promise<vo
 // pub-quiz (S-28): with the quiz module on (`quizOn`) a running quiz rides along with its own token part; without a
 // run, or with the module off, the TV shows none and the token keeps its 3 parts.
 export async function getTvScreen(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   spotlightOn = true,
   quizOn = false,
@@ -152,7 +152,7 @@ export async function getTvScreen(
 // The TV polling token without reading the seating (the 204 path): three tiny queries in parallel (four with the
 // quiz on).
 export async function getTvScreenVersion(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   spotlightOn = true,
   quizOn = false,

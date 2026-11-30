@@ -3,7 +3,7 @@ import NoAccess from "@/components/NoAccess.astro";
 import RoomPrint from "@/components/prints/RoomPrint.astro";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor } from "@/lib/access";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getRoomPrintSource, isPrintKind, parsePrintOptions, printMessages } from "@/lib/prints";
 
 // A room print of the client (room-prints, S-24; FR-038): /o/<key>/wydruki/<tablica|karty-stolow|winietki|
@@ -15,7 +15,7 @@ const locale = Astro.locals.locale;
 const t = printMessages(locale);
 const access = accessFor(Astro.locals, "organizer");
 const kind = Astro.params.kind;
-const db = access ? getPg() : null;
+const db = access ? getDb() : null;
 const source =
   access && db && isPrintKind(kind)
     ? await getRoomPrintSource(db, access.event.id, { diets: kind === "lista-obslugi" })

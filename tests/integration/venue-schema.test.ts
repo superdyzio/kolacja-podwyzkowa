@@ -1,12 +1,21 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { one } from "@/lib/sql";
-import { createTestEvent, hasLocalDb, localDbEnv, localPg, releaseTestEvent, testTag, type TestEvent } from "./helpers";
+import {
+  createTestEvent,
+  hasLocalDb,
+  hasSupabaseRest,
+  localDb,
+  releaseTestEvent,
+  supabaseRestEnv,
+  testTag,
+  type TestEvent,
+} from "./helpers";
 
 // The browser never talks to the database: anonymous REST requests must not see the plan, rooms or tables, and
 // must not be able to create a room.
 describe.skipIf(!hasLocalDb)("venue schema is closed to browser roles", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent;
   let restUrl: string;
   const tag = testTag();
@@ -15,13 +24,11 @@ describe.skipIf(!hasLocalDb)("venue schema is closed to browser roles", () => {
   let roomId: number | null = null;
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db);
-    const env = localDbEnv();
-    if (!env) {
-      throw new Error("unreachable: suite is skipped without a local DB");
-    }
-    restUrl = `${env.url}/rest/v1`;
+    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
+    const rest = supabaseRestEnv();
+    restUrl = rest ? `${rest.url}/rest/v1` : "";
 
     const room = one(
       await db<{ id: number }[]>`
@@ -52,7 +59,7 @@ describe.skipIf(!hasLocalDb)("venue schema is closed to browser roles", () => {
 
   const anonymousHeaders: Record<string, string>[] = [{}, { apikey: "anything" }];
 
-  it.each(["venue_plan", "venue_room", "venue_table"])(
+  it.skipIf(!hasSupabaseRest).each(["venue_plan", "venue_room", "venue_table"])(
     "does not serve %s rows to anonymous requests",
     async (table) => {
       for (const headers of anonymousHeaders) {
@@ -67,7 +74,7 @@ describe.skipIf(!hasLocalDb)("venue schema is closed to browser roles", () => {
     },
   );
 
-  it("does not let anonymous requests create a room", async () => {
+  it.skipIf(!hasSupabaseRest)("does not let anonymous requests create a room", async () => {
     const intruder = `Intruz ${tag}`;
     for (const headers of anonymousHeaders) {
       const response = await fetch(`${restUrl}/venue_room`, {

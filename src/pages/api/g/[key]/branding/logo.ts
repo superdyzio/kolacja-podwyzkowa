@@ -11,5 +11,5 @@ export const GET: APIRoute = async ({ locals, request }) => {
   if (api instanceof Response) {
     return api;
   }
-  return logoOfEventResponse(api.pg, api.access.event.id, request, locals.locale);
+  return logoOfEventResponse(api.db, api.access.event.id, request, locals.locale);
 };

@@ -15,7 +15,7 @@ import { findPanelRestaurant } from "@/lib/panel-api";
 const locale = Astro.locals.locale;
 const t = menuMessages(locale);
 const panel = await findPanelRestaurant(Astro.locals, Astro.params.id, EVENT_STAFF_ROLES);
-const catalog = panel ? await getMenuCatalog(panel.pg, panel.restaurant.id) : null;
+const catalog = panel ? await getMenuCatalog(panel.db, panel.restaurant.id) : null;
 if (!panel || !catalog) {
   Astro.response.status = 404;
 }

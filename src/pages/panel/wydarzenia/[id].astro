@@ -68,31 +68,31 @@ const tprint = printMessages(locale);
 const panel = await findPanelEvent(Astro.locals, Astro.params.id, EVENT_STAFF_ROLES);
 const loaded = panel
   ? await Promise.all([
-      getEventCard(panel.pg, panel.event.restaurantId, panel.event.id, new Date()),
-      getSeatingBoard(panel.pg, panel.event.id),
-      getGuestAccessEnabled(panel.pg, panel.event.id),
-      getGuessBoard(panel.pg, panel.event.id),
-      getQuestionList(panel.pg, panel.event.id),
-      getOrderItems(panel.pg, panel.event.id),
-      getAiTopicUsage(panel.pg, panel.event.id, locale),
+      getEventCard(panel.db, panel.event.restaurantId, panel.event.id, new Date()),
+      getSeatingBoard(panel.db, panel.event.id),
+      getGuestAccessEnabled(panel.db, panel.event.id),
+      getGuessBoard(panel.db, panel.event.id),
+      getQuestionList(panel.db, panel.event.id),
+      getOrderItems(panel.db, panel.event.id),
+      getAiTopicUsage(panel.db, panel.event.id, locale),
       // venue-templates (S-15): „Zapisz salę jako szablon” / „Zaktualizuj z szablonu” (members only).
-      panel.support ? Promise.resolve([]) : listVenueTemplates(panel.pg, panel.event.restaurantId),
+      panel.support ? Promise.resolve([]) : listVenueTemplates(panel.db, panel.event.restaurantId),
       // menu-catalog-courses (S-16): „Menu wydarzenia”.
-      getEventMenu(panel.pg, panel.event.restaurantId, panel.event.id),
+      getEventMenu(panel.db, panel.event.restaurantId, panel.event.id),
       // event-modules (S-17): „Moduły wydarzenia”.
-      getEventModules(panel.pg, panel.event.id),
+      getEventModules(panel.db, panel.event.id),
       // event-branding (S-18): „Marka wydarzenia” (members only; support mode shows no brand editor).
-      panel.support ? Promise.resolve(null) : getEventBranding(panel.pg, panel.event.id),
+      panel.support ? Promise.resolve(null) : getEventBranding(panel.db, panel.event.id),
       // event-waiter-access (S-21b): „Kelnerzy na imprezę” (members only; never credentials, those are shown once).
       panel.support
         ? Promise.resolve(null)
-        : getEventWaiters(panel.pg, panel.event.restaurantId, panel.event.id, new Date()),
+        : getEventWaiters(panel.db, panel.event.restaurantId, panel.event.id, new Date()),
       // guest-rsvp-menu (S-25): the venue's counts on „Potwierdzenia i wybór dania”.
-      getRsvpBoard(panel.pg, panel.event.id, new Date()),
+      getRsvpBoard(panel.db, panel.event.id, new Date()),
       // privacy-retention (S-26): „Dane gości i eksport” (the guard has applied the retention already).
-      getEventRetention(panel.pg, panel.event.id),
+      getEventRetention(panel.db, panel.event.id),
       // pub-quiz (S-28): the quiz card's summary (the card shows only while the module works).
-      getQuizBoard(panel.pg, panel.event.id),
+      getQuizBoard(panel.db, panel.event.id),
     ])
   : null;
 const card = loaded?.[0] ?? null;

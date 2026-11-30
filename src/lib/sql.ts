@@ -1,5 +1,5 @@
 import type postgres from "postgres";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 
 // Small helpers for the PostgREST conveniences the ported code relied on, so the queries themselves stay plain SQL
 // (own-postgres). Type-only imports, so the scripts can import it under `node --experimental-strip-types`.
@@ -8,7 +8,7 @@ import type { PgClient } from "@/lib/postgres-client";
 // here), thrown as they are: "DB errors throw" stays the rule.
 
 // A client or a transaction handle (`db.begin(async (tx) => …)`).
-export type PgQueryable = PgClient | postgres.TransactionSql;
+export type PgQueryable = DbClient | postgres.TransactionSql;
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 

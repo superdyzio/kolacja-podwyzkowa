@@ -1,6 +1,6 @@
 import type { OrganizerAccess } from "@/lib/access";
 import { modulesOf } from "@/lib/access/resolve";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne } from "@/lib/sql";
 
 interface ClientEventRow {
@@ -21,7 +21,7 @@ interface ClientEventRow {
 // venue-templates (S-15): `template` = true builds it for a venue template (the template dispatcher), false (default)
 // only for a real event — a template id through the event dispatcher is unknown.
 export async function getClientAccess(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   eventId: number,
   template = false,

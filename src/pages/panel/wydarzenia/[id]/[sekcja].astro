@@ -60,13 +60,13 @@ const panel = section ? await findPanelEvent(Astro.locals, Astro.params.id, EVEN
 const support = panel?.support ?? null;
 const access =
   panel && section && !(support && KEY_SECTIONS.includes(section))
-    ? await getClientAccess(panel.pg, panel.event.restaurantId, panel.event.id)
+    ? await getClientAccess(panel.db, panel.event.restaurantId, panel.event.id)
     : null;
 if (!panel || !section || !access) {
   Astro.response.status = 404;
 }
 
-const pg = panel?.pg;
+const db = panel?.db;
 const eventId = access?.event.id ?? 0;
 const mode = previewMode(access?.event.venueLeads ?? false, support !== null);
 const readOnly = mode !== "staff-leads";
@@ -99,30 +99,30 @@ const titles = {
 
 // The same server reads as the client's page of that section (support mode: without the diets).
 const loaded =
-  access && pg && section
+  access && db && section
     ? section === "goscie"
-      ? { section, list: await getGuestList(pg, eventId) }
+      ? { section, list: await getGuestList(db, eventId) }
       : section === "sale"
-        ? { section, venue: await getVenue(pg, eventId), occupancy: await getSeatOccupancy(pg, eventId) }
+        ? { section, venue: await getVenue(db, eventId), occupancy: await getSeatOccupancy(db, eventId) }
         : section === "rozsadzenie"
-          ? { section, board: await getSeatingBoard(pg, eventId), history: await getNeighbourHistory(pg, eventId) }
+          ? { section, board: await getSeatingBoard(db, eventId), history: await getNeighbourHistory(db, eventId) }
           : section === "linki"
-            ? { section, links: await getGuestLinks(pg, eventId) }
+            ? { section, links: await getGuestLinks(db, eventId) }
             : section === "potwierdzenia"
-              ? { section, rsvp: await getRsvpBoard(pg, eventId, new Date()) }
+              ? { section, rsvp: await getRsvpBoard(db, eventId, new Date()) }
               : section === "strzaly"
-                ? { section, board: await getGuessBoard(pg, eventId) }
+                ? { section, board: await getGuessBoard(db, eventId) }
                 : section === "pytania"
                   ? {
                       section,
-                      list: await getQuestionList(pg, eventId),
+                      list: await getQuestionList(db, eventId),
                       // The island shows the counts only; the costs are on the event page („Koszty AI”).
-                      ai: clientAiUsage(await getAiTopicUsage(pg, eventId, locale)),
-                      tv: await getTvSpotlight(pg, eventId),
+                      ai: clientAiUsage(await getAiTopicUsage(db, eventId, locale)),
+                      tv: await getTvSpotlight(db, eventId),
                     }
                   : section === "quiz"
-                    ? { section, quiz: quizOn ? await getQuizBoard(pg, eventId) : null }
-                    : { section, board: await getOrderBoard(pg, eventId) }
+                    ? { section, quiz: quizOn ? await getQuizBoard(db, eventId) : null }
+                    : { section, board: await getOrderBoard(db, eventId) }
     : null;
 const data = support && loaded ? withoutDiets(loaded) : loaded;
 const cardsPath = access && !support ? `${organizerPath(access.event.organizerKey)}/karteczki` : "";

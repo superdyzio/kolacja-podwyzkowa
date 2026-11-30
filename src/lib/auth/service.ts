@@ -1,4 +1,4 @@
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { enforceGuestRetention } from "@/lib/privacy/service";
 import { errorMessage, maybeOne, one, rpcRows, rpcValue, rpcVoid, sqlState } from "@/lib/sql";
 import { endSupport, listActiveSupport } from "@/lib/support/service";
@@ -44,7 +44,7 @@ export type CreateAccountResult =
 
 // A new account without a password (it gets one from its invitation link). An existing e-mail gives its id back.
 export async function createStaffAccount(
-  db: PgClient,
+  db: DbClient,
   input: { email: string; displayName?: string | null; isPlatformAdmin?: boolean },
 ): Promise<CreateAccountResult> {
   const email = normalizeEmail(input.email);
@@ -73,7 +73,7 @@ export async function createStaffAccount(
 }
 
 export async function addRestaurantMember(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   accountId: number,
   role: StaffRole,
@@ -89,7 +89,7 @@ export type IssueTokenResult = { status: "issued"; token: string; expiresAt: str
 
 // A one-time link (the account's unused links stop working). The token is returned for the link only.
 export async function issueStaffToken(
-  db: PgClient,
+  db: DbClient,
   accountId: number,
   kind: StaffTokenKind,
   createdBy: number | null = null,
@@ -116,7 +116,7 @@ export async function issueStaffToken(
 // What the set-password page shows for a link: its kind and the account's e-mail. Unknown, used, expired and
 // malformed tokens all give null.
 export async function getTokenInfo(
-  db: PgClient,
+  db: DbClient,
   token: string,
 ): Promise<{ kind: StaffTokenKind; email: string } | null> {
   if (!isWellFormedSecretToken(token)) {
@@ -147,7 +147,7 @@ export type RedeemResult =
 // Sets the password from a one-time link and logs the person in: the link is used up, every earlier session of the
 // account ends and a new one starts (one transaction in redeem_staff_token).
 export async function redeemStaffToken(
-  db: PgClient,
+  db: DbClient,
   token: string,
   input: { password: string; repeat: string },
 ): Promise<RedeemResult> {
@@ -178,7 +178,7 @@ export async function redeemStaffToken(
 
 // --- Login, sessions, password change -------------------------------------------------------------------------------
 
-async function beginAttempt(db: PgClient, rawEmail: string): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+async function beginAttempt(db: DbClient, rawEmail: string): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
   const data = await rpcRows<{ allowed: boolean; retry_after_seconds: number }>(db, "begin_login_attempt", {
     p_key_hash: loginKeyHash(rawEmail),
     p_limit: LOGIN_FAILURE_LIMIT,
@@ -190,13 +190,13 @@ async function beginAttempt(db: PgClient, rawEmail: string): Promise<{ allowed: 
     : { allowed: false, retryAfterSeconds: LOGIN_WINDOW_SECONDS };
 }
 
-async function clearAttempts(db: PgClient, rawEmail: string): Promise<void> {
+async function clearAttempts(db: DbClient, rawEmail: string): Promise<void> {
   await db`delete from public.login_attempt where key_hash = ${loginKeyHash(rawEmail)}`.catch((error: unknown) =>
     fail("limit prób", error),
   );
 }
 
-async function openSession(db: PgClient, accountId: number): Promise<NewStaffSession> {
+async function openSession(db: DbClient, accountId: number): Promise<NewStaffSession> {
   const now = new Date().toISOString();
   await db`delete from public.staff_session where account_id = ${accountId} and expires_at < ${now}`.catch(
     (error: unknown) => fail("sprzątanie sesji", error),
@@ -217,7 +217,7 @@ export type LoginResult =
 
 // E-mail + password. The throttle comes first and refuses without looking at the password; then the same answer
 // (`invalid`) for an unknown e-mail, an account without a password and a wrong password, each after one scrypt run.
-export async function login(db: PgClient, input: { email: string; password: string }): Promise<LoginResult> {
+export async function login(db: DbClient, input: { email: string; password: string }): Promise<LoginResult> {
   const attempt = await beginAttempt(db, input.email);
   if (!attempt.allowed) {
     return { status: "throttled", retryAfterSeconds: attempt.retryAfterSeconds };
@@ -249,7 +249,7 @@ interface SessionRow {
 }
 
 // The session of a cookie token, or null (malformed, unknown, expired or ended).
-export async function getSession(db: PgClient, token: string | null): Promise<StaffSession | null> {
+export async function getSession(db: DbClient, token: string | null): Promise<StaffSession | null> {
   if (!token || !isWellFormedSecretToken(token)) {
     return null;
   }
@@ -277,7 +277,7 @@ export async function getSession(db: PgClient, token: string | null): Promise<St
 
 // Ends this session, or with `everywhere` every session of the person.
 export async function logout(
-  db: PgClient,
+  db: DbClient,
   session: Pick<StaffSession, "sessionId" | "accountId">,
   { everywhere = false }: { everywhere?: boolean } = {},
 ): Promise<void> {
@@ -298,7 +298,7 @@ export type ChangePasswordResult =
 // administrator's support mode ends with it on this login too (admin-support-log: a password change ends support
 // mode; every live grant of the kept session ends with an `exit` row in its restaurant's log — review-fixes).
 export async function changePassword(
-  db: PgClient,
+  db: DbClient,
   session: StaffSession,
   input: { current: string; password: string; repeat: string },
 ): Promise<ChangePasswordResult> {
@@ -340,7 +340,7 @@ interface MemberRestaurantRow {
   disabled_at: string | null;
 }
 
-export async function getMemberships(db: PgClient, accountId: number): Promise<StaffMembership[]> {
+export async function getMemberships(db: DbClient, accountId: number): Promise<StaffMembership[]> {
   const data = await db<MemberRestaurantRow[]>`
     select m.role, r.id as restaurant_id, r.name as restaurant_name, r.disabled_at
       from public.restaurant_member m
@@ -366,7 +366,7 @@ export interface RestaurantMembership {
 // The person's role in the restaurant, or null (not a member, unknown restaurant, a restaurant switched off by the
 // platform administrator — platform-restaurants — all the same). Every panel guard goes through here.
 export async function findRestaurantMembership(
-  db: PgClient,
+  db: DbClient,
   accountId: number,
   restaurantId: number,
 ): Promise<RestaurantMembership | null> {
@@ -394,7 +394,7 @@ export interface EventMembership extends RestaurantMembership {
 // restaurant's retention term; for a member, an event past its term is purged BEFORE it is returned, so no panel
 // event route, page, dispatcher or floor ever reads expired guest data (a DB error throws → 500).
 export async function findEventMembership(
-  db: PgClient,
+  db: DbClient,
   accountId: number,
   eventId: number,
   now: Date = new Date(),

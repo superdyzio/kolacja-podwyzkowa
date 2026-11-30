@@ -1,7 +1,7 @@
 import { normalizeDisplayName } from "@/lib/guests/names";
 import { getAvailableMenu } from "@/lib/menu/service";
 import { findMenuItem, isMenuCourse } from "@/lib/menu/rules";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, one, rpcValue, rpcVoid } from "@/lib/sql";
 import type { GuestRsvpDto, MenuCourse, RsvpBoardDto, RsvpOptionDto } from "@/types";
 import { rsvpBoard, toGuestRsvp, type KitchenRsvpRows, type RsvpGuestSource } from "./rules";
@@ -30,7 +30,7 @@ export interface RsvpAnswerRow {
 }
 
 // The guest's own RSVP for the phone (null while RSVP is off): one RPC, on both poll paths.
-export async function getGuestRsvp(db: PgClient, eventId: number, guestId: number): Promise<GuestRsvpDto | null> {
+export async function getGuestRsvp(db: DbClient, eventId: number, guestId: number): Promise<GuestRsvpDto | null> {
   const data = await rpcValue(db, "guest_rsvp_state", { p_event_id: eventId, p_guest_id: guestId }).catch(
     (error: unknown) => fail("odczytać potwierdzenia", errorMessage(error)),
   );
@@ -41,7 +41,7 @@ export type SaveRsvpResult =
   { status: "saved" } | { status: "closed" } | { status: "not-offered" } | { status: "not-found" };
 
 async function saveRsvp(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guestId: number,
   attending: boolean | null,
@@ -76,7 +76,7 @@ async function saveRsvp(
 
 // The guest's own answer on their link: only while RSVP is on and before the deadline (checked in the DB, atomically).
 export function submitGuestRsvp(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guestId: number,
   attending: boolean,
@@ -87,7 +87,7 @@ export function submitGuestRsvp(
 
 // The client's (or the staff's) answer for a guest, at any time; null = „no answer” (the answer removed, present).
 export async function saveRsvpByOrganizer(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guestId: number,
   attending: boolean | null,
@@ -98,7 +98,7 @@ export async function saveRsvpByOrganizer(
 }
 
 // Every guest of the event with their answer (two reads): what the board, its counts and the move to the orders work on.
-export async function readRsvpGuestSources(db: PgClient, eventId: number): Promise<RsvpGuestSource[]> {
+export async function readRsvpGuestSources(db: DbClient, eventId: number): Promise<RsvpGuestSource[]> {
   const [guests, answers] = await Promise.all([
     db<{ id: number; display_name: string; is_absent: boolean }[]>`
       select id, display_name, is_absent from public.guest where event_id = ${eventId}
@@ -131,7 +131,7 @@ export async function readRsvpGuestSources(db: PgClient, eventId: number): Promi
 
 // The client's (and the staff's) whole view: the deadline, the options (and whether the menu still offers them), what
 // may be chosen, the counts and every guest's answer. Null for an unknown event or a template.
-export async function getRsvpBoard(db: PgClient, eventId: number, now: Date): Promise<RsvpBoardDto | null> {
+export async function getRsvpBoard(db: DbClient, eventId: number, now: Date): Promise<RsvpBoardDto | null> {
   const [event, options, sources, available] = await Promise.all([
     db<{ rsvp_deadline: string | null; event_date: string; guest_access_enabled: boolean }[]>`
       select rsvp_deadline, event_date, guest_access_enabled
@@ -171,7 +171,7 @@ export async function getRsvpBoard(db: PgClient, eventId: number, now: Date): Pr
 // What the kitchen tablet's RSVP summary needs besides the guest list (RestaurantViewDto.rsvp): whether the event has
 // dish options, and every answer with its dish — two reads, run alongside the tablet's other reads; kitchenRsvpOf
 // (rules.ts) puts them together with the guests.
-export async function readKitchenRsvp(db: PgClient, eventId: number): Promise<KitchenRsvpRows> {
+export async function readKitchenRsvp(db: DbClient, eventId: number): Promise<KitchenRsvpRows> {
   const [options, answers] = await Promise.all([
     db<{ count: number }[]>`
       select count(*) as count from public.event_rsvp_option where event_id = ${eventId}
@@ -216,7 +216,7 @@ export type UpdateRsvpSettingsResult =
 // The client's settings: the options first (every name must be on the event's available menu, resolved to its item),
 // then the deadline. Unknown events and templates → not-found.
 export async function updateRsvpSettings(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   settings: RsvpSettings,
   now: Date,

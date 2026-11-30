@@ -26,7 +26,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
   const guestId = api.access.guest.id;
   const provider = getAiProvider();
   const result = await generateTopic(
-    api.pg,
+    api.db,
     api.access.event.id,
     provider,
     { guestId, category: body.data.category, locale: locals.locale },
@@ -35,7 +35,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
   if (result.status === "not-found") {
     return jsonError(404, noAccessMessages(locals.locale).title);
   }
-  const quota = await getGuestAiQuota(api.pg, api.access.event.id, guestId);
+  const quota = await getGuestAiQuota(api.db, api.access.event.id, guestId);
   const messages = aiTopicLimitMessages(locals.locale);
   switch (result.status) {
     case "generated": {

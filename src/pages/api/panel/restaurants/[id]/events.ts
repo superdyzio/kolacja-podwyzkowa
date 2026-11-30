@@ -24,7 +24,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  return jsonResponse(await listRestaurantEvents(api.pg, api.restaurant.id, new Date()));
+  return jsonResponse(await listRestaurantEvents(api.db, api.restaurant.id, new Date()));
 };
 
 export const POST: APIRoute = async ({ request, locals, params }) => {
@@ -41,7 +41,7 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
     return jsonError(400, eventInputProblemText(input.problem, locals.locale));
   }
   const result = await createRestaurantEvent(
-    api.pg,
+    api.db,
     api.restaurant.id,
     {
       name: input.value.name ?? "",

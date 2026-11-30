@@ -13,7 +13,7 @@ import { accessFor, organizerPath, tvPath } from "@/lib/access";
 import { formatClientAiTopicSummary, MAX_EVENT_TOPICS, MAX_GUEST_TOPICS } from "@/lib/ai-topics/limits";
 import { getAiTopicUsage } from "@/lib/ai-topics/service";
 import { brandingMessages, getEventBranding } from "@/lib/branding";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { formatGuestLinksSummary, getGuestAccessEnabled } from "@/lib/guest-links";
 import { formatGuessSummary, getGuessBoard } from "@/lib/guesses";
 import { getEventModules, modulesMessages } from "@/lib/modules";
@@ -37,7 +37,7 @@ if (!access) {
   Astro.response.status = 404;
 }
 
-const db = access ? getPg() : null;
+const db = access ? getDb() : null;
 // One read of the seating board carries the guest list and the venue too.
 // event-modules (S-17): a switched-off module's card is gone and its data is not read.
 const on = access?.event.modules;

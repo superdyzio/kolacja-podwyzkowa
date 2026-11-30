@@ -12,7 +12,7 @@ export const GET: APIRoute = async ({ locals, request }) => {
   if (api instanceof Response) {
     return api;
   }
-  return logoOfEventResponse(api.pg, api.access.event.id, request, locals.locale);
+  return logoOfEventResponse(api.db, api.access.event.id, request, locals.locale);
 };
 
 export const PUT: APIRoute = async ({ locals, request }) => {
@@ -20,8 +20,8 @@ export const PUT: APIRoute = async ({ locals, request }) => {
   if (api instanceof Response) {
     return api;
   }
-  const failed = await uploadLogo(request, locals.locale, (bytes) => saveEventLogo(api.pg, api.access.event.id, bytes));
-  return failed ?? jsonResponse(await getEventBranding(api.pg, api.access.event.id));
+  const failed = await uploadLogo(request, locals.locale, (bytes) => saveEventLogo(api.db, api.access.event.id, bytes));
+  return failed ?? jsonResponse(await getEventBranding(api.db, api.access.event.id));
 };
 
 export const DELETE: APIRoute = async ({ locals }) => {
@@ -29,6 +29,6 @@ export const DELETE: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  await deleteEventLogo(api.pg, api.access.event.id);
-  return jsonResponse(await getEventBranding(api.pg, api.access.event.id));
+  await deleteEventLogo(api.db, api.access.event.id);
+  return jsonResponse(await getEventBranding(api.db, api.access.event.id));
 };

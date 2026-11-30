@@ -22,7 +22,7 @@ export const POST: APIRoute = async ({ locals, params }) => {
   if (accountId === null) {
     return denied(locals);
   }
-  const result = await issueMemberLink(api.pg, api.restaurant.id, api.staff.accountId, accountId);
+  const result = await issueMemberLink(api.db, api.restaurant.id, api.staff.accountId, accountId);
   if (result.status === "elsewhere") {
     return jsonError(409, teamMessages(locals.locale).elsewhere);
   }
@@ -30,7 +30,7 @@ export const POST: APIRoute = async ({ locals, params }) => {
     return denied(locals);
   }
   const body: TeamAnswerDto = {
-    team: await teamFor(api.pg, api.restaurant.id, api.staff.accountId),
+    team: await teamFor(api.db, api.restaurant.id, api.staff.accountId),
     link: result.link,
   };
   return jsonResponse(body);

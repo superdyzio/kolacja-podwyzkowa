@@ -2,7 +2,7 @@
 import Layout from "@/layouts/Layout.astro";
 import NoAccess from "@/components/NoAccess.astro";
 import { PlatformRestaurantsManager } from "@/components/platform/PlatformRestaurantsManager";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { listPlatformRestaurants, platformMessages } from "@/lib/platform";
 import { listActiveSupport } from "@/lib/support";
 
@@ -15,7 +15,7 @@ import { listActiveSupport } from "@/lib/support";
 const locale = Astro.locals.locale;
 const t = platformMessages(locale);
 const staff = Astro.locals.staff;
-const db = staff?.isPlatformAdmin ? getPg() : null;
+const db = staff?.isPlatformAdmin ? getDb() : null;
 const restaurants = db ? await listPlatformRestaurants(db) : null;
 const activeSupport = db && staff ? await listActiveSupport(db, staff.sessionId) : [];
 if (!restaurants) {

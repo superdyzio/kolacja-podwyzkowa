@@ -1,4 +1,4 @@
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, rpcValue } from "@/lib/sql";
 import type { EventModulesDto } from "@/types";
 import {
@@ -42,7 +42,7 @@ export function toEventModulesDto(sets: ModuleSets): EventModulesDto {
   };
 }
 
-async function readSets(db: PgClient, eventId: number, restaurantId?: number): Promise<ModuleSets | null> {
+async function readSets(db: DbClient, eventId: number, restaurantId?: number): Promise<ModuleSets | null> {
   const data = await db<ModuleRow[]>`
     select modules_available, modules_enabled, modules_unlocked
       from public.event
@@ -55,7 +55,7 @@ async function readSets(db: PgClient, eventId: number, restaurantId?: number): P
   return data ? moduleSetsOf(data) : null;
 }
 
-export async function getEventModules(db: PgClient, eventId: number): Promise<EventModulesDto | null> {
+export async function getEventModules(db: DbClient, eventId: number): Promise<EventModulesDto | null> {
   const sets = await readSets(db, eventId);
   return sets ? toEventModulesDto(sets) : null;
 }
@@ -66,7 +66,7 @@ export type SetModuleResult =
 // The client's switch (organizer route; staff through the dispatcher while „Lokal prowadzi” is on): only an available,
 // free-or-unlocked module goes on; switching off always works and deletes nothing.
 export async function setModuleEnabled(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   key: ModuleKey,
   enabled: boolean,
@@ -91,7 +91,7 @@ export async function setModuleEnabled(
 // The venue's offer (owners and managers; never gated by the lead switch). Withdrawing keeps the client's choice, so
 // offering the module again brings it back as the client left it.
 export async function setModuleAvailable(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   eventId: number,
   key: ModuleKey,
@@ -115,7 +115,7 @@ export type UnlockResult = { status: "changed" | "unchanged"; modules: EventModu
 // The platform administrator's unlock (or lock again) of a paid module: the DB function accepts it only inside a live
 // support visit of this login session to the event's restaurant and logs it for the owner.
 export async function unlockEventModule(
-  db: PgClient,
+  db: DbClient,
   sessionId: number,
   eventId: number,
   key: ModuleKey,

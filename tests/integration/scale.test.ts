@@ -1,16 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MAX_PREDICTED_PLACE, saveGuessByOrganizer } from "@/lib/guesses";
 import { MAX_GUESTS, addGuests } from "@/lib/guests";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { getLatestSnapshot, publishSeating, seatGuest } from "@/lib/seating";
 import { errorMessage } from "@/lib/sql";
 import { MAX_SEATS, MAX_TABLES, addRoom, addTable } from "@/lib/venue";
-import { createTestEvent, hasLocalDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, type TestEvent } from "./helpers";
 
 // scale-150 (S-19, FR-033): one event at the new limits — 150 guests, a 30-seat table among 60 tables, a published
 // snapshot of it and a place prediction of 150 — and one more of each refused by the app or by the DB CHECK.
 describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent | undefined;
 
   // The error text a statement fails with, null when it succeeds.
@@ -21,7 +21,7 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
     );
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db, "scale");
   });
 
@@ -32,19 +32,19 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
   it("holds 150 guests, 60 tables with 30-seat ones, publishes them and stores place 150", async () => {
     const eventId = event?.id ?? 0;
     const names = Array.from({ length: MAX_GUESTS }, (_, index) => `Skala ${String(index + 1)}`);
-    const added = await addGuests(localPg(), eventId, names);
+    const added = await addGuests(localDb(), eventId, names);
     expect(added.status).toBe("added");
     const guests = added.status === "added" ? added.added : [];
     expect(guests).toHaveLength(150);
-    expect(await addGuests(localPg(), eventId, ["Skala nadmiarowy"])).toEqual({
+    expect(await addGuests(localDb(), eventId, ["Skala nadmiarowy"])).toEqual({
       status: "too-many",
       limit: 150,
       existing: 150,
     });
 
-    const room = await addRoom(localPg(), eventId, "Sala skali");
+    const room = await addRoom(localDb(), eventId, "Sala skali");
     const roomId = room.status === "added" ? room.room.id : 0;
-    const big = await addTable(localPg(), eventId, {
+    const big = await addTable(localDb(), eventId, {
       roomId,
       name: "Bankiet",
       seatCount: MAX_SEATS,
@@ -55,7 +55,7 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
     expect(big.status).toBe("added");
     const bigId = big.status === "added" ? big.table.id : 0;
     expect(big.status === "added" && big.table.seatCount).toBe(30);
-    const tooBig = await addTable(localPg(), eventId, {
+    const tooBig = await addTable(localDb(), eventId, {
       roomId,
       name: "Za duży",
       seatCount: MAX_SEATS + 1,
@@ -96,7 +96,7 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
     );
     expect(inserted).toBeNull();
     expect(
-      await addTable(localPg(), eventId, { roomId, name: "S61", seatCount: 4, shape: "round", x: 0.3, y: 0.3 }),
+      await addTable(localDb(), eventId, { roomId, name: "S61", seatCount: 4, shape: "round", x: 0.3, y: 0.3 }),
     ).toEqual({
       status: "too-many",
       limit: 60,
@@ -104,10 +104,10 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
 
     // Seat 30 guests at the 30-seat table (seat 30 included) and publish: the snapshot keeps 30 seats.
     for (let seat = 1; seat <= MAX_SEATS; seat++) {
-      expect(await seatGuest(localPg(), eventId, guests[seat - 1].id, bigId, seat)).toEqual({ status: "seated" });
+      expect(await seatGuest(localDb(), eventId, guests[seat - 1].id, bigId, seat)).toEqual({ status: "seated" });
     }
-    expect((await publishSeating(localPg(), eventId)).status).toBe("published");
-    const snapshot = await getLatestSnapshot(localPg(), eventId);
+    expect((await publishSeating(localDb(), eventId)).status).toBe("published");
+    const snapshot = await getLatestSnapshot(localDb(), eventId);
     expect(snapshot?.tables.find((table) => table.tableId === bigId)?.seatCount).toBe(30);
     expect(
       snapshot?.seats.filter(
@@ -117,7 +117,7 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
 
     // A place prediction of 150 (= MAX_GUESTS) is stored; 151 is refused by the DB CHECK.
     expect(MAX_PREDICTED_PLACE).toBe(MAX_GUESTS);
-    expect(await saveGuessByOrganizer(localPg(), eventId, guests[0].id, 150_000, MAX_GUESTS)).toEqual({
+    expect(await saveGuessByOrganizer(localDb(), eventId, guests[0].id, 150_000, MAX_GUESTS)).toEqual({
       status: "saved",
     });
     const tooFar = await failure(

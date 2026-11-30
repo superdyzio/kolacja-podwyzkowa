@@ -1,13 +1,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, sqlState } from "@/lib/sql";
 import {
   createTestEvent,
   deleteTestQuestions,
   hasLocalDb,
-  localDbEnv,
-  localPg,
+  hasSupabaseRest,
+  localDb,
   releaseTestEvent,
+  supabaseRestEnv,
   testTag,
   type TestEvent,
 } from "./helpers";
@@ -16,7 +17,7 @@ import {
 // categories through the generated text_key, the upsert-ignore the services rely on, and nothing for browser roles.
 // Only the test's own (tagged) questions are touched; the event's real questions are left alone.
 describe.skipIf(!hasLocalDb)("question schema", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent;
   let restUrl: string;
   const tag = testTag();
@@ -25,13 +26,11 @@ describe.skipIf(!hasLocalDb)("question schema", () => {
   const tagged = (text: string) => `${text} ${tag}?`;
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db);
-    const env = localDbEnv();
-    if (!env) {
-      throw new Error("unreachable: suite is skipped without a local DB");
-    }
-    restUrl = `${env.url}/rest/v1`;
+    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
+    const rest = supabaseRestEnv();
+    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterEach(async () => {
@@ -103,7 +102,7 @@ describe.skipIf(!hasLocalDb)("question schema", () => {
     expect(data.map((row) => row.text)).toEqual([tagged("Nowe")]);
   });
 
-  it("gives browser roles no questions", async () => {
+  it.skipIf(!hasSupabaseRest)("gives browser roles no questions", async () => {
     expect((await insert("generyczne", tagged("Tajne pytanie"))).error).toBeNull();
     const anonymousHeaders: Record<string, string>[] = [{}, { apikey: "anything" }];
     for (const headers of anonymousHeaders) {

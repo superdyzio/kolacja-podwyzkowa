@@ -9,15 +9,24 @@ import {
   MAX_DRINK_ITEMS,
   updateDrinkItem,
 } from "@/lib/orders";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, one, sqlState } from "@/lib/sql";
 import type { DrinkItemDto } from "@/types";
-import { createTestEvent, hasLocalDb, localDbEnv, localPg, releaseTestEvent, testTag, type TestEvent } from "./helpers";
+import {
+  createTestEvent,
+  hasLocalDb,
+  hasSupabaseRest,
+  localDb,
+  releaseTestEvent,
+  supabaseRestEnv,
+  testTag,
+  type TestEvent,
+} from "./helpers";
 
 // The drinks on the bill (bill-drinks) against the local DB. The suite works only on the drinks it creates (names end
 // with its tag) and deletes them again.
 describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent;
   let restUrl: string;
   const tag = testTag();
@@ -34,13 +43,11 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
   }
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db);
-    const env = localDbEnv();
-    if (!env) {
-      throw new Error("unreachable: suite is skipped without a local DB");
-    }
-    restUrl = `${env.url}/rest/v1`;
+    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
+    const rest = supabaseRestEnv();
+    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterAll(async () => {
@@ -50,16 +57,16 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
 
   it("adds, changes and deletes drinks; the board carries them and their sum", async () => {
     expect(
-      await addDrinkItem(localPg(), event.id, { name: `Piwo ${tag}`, quantity: 12, unitPriceGrosze: 1_400 }),
+      await addDrinkItem(localDb(), event.id, { name: `Piwo ${tag}`, quantity: 12, unitPriceGrosze: 1_400 }),
     ).toEqual({
       status: "added",
     });
     expect(
-      await addDrinkItem(localPg(), event.id, { name: `Wino ${tag}`, quantity: 2, unitPriceGrosze: 12_900 }),
+      await addDrinkItem(localDb(), event.id, { name: `Wino ${tag}`, quantity: 2, unitPriceGrosze: 12_900 }),
     ).toEqual({
       status: "added",
     });
-    const board = await getOrderBoard(localPg(), event.id);
+    const board = await getOrderBoard(localDb(), event.id);
     const [piwo, wino] = mine(board.drinks);
     expect(piwo).toMatchObject({ name: `Piwo ${tag}`, quantity: 12, unitPriceGrosze: 1_400 });
     expect(wino).toMatchObject({ name: `Wino ${tag}`, quantity: 2, unitPriceGrosze: 12_900 });
@@ -68,31 +75,31 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
     // The dishes' totals stay the dishes' own.
     expect(board.totals.totalGrosze).toBe(board.items.reduce((sum, i) => sum + i.quantity * i.unitPriceGrosze, 0));
 
-    expect(await updateDrinkItem(localPg(), event.id, piwo.id, { quantity: 15, unitPriceGrosze: 1_500 })).toEqual({
+    expect(await updateDrinkItem(localDb(), event.id, piwo.id, { quantity: 15, unitPriceGrosze: 1_500 })).toEqual({
       status: "updated",
     });
-    expect(await updateDrinkItem(localPg(), event.id, wino.id, { name: `Wino czerwone ${tag}` })).toEqual({
+    expect(await updateDrinkItem(localDb(), event.id, wino.id, { name: `Wino czerwone ${tag}` })).toEqual({
       status: "updated",
     });
-    const changed = mine(await getDrinkItems(localPg(), event.id));
+    const changed = mine(await getDrinkItems(localDb(), event.id));
     expect(changed).toEqual([
       { id: piwo.id, name: `Piwo ${tag}`, quantity: 15, unitPriceGrosze: 1_500 },
       { id: wino.id, name: `Wino czerwone ${tag}`, quantity: 2, unitPriceGrosze: 12_900 },
     ]);
 
-    expect(await deleteDrinkItem(localPg(), event.id, wino.id)).toEqual({ status: "deleted" });
-    expect(await deleteDrinkItem(localPg(), event.id, wino.id)).toEqual({ status: "not-found" });
-    expect(await updateDrinkItem(localPg(), event.id, wino.id, { quantity: 1 })).toEqual({ status: "not-found" });
-    expect(mine(await getDrinkItems(localPg(), event.id)).map((drink) => drink.id)).toEqual([piwo.id]);
+    expect(await deleteDrinkItem(localDb(), event.id, wino.id)).toEqual({ status: "deleted" });
+    expect(await deleteDrinkItem(localDb(), event.id, wino.id)).toEqual({ status: "not-found" });
+    expect(await updateDrinkItem(localDb(), event.id, wino.id, { quantity: 1 })).toEqual({ status: "not-found" });
+    expect(mine(await getDrinkItems(localDb(), event.id)).map((drink) => drink.id)).toEqual([piwo.id]);
   });
 
   it("never reaches the restaurant's view", async () => {
     expect(
-      await addDrinkItem(localPg(), event.id, { name: `Wódka ${tag}`, quantity: 1, unitPriceGrosze: 9_900 }),
+      await addDrinkItem(localDb(), event.id, { name: `Wódka ${tag}`, quantity: 1, unitPriceGrosze: 9_900 }),
     ).toEqual({
       status: "added",
     });
-    const view = JSON.stringify(await getRestaurantView(localPg(), event.id));
+    const view = JSON.stringify(await getRestaurantView(localDb(), event.id));
     expect(view).not.toContain(tag);
     expect(view).not.toContain("drink");
   });
@@ -111,7 +118,7 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
       }));
       await db`insert into public.drink_item ${db(rows, "event_id", "name", "quantity", "unit_price_grosze")}`;
     }
-    expect(await addDrinkItem(localPg(), event.id, { name: `Sok ${tag}`, quantity: 1, unitPriceGrosze: 900 })).toEqual({
+    expect(await addDrinkItem(localDb(), event.id, { name: `Sok ${tag}`, quantity: 1, unitPriceGrosze: 900 })).toEqual({
       status: "too-many",
     });
     await db`delete from public.drink_item where name like ${`Woda % ${tag}`}`;
@@ -132,7 +139,7 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
     ).toBeNull();
   });
 
-  it("gives browser roles nothing", async () => {
+  it.skipIf(!hasSupabaseRest)("gives browser roles nothing", async () => {
     for (const headers of [{}, { apikey: "anything" }] as Record<string, string>[]) {
       const rows = await fetch(`${restUrl}/drink_item?select=*`, { headers });
       if (rows.ok) {

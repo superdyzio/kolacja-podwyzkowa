@@ -13,7 +13,7 @@ export const GET: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  const memberships = await getMemberships(api.pg, api.staff.accountId);
+  const memberships = await getMemberships(api.db, api.staff.accountId);
   return jsonResponse({
     email: api.staff.email,
     displayName: api.staff.displayName,

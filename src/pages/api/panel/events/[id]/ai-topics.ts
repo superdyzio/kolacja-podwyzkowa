@@ -17,7 +17,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
     return api;
   }
   const board: AiTopicBoardDto = {
-    usage: await getAiTopicUsage(api.pg, api.event.id, locals.locale),
+    usage: await getAiTopicUsage(api.db, api.event.id, locals.locale),
     provider: getAiProviderStatus(locals.locale),
   };
   return jsonResponse(board);

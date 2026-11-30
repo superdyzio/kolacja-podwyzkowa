@@ -1,15 +1,16 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { maybeOne, one, rpcVoid } from "@/lib/sql";
 import {
   createTestEvent,
   createTestGuests,
   deleteTestGuests,
   hasLocalDb,
-  localDbEnv,
-  localPg,
+  hasSupabaseRest,
+  localDb,
   readGuessSettings,
   releaseTestEvent,
+  supabaseRestEnv,
   testTag,
   writeGuessSettings,
   type GuessSettings,
@@ -23,21 +24,19 @@ const MAX = 1_000_000_000;
 // intake check, and nothing for browser roles. Only the test's own guests are touched; the intake switch and the
 // correct amount (shared event state) are put back after every test.
 describe.skipIf(!hasLocalDb)("guess schema", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent;
   let original: GuessSettings;
   let restUrl: string;
   const guestIds: number[] = [];
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db);
     original = await readGuessSettings(db, event.id);
-    const env = localDbEnv();
-    if (!env) {
-      throw new Error("unreachable: suite is skipped without a local DB");
-    }
-    restUrl = `${env.url}/rest/v1`;
+    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
+    const rest = supabaseRestEnv();
+    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterEach(async () => {
@@ -172,7 +171,7 @@ describe.skipIf(!hasLocalDb)("guess schema", () => {
     await db`update public.event set correct_amount_grosze = ${MAX} where id = ${event.id}`;
   });
 
-  it("gives browser roles no guesses, no intake flag and no guest save", async () => {
+  it.skipIf(!hasSupabaseRest)("gives browser roles no guesses, no intake flag and no guest save", async () => {
     const [guest] = await guests(1);
     await insertGuess(guest, 424_242);
     const anonymousHeaders: Record<string, string>[] = [{}, { apikey: "anything" }];

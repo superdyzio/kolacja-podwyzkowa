@@ -1,17 +1,18 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { generateAccessKey, isWellFormedAccessKey } from "@/lib/access/keys";
 import { decideAccess, resolveAccess } from "@/lib/access/resolve";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, one, sqlState } from "@/lib/sql";
 import {
   createTestEvent,
   deleteTestGuests,
   hasLocalDb,
-  localDbEnv,
-  localPg,
+  hasSupabaseRest,
+  localDb,
   readGuestAccessEnabled,
   readGuestKeys,
   releaseTestEvent,
+  supabaseRestEnv,
   testTag,
   writeGuestAccessEnabled,
   type TestEvent,
@@ -24,7 +25,7 @@ const CHECK_VIOLATION = "23514";
 // paths only while guest access is on, and never another role's paths. Tests use their own guests and put the
 // shared guest-access switch back after every test.
 describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent;
   let originalEnabled = false;
   const tag = testTag();
@@ -40,7 +41,7 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
     );
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db);
     originalEnabled = await readGuestAccessEnabled(db, event.id);
     // Inserted without a key on purpose: the column default must provide one.
@@ -100,9 +101,9 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
   describe("access matrix", () => {
     it("denies a guest key while guest access is off", async () => {
       await writeGuestAccessEnabled(db, event.id, false);
-      expect(await resolveAccess(localPg(), "guest", keys[0])).toBeNull();
-      expect(await decideAccess(localPg(), `/g/${keys[0]}`)).toEqual({ kind: "denied", status: 404, isApi: false });
-      expect(await decideAccess(localPg(), `/api/g/${keys[0]}/state`)).toEqual({
+      expect(await resolveAccess(localDb(), "guest", keys[0])).toBeNull();
+      expect(await decideAccess(localDb(), `/g/${keys[0]}`)).toEqual({ kind: "denied", status: 404, isApi: false });
+      expect(await decideAccess(localDb(), `/api/g/${keys[0]}/state`)).toEqual({
         kind: "denied",
         status: 404,
         isApi: true,
@@ -111,7 +112,7 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
 
     it("grants the guest's own identity, and no keys, while guest access is on", async () => {
       await writeGuestAccessEnabled(db, event.id, true);
-      const access = await resolveAccess(localPg(), "guest", keys[0]);
+      const access = await resolveAccess(localDb(), "guest", keys[0]);
       expect(access).toEqual({
         role: "guest",
         // event-modules: a test event has the new-event defaults (AI topics and the guessing game off).
@@ -133,15 +134,15 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
       for (const key of [...keys, event.organizerKey, event.tvKey]) {
         expect(serialized).not.toContain(key);
       }
-      expect((await decideAccess(localPg(), `/g/${keys[1]}`)).kind).toBe("granted");
-      expect((await decideAccess(localPg(), `/api/g/${keys[1]}/state`)).kind).toBe("granted");
+      expect((await decideAccess(localDb(), `/g/${keys[1]}`)).kind).toBe("granted");
+      expect((await decideAccess(localDb(), `/api/g/${keys[1]}/state`)).kind).toBe("granted");
     });
 
     it("denies unknown and malformed guest keys and other roles' keys on guest paths", async () => {
       await writeGuestAccessEnabled(db, event.id, true);
       for (const key of [generateAccessKey(), "garbage", event.organizerKey, event.tvKey]) {
-        expect(await resolveAccess(localPg(), "guest", key)).toBeNull();
-        expect((await decideAccess(localPg(), `/g/${key}`)).kind).toBe("denied");
+        expect(await resolveAccess(localDb(), "guest", key)).toBeNull();
+        expect((await decideAccess(localDb(), `/g/${key}`)).kind).toBe("denied");
       }
     });
 
@@ -155,7 +156,7 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
         `/tv/${keys[0]}`,
         `/api/tv/${keys[0]}/seating`,
       ]) {
-        expect((await decideAccess(localPg(), path)).kind).toBe("denied");
+        expect((await decideAccess(localDb(), path)).kind).toBe("denied");
       }
     });
 
@@ -163,8 +164,8 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
       await writeGuestAccessEnabled(db, event.id, true);
       const replacement = generateAccessKey();
       await db`update public.guest set access_key = ${replacement} where id = ${ids[1]}`;
-      expect(await resolveAccess(localPg(), "guest", keys[1])).toBeNull();
-      expect((await resolveAccess(localPg(), "guest", replacement))?.role).toBe("guest");
+      expect(await resolveAccess(localDb(), "guest", keys[1])).toBeNull();
+      expect((await resolveAccess(localDb(), "guest", replacement))?.role).toBe("guest");
       keys[1] = replacement;
     });
 
@@ -177,28 +178,31 @@ describe.skipIf(!hasLocalDb)("guest keys and guest access", () => {
         `,
       );
       await deleteTestGuests(db, [data.id]);
-      expect(await resolveAccess(localPg(), "guest", data.access_key)).toBeNull();
+      expect(await resolveAccess(localDb(), "guest", data.access_key)).toBeNull();
     });
   });
 
   describe("public REST API", () => {
-    it("never serves guest keys or the guest-access switch to anonymous requests", async () => {
-      const env = localDbEnv();
-      if (!env) {
-        throw new Error("unreachable: suite is skipped without a local DB");
-      }
-      for (const headers of [{}, { apikey: "anything" }] as Record<string, string>[]) {
-        for (const path of ["guest?select=access_key", "event?select=guest_access_enabled"]) {
-          const response = await fetch(`${env.url}/rest/v1/${path}`, { headers });
-          const body = await response.text();
-          for (const key of keys) {
-            expect(body).not.toContain(key);
-          }
-          if (response.ok) {
-            expect(JSON.parse(body)).toEqual([]);
+    it.skipIf(!hasSupabaseRest)(
+      "never serves guest keys or the guest-access switch to anonymous requests",
+      async () => {
+        const env = supabaseRestEnv();
+        if (!env) {
+          throw new Error("unreachable: the probe is skipped without a local Supabase");
+        }
+        for (const headers of [{}, { apikey: "anything" }] as Record<string, string>[]) {
+          for (const path of ["guest?select=access_key", "event?select=guest_access_enabled"]) {
+            const response = await fetch(`${env.url}/rest/v1/${path}`, { headers });
+            const body = await response.text();
+            for (const key of keys) {
+              expect(body).not.toContain(key);
+            }
+            if (response.ok) {
+              expect(JSON.parse(body)).toEqual([]);
+            }
           }
         }
-      }
-    });
+      },
+    );
   });
 });

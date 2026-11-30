@@ -9,12 +9,13 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
-    // Loads .env (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, DATABASE_URL) so integration tests can reach the local DB.
+    // Loads .env (DATABASE_URL; SUPABASE_URL only for the REST probes, until phase 4) so integration tests can reach the
+    // local DB.
     env: loadEnv(mode, process.cwd(), ""),
     // no-ai-network: blocks every request to the Anthropic API, tests never make a paid AI call (S-08).
-    // local-pg: ends the file's postgres.js pool (localPg()) after each test file.
+    // local-pg: ends the file's postgres.js pool (localDb()) after each test file.
     setupFiles: ["./tests/setup/no-ai-network.ts", "./tests/setup/local-pg.ts"],
-    // Integration tests share the singleton event row; run files one after another.
+    // Integration tests share one local database (some of them count platform-wide rows); run files one after another.
     fileParallelism: false,
   },
 }));

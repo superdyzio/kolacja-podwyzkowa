@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "astro/zod";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import type { PurgeResultDto, RetentionDryRunResultDto, RetentionJobResultDto } from "@/types";
 import { listExpiredGuestDataEvents, purgeEventGuestData } from "./service";
 
@@ -149,7 +149,7 @@ export function describeRetentionDryRun(result: RetentionDryRunResultDto): strin
 // The route's run against the database with the server's clock: every restaurant (switched-off ones too — retention
 // does not pause), templates never (the DB functions exclude them). `restaurantId` narrows it for tests only.
 export async function runGuestRetentionJob(
-  db: PgClient,
+  db: DbClient,
   now: Date,
   options: { restaurantId?: number; budgetMs?: number; batch?: number; elapsedMs?: () => number } = {},
 ): Promise<RetentionJobResultDto> {
@@ -169,7 +169,7 @@ export async function runGuestRetentionJob(
 
 // The route's self-check against the database with the server's clock: what tonight's run would purge, nothing deleted.
 export async function runGuestRetentionDryRun(
-  db: PgClient,
+  db: DbClient,
   now: Date,
   options: { restaurantId?: number; limit?: number } = {},
 ): Promise<RetentionDryRunResultDto> {

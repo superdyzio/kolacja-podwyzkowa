@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { getDrinkItems } from "./drinks-service";
 
 // A client whose every query fails with the given error (getDrinkItems: one tagged-template query).
-function failingDb(error: { code: string; message: string }): PgClient {
+function failingDb(error: { code: string; message: string }): DbClient {
   const query = () => Promise.reject(Object.assign(new Error(error.message), { code: error.code }));
-  return query as unknown as PgClient;
+  return query as unknown as DbClient;
 }
 
 describe("getDrinkItems (bill-drinks)", () => {

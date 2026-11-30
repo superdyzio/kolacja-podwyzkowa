@@ -24,7 +24,7 @@ export const GET: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  return jsonResponse(await getOrderBoard(api.pg, api.access.event.id));
+  return jsonResponse(await getOrderBoard(api.db, api.access.event.id));
 };
 
 export const POST: APIRoute = async ({ locals, request }) => {
@@ -42,7 +42,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
   }
   // menu-catalog-courses (S-16): while the event has a menu, a line must be one of its items (its spelling, course
   // and catalog item); without one, free text as before.
-  const menu = await getAvailableMenu(api.pg, api.access.event.id);
+  const menu = await getAvailableMenu(api.db, api.access.event.id);
   const item = findMenuItem(menu, input.value.name);
   if (menu.length > 0 && !item) {
     return jsonError(400, menuMessages(locals.locale).notOnMenu);
@@ -50,8 +50,8 @@ export const POST: APIRoute = async ({ locals, request }) => {
   const name = item?.name ?? input.value.name;
   // client-restaurant-split (FR-027): the price is the venue's — the newest of that name in the event, else the
   // menu's price (menu-catalog-courses), else 0.
-  const unitPriceGrosze = await priceForNewLine(api.pg, api.access.event.id, "dish", name, item?.priceGrosze ?? 0);
-  const result = await addOrderItem(api.pg, api.access.event.id, {
+  const unitPriceGrosze = await priceForNewLine(api.db, api.access.event.id, "dish", name, item?.priceGrosze ?? 0);
+  const result = await addOrderItem(api.db, api.access.event.id, {
     ...input.value,
     name,
     unitPriceGrosze,
@@ -64,6 +64,6 @@ export const POST: APIRoute = async ({ locals, request }) => {
     case "place-gone":
       return jsonError(409, orderMessages(locals.locale).placeGone);
     case "added":
-      return jsonResponse(await getOrderBoard(api.pg, api.access.event.id), 201);
+      return jsonResponse(await getOrderBoard(api.db, api.access.event.id), 201);
   }
 };

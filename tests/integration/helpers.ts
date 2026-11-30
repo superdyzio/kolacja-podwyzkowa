@@ -1,46 +1,31 @@
 import { createEvent, createRestaurant } from "@/lib/event";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { maybeOne, one } from "@/lib/sql";
-import { createServiceClient, type DbClient } from "@/lib/supabase-client";
-import { localPg } from "./local-pg";
+import { localDb } from "./local-pg";
 
-// Integration tests run only against a LOCAL Supabase (127.0.0.1 / localhost) so they can never touch a hosted
-// database, even if .env points at one. Without local credentials they are skipped (e.g. in the CI lint job).
+// Integration tests run only against a LOCAL database (DATABASE_URL on 127.0.0.1 / localhost) so they can never touch
+// a hosted one, even if .env points at one. Without it they are skipped (e.g. in the CI lint job). The client is the
+// postgres.js pool of tests/integration/local-pg.ts (one per test file, closed after it).
+export { hasLocalDb, localDb } from "./local-pg";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
 
-export interface LocalDbEnv {
-  url: string;
-  serviceRoleKey: string;
-}
-
-export function localDbEnv(): LocalDbEnv | null {
+// The local Supabase stack's public REST API (PostgREST), only for the probes that prove the browser roles (anonymous
+// requests) get nothing: its URL when SUPABASE_URL points at 127.0.0.1 / localhost, else null and those probes skip.
+// Removed in phase 4 with Supabase (privileges.test.ts checks the grants instead).
+export function supabaseRestEnv(): { url: string } | null {
   const url = process.env.SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceRoleKey) {
+  if (!url) {
     return null;
   }
   try {
-    return LOCAL_HOSTS.has(new URL(url).hostname) ? { url, serviceRoleKey } : null;
+    return LOCAL_HOSTS.has(new URL(url).hostname) ? { url } : null;
   } catch {
     return null;
   }
 }
 
-export const hasLocalDb = localDbEnv() !== null;
-
-export function localDb(): DbClient {
-  const env = localDbEnv();
-  if (!env) {
-    throw new Error(
-      "Brak lokalnej bazy: ustaw SUPABASE_URL (127.0.0.1) i SUPABASE_SERVICE_ROLE_KEY (npm run env:local).",
-    );
-  }
-  return createServiceClient(env.url, env.serviceRoleKey);
-}
-
-// own-postgres: the postgres.js client over DATABASE_URL (local only, one pool per test file, closed after it).
-export { hasLocalPg, localPg } from "./local-pg";
+export const hasSupabaseRest = supabaseRestEnv() !== null;
 
 // multi-tenant-events: every test file works on its OWN restaurant and event (never on events that were already in
 // the DB, which may be real data) and deletes them afterwards; every row of the event goes with it (ON DELETE CASCADE).
@@ -54,10 +39,10 @@ export interface TestEvent {
 }
 
 export async function readEventKeys(
-  _db: DbClient | PgClient,
+  _db: DbClient,
   eventId: number,
 ): Promise<{ name: string; organizerKey: string; tvKey: string; restaurantKey: string }> {
-  const db = localPg();
+  const db = localDb();
   const data = one(
     await db<{ name: string; organizer_key: string; tv_key: string; restaurant_key: string }[]>`
       select name, organizer_key, tv_key, restaurant_key from public.event where id = ${eventId}
@@ -72,11 +57,11 @@ export async function readEventKeys(
 }
 
 // A fresh restaurant with one event (with the starter questions, like every new event); remove with
-// releaseTestEvent(). Created through event.ts on localPg().
-export async function createTestEvent(_db: DbClient | PgClient, label = "test"): Promise<TestEvent> {
+// releaseTestEvent(). Created through event.ts on localDb().
+export async function createTestEvent(_db: DbClient, label = "test"): Promise<TestEvent> {
   const tag = testTag();
-  const restaurant = await createRestaurant(localPg(), `Restauracja ${label} ${tag}`);
-  const result = await createEvent(localPg(), { restaurantId: restaurant.id, name: `Wydarzenie ${label} ${tag}` });
+  const restaurant = await createRestaurant(localDb(), `Restauracja ${label} ${tag}`);
+  const result = await createEvent(localDb(), { restaurantId: restaurant.id, name: `Wydarzenie ${label} ${tag}` });
   if (result.status !== "created") {
     throw new Error("Nie udało się utworzyć testowego wydarzenia.");
   }
@@ -84,11 +69,11 @@ export async function createTestEvent(_db: DbClient | PgClient, label = "test"):
 }
 
 // Deletes the test's event (everything in it cascades) and then its restaurant.
-export async function releaseTestEvent(_db: DbClient | PgClient, event: TestEvent | undefined): Promise<void> {
+export async function releaseTestEvent(_db: DbClient, event: TestEvent | undefined): Promise<void> {
   if (!event) {
     return;
   }
-  const db = localPg();
+  const db = localDb();
   await db`delete from public.event where id = ${event.id}`;
   await db`delete from public.restaurant where id = ${event.restaurantId}`;
 }
@@ -100,21 +85,21 @@ export function testTag(): string {
 }
 
 // Deletes only the given rooms (rows a test created itself); their tables go with them (ON DELETE CASCADE).
-export async function deleteTestRooms(_db: DbClient | PgClient, ids: readonly number[]): Promise<void> {
+export async function deleteTestRooms(_db: DbClient, ids: readonly number[]): Promise<void> {
   if (ids.length === 0) {
     return;
   }
-  await localPg()`delete from public.venue_room where id = any(${[...ids]})`;
+  await localDb()`delete from public.venue_room where id = any(${[...ids]})`;
 }
 
 // The venue plan is one per event: a test may upload one only when none exists (it would overwrite another test's).
-export async function planExists(_db: DbClient | PgClient, eventId: number): Promise<boolean> {
-  const rows = await localPg()`select event_id from public.venue_plan where event_id = ${eventId}`;
+export async function planExists(_db: DbClient, eventId: number): Promise<boolean> {
+  const rows = await localDb()`select event_id from public.venue_plan where event_id = ${eventId}`;
   return maybeOne(rows) !== null;
 }
 
-export async function deleteTestPlan(_db: DbClient | PgClient, eventId: number): Promise<void> {
-  await localPg()`delete from public.venue_plan where event_id = ${eventId}`;
+export async function deleteTestPlan(_db: DbClient, eventId: number): Promise<void> {
+  await localDb()`delete from public.venue_plan where event_id = ${eventId}`;
 }
 
 // A valid 1×1 PNG (68 bytes).
@@ -124,24 +109,24 @@ export const TINY_PNG = Uint8Array.from(
 );
 
 // Deletes only the given guests (rows a test created itself). Groups that drop below 2 members dissolve on their own.
-export async function deleteTestGuests(_db: DbClient | PgClient, ids: readonly number[]): Promise<void> {
+export async function deleteTestGuests(_db: DbClient, ids: readonly number[]): Promise<void> {
   if (ids.length === 0) {
     return;
   }
-  await localPg()`delete from public.guest where id = any(${[...ids]})`;
+  await localDb()`delete from public.guest where id = any(${[...ids]})`;
 }
 
 // Deletes only the given seating snapshots (ones a test published itself); their tables and seats go with them.
-export async function deleteTestSnapshots(_db: DbClient | PgClient, ids: readonly number[]): Promise<void> {
+export async function deleteTestSnapshots(_db: DbClient, ids: readonly number[]): Promise<void> {
   if (ids.length === 0) {
     return;
   }
-  await localPg()`delete from public.seating_snapshot where id = any(${[...ids]})`;
+  await localDb()`delete from public.seating_snapshot where id = any(${[...ids]})`;
 }
 
-export async function countSnapshots(_db: DbClient | PgClient, eventId: number): Promise<number> {
+export async function countSnapshots(_db: DbClient, eventId: number): Promise<number> {
   const row = one(
-    await localPg()<{ count: number }[]>`
+    await localDb()<{ count: number }[]>`
       select count(*) as count from public.seating_snapshot where event_id = ${eventId}
     `,
   );
@@ -158,13 +143,13 @@ export interface TestSeating {
 }
 
 export async function createTestSeating(
-  _db: DbClient | PgClient,
+  _db: DbClient,
   eventId: number,
   tag: string,
   tables: { seatCount: number; shape: "round" | "rectangular" }[],
   guestCount: number,
 ): Promise<TestSeating> {
-  const db = localPg();
+  const db = localDb();
   const room = one(
     await db<{ id: number }[]>`
       insert into public.venue_room (event_id, name) values (${eventId}, ${`Sala ${tag}`}) returning id
@@ -209,7 +194,7 @@ async function insertGuests(
   if (names.length === 0) {
     return [];
   }
-  const db = localPg();
+  const db = localDb();
   const rows = await db<{ id: number; display_name: string }[]>`
     insert into public.guest ${db(names.map((display_name) => ({ event_id: eventId, display_name })))}
     returning id, display_name
@@ -218,7 +203,7 @@ async function insertGuests(
 }
 
 // Removes what createTestSeating() made (seat rows go with their guests and tables).
-export async function cleanupTestSeating(db: DbClient | PgClient, seating: TestSeating | null): Promise<void> {
+export async function cleanupTestSeating(db: DbClient, seating: TestSeating | null): Promise<void> {
   if (!seating) {
     return;
   }
@@ -227,26 +212,22 @@ export async function cleanupTestSeating(db: DbClient | PgClient, seating: TestS
 }
 
 // The guest-access switch (S-05) is shared event state: tests read it first and put it back afterwards.
-export async function readGuestAccessEnabled(_db: DbClient | PgClient, eventId: number): Promise<boolean> {
+export async function readGuestAccessEnabled(_db: DbClient, eventId: number): Promise<boolean> {
   const data = one(
-    await localPg()<{ guest_access_enabled: boolean }[]>`
+    await localDb()<{ guest_access_enabled: boolean }[]>`
       select guest_access_enabled from public.event where id = ${eventId}
     `,
   );
   return data.guest_access_enabled;
 }
 
-export async function writeGuestAccessEnabled(
-  _db: DbClient | PgClient,
-  eventId: number,
-  enabled: boolean,
-): Promise<void> {
-  await localPg()`update public.event set guest_access_enabled = ${enabled} where id = ${eventId}`;
+export async function writeGuestAccessEnabled(_db: DbClient, eventId: number, enabled: boolean): Promise<void> {
+  await localDb()`update public.event set guest_access_enabled = ${enabled} where id = ${eventId}`;
 }
 
 // Personal link keys of the given guests (S-05), by guest id.
-export async function readGuestKeys(_db: DbClient | PgClient, ids: readonly number[]): Promise<Map<number, string>> {
-  const rows = await localPg()<{ id: number; access_key: string }[]>`
+export async function readGuestKeys(_db: DbClient, ids: readonly number[]): Promise<Map<number, string>> {
+  const rows = await localDb()<{ id: number; access_key: string }[]>`
     select id, access_key from public.guest where id = any(${[...ids]})
   `;
   return new Map(rows.map((row) => [row.id, row.access_key]));
@@ -259,21 +240,17 @@ export interface GuessSettings {
   correctAmountGrosze: number | null;
 }
 
-export async function readGuessSettings(_db: DbClient | PgClient, eventId: number): Promise<GuessSettings> {
+export async function readGuessSettings(_db: DbClient, eventId: number): Promise<GuessSettings> {
   const data = one(
-    await localPg()<{ guess_intake_open: boolean; correct_amount_grosze: number | null }[]>`
+    await localDb()<{ guess_intake_open: boolean; correct_amount_grosze: number | null }[]>`
       select guess_intake_open, correct_amount_grosze from public.event where id = ${eventId}
     `,
   );
   return { intakeOpen: data.guess_intake_open, correctAmountGrosze: data.correct_amount_grosze };
 }
 
-export async function writeGuessSettings(
-  _db: DbClient | PgClient,
-  eventId: number,
-  settings: GuessSettings,
-): Promise<void> {
-  await localPg()`
+export async function writeGuessSettings(_db: DbClient, eventId: number, settings: GuessSettings): Promise<void> {
+  await localDb()`
     update public.event
       set guess_intake_open = ${settings.intakeOpen}, correct_amount_grosze = ${settings.correctAmountGrosze}
       where id = ${eventId}
@@ -282,7 +259,7 @@ export async function writeGuessSettings(
 
 // Guests created for one test (tagged names, in this order); remove with deleteTestGuests().
 export async function createTestGuests(
-  _db: DbClient | PgClient,
+  _db: DbClient,
   eventId: number,
   tag: string,
   count: number,
@@ -294,9 +271,9 @@ export async function createTestGuests(
 }
 
 // Deletes only the given questions (rows a test created itself, S-07); the event's real questions stay.
-export async function deleteTestQuestions(_db: DbClient | PgClient, ids: readonly number[]): Promise<void> {
+export async function deleteTestQuestions(_db: DbClient, ids: readonly number[]): Promise<void> {
   if (ids.length === 0) {
     return;
   }
-  await localPg()`delete from public.question where id = any(${[...ids]})`;
+  await localDb()`delete from public.question where id = any(${[...ids]})`;
 }

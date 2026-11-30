@@ -34,19 +34,19 @@ export const POST: APIRoute = async ({ locals, request }) => {
   // client-restaurant-split (FR-027): the price is the venue's — the newest of that name in the event, else 0.
   // menu-catalog-courses (S-16): a drink on the event's menu seeds the price of a name the bill does not have yet.
   const menuDrink = findMenuItem(
-    (await getAvailableMenu(api.pg, api.access.event.id)).filter((item) => item.course === "drinks"),
+    (await getAvailableMenu(api.db, api.access.event.id)).filter((item) => item.course === "drinks"),
     input.value.name,
   );
   const unitPriceGrosze = await priceForNewLine(
-    api.pg,
+    api.db,
     api.access.event.id,
     "drink",
     input.value.name,
     menuDrink?.priceGrosze ?? 0,
   );
-  const result = await addDrinkItem(api.pg, api.access.event.id, { ...input.value, unitPriceGrosze });
+  const result = await addDrinkItem(api.db, api.access.event.id, { ...input.value, unitPriceGrosze });
   if (result.status === "too-many") {
     return jsonError(409, tooManyDrinksMessage(locals.locale));
   }
-  return jsonResponse(await getOrderBoard(api.pg, api.access.event.id), 201);
+  return jsonResponse(await getOrderBoard(api.db, api.access.event.id), 201);
 };

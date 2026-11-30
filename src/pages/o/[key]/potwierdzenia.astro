@@ -6,7 +6,7 @@ import { OfflineSync } from "@/components/offline/OfflineSync";
 import { RsvpManager } from "@/components/rsvp/RsvpManager";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, organizerPath } from "@/lib/access";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getRsvpBoard, rsvpMessages } from "@/lib/rsvp";
 
 // The client's RSVP page (guest-rsvp-menu, S-25; FR-039, US-07): the deadline guests answer by, the dishes they pick
@@ -16,7 +16,7 @@ import { getRsvpBoard, rsvpMessages } from "@/lib/rsvp";
 const locale = Astro.locals.locale;
 const t = rsvpMessages(locale);
 const access = accessFor(Astro.locals, "organizer");
-const db = access ? getPg() : null;
+const db = access ? getDb() : null;
 const board = access && db ? await getRsvpBoard(db, access.event.id, new Date()) : null;
 if (!access || !db || !board) {
   Astro.response.status = 404;

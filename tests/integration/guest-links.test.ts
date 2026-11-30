@@ -10,8 +10,8 @@ import {
   setGuestAccess,
 } from "@/lib/guest-links";
 import { deleteGuest, updateGuest } from "@/lib/guests";
+import type { DbClient } from "@/lib/postgres-client";
 import { publishSeating, seatGuest } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
 import {
   createTestEvent,
   cleanupTestSeating,
@@ -19,7 +19,6 @@ import {
   deleteTestSnapshots,
   hasLocalDb,
   localDb,
-  localPg,
   readGuestAccessEnabled,
   readGuestKeys,
   releaseTestEvent,
@@ -67,7 +66,7 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
   }
 
   async function publish(): Promise<number> {
-    const result = await publishSeating(localPg(), event.id);
+    const result = await publishSeating(localDb(), event.id);
     if (result.status === "published") {
       createdSnapshots.push(result.snapshotId);
     }
@@ -76,7 +75,7 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
 
   it("lists every guest's link in alphabetical order with the switch", async () => {
     const { g1, g2, g3, n1 } = await setup();
-    const links = await getGuestLinks(localPg(), event.id);
+    const links = await getGuestLinks(localDb(), event.id);
     expect(links.enabled).toBe(originalEnabled);
     const mine = links.guests.filter((guest) => [g1, g2, g3].includes(guest.id));
     expect(mine.map((guest) => guest.id)).toEqual([g1, g2, g3]);
@@ -92,12 +91,12 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
   });
 
   it("turns guest access on and off", async () => {
-    expect((await setGuestAccess(localPg(), event.id, true)).enabled).toBe(true);
+    expect((await setGuestAccess(localDb(), event.id, true)).enabled).toBe(true);
     expect(await readGuestAccessEnabled(db, event.id)).toBe(true);
-    expect(await getGuestAccessEnabled(localPg(), event.id)).toBe(true);
-    expect((await setGuestAccess(localPg(), event.id, false)).enabled).toBe(false);
+    expect(await getGuestAccessEnabled(localDb(), event.id)).toBe(true);
+    expect((await setGuestAccess(localDb(), event.id, false)).enabled).toBe(false);
     expect(await readGuestAccessEnabled(db, event.id)).toBe(false);
-    expect(await getGuestAccessEnabled(localPg(), event.id)).toBe(false);
+    expect(await getGuestAccessEnabled(localDb(), event.id)).toBe(false);
   });
 
   it("revokes a link by issuing a new key; the old one stops working at once", async () => {
@@ -105,16 +104,16 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
     await writeGuestAccessEnabled(db, event.id, true);
     const before = await readGuestKeys(db, [g1, g2]);
     const oldKey = before.get(g1) ?? "";
-    expect((await resolveAccess(localPg(), "guest", oldKey))?.role).toBe("guest");
+    expect((await resolveAccess(localDb(), "guest", oldKey))?.role).toBe("guest");
 
-    const result = await revokeGuestKey(localPg(), event.id, g1);
+    const result = await revokeGuestKey(localDb(), event.id, g1);
     if (result.status !== "revoked") {
       throw new Error("expected revoked");
     }
     expect(isWellFormedAccessKey(result.key)).toBe(true);
     expect(result.key).not.toBe(oldKey);
-    expect(await resolveAccess(localPg(), "guest", oldKey)).toBeNull();
-    expect(await resolveAccess(localPg(), "guest", result.key)).toMatchObject({ role: "guest", guest: { id: g1 } });
+    expect(await resolveAccess(localDb(), "guest", oldKey)).toBeNull();
+    expect(await resolveAccess(localDb(), "guest", result.key)).toMatchObject({ role: "guest", guest: { id: g1 } });
 
     const after = await readGuestKeys(db, [g1, g2]);
     expect(after.get(g1)).toBe(result.key);
@@ -122,15 +121,15 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
   });
 
   it("does not revoke an unknown guest", async () => {
-    expect(await revokeGuestKey(localPg(), event.id, UNKNOWN_ID)).toEqual({ status: "not-found" });
+    expect(await revokeGuestKey(localDb(), event.id, UNKNOWN_ID)).toEqual({ status: "not-found" });
   });
 
   it("shows the guest's seat from the latest PUBLISHED arrangement only", async () => {
     const { s, t1, g1, g2, n1, n2 } = await setup();
-    await seatGuest(localPg(), event.id, g1, t1, 2);
+    await seatGuest(localDb(), event.id, g1, t1, 2);
     await publish();
 
-    const seated = await getGuestState(localPg(), event.id, { id: g1, displayName: n1 });
+    const seated = await getGuestState(localDb(), event.id, { id: g1, displayName: n1 });
     expect(seated).toMatchObject({
       name: n1,
       status: "seated",
@@ -142,18 +141,18 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
         seatCount: 6,
       },
     });
-    expect(await getGuestState(localPg(), event.id, { id: g2, displayName: n2 })).toMatchObject({
+    expect(await getGuestState(localDb(), event.id, { id: g2, displayName: n2 })).toMatchObject({
       status: "unseated",
       seat: null,
     });
 
     // An unpublished move changes nothing for the guest.
-    await seatGuest(localPg(), event.id, g1, t1, 5);
-    expect((await getGuestState(localPg(), event.id, { id: g1, displayName: n1 })).seat?.seat).toBe(2);
+    await seatGuest(localDb(), event.id, g1, t1, 5);
+    expect((await getGuestState(localDb(), event.id, { id: g1, displayName: n1 })).seat?.seat).toBe(2);
 
     // The next publish does.
     await publish();
-    expect((await getGuestState(localPg(), event.id, { id: g1, displayName: n1 })).seat?.seat).toBe(5);
+    expect((await getGuestState(localDb(), event.id, { id: g1, displayName: n1 })).seat?.seat).toBe(5);
   });
 
   it("lists who else sits at the guest's table in the same published snapshot, neighbours marked", async () => {
@@ -171,40 +170,40 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
     const [t1, t2] = seating.tableIds;
     const [g1, g2, g3, g4] = seating.guestIds;
     const [n1, n2, n3, n4] = seating.guestNames;
-    await seatGuest(localPg(), event.id, g1, t1, 2);
-    await seatGuest(localPg(), event.id, g2, t1, 1);
-    await seatGuest(localPg(), event.id, g3, t1, 5);
-    await seatGuest(localPg(), event.id, g4, t2, 1);
+    await seatGuest(localDb(), event.id, g1, t1, 2);
+    await seatGuest(localDb(), event.id, g2, t1, 1);
+    await seatGuest(localDb(), event.id, g3, t1, 5);
+    await seatGuest(localDb(), event.id, g4, t2, 1);
     await publish();
 
     const expected = [
       { seat: 1, name: n2, relation: "side" },
       { seat: 5, name: n3, relation: "opposite" },
     ];
-    expect((await getGuestState(localPg(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual(expected);
-    expect((await getGuestState(localPg(), event.id, { id: g3, displayName: n3 })).seat?.tablemates).toEqual([
+    expect((await getGuestState(localDb(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual(expected);
+    expect((await getGuestState(localDb(), event.id, { id: g3, displayName: n3 })).seat?.tablemates).toEqual([
       { seat: 1, name: n2, relation: null },
       { seat: 2, name: n1, relation: "opposite" },
     ]);
     // Another table's guests never show up.
-    expect((await getGuestState(localPg(), event.id, { id: g4, displayName: n4 })).seat?.tablemates).toEqual([]);
+    expect((await getGuestState(localDb(), event.id, { id: g4, displayName: n4 })).seat?.tablemates).toEqual([]);
 
     // An unpublished move changes nothing.
-    await seatGuest(localPg(), event.id, g3, t1, 6);
-    expect((await getGuestState(localPg(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual(expected);
+    await seatGuest(localDb(), event.id, g3, t1, 6);
+    expect((await getGuestState(localDb(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual(expected);
     // guest-erasure: a guest deleted after the publish leaves it at once (their seat is empty, no republish).
-    await deleteGuest(localPg(), event.id, g2);
-    expect((await getGuestState(localPg(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual([
+    await deleteGuest(localDb(), event.id, g2);
+    expect((await getGuestState(localDb(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual([
       { seat: 5, name: n3, relation: "opposite" },
     ]);
   });
 
   it("leaves absent guests out (they are not in the snapshot)", async () => {
     const { t1, g1, n1 } = await setup();
-    await seatGuest(localPg(), event.id, g1, t1, 1);
-    await updateGuest(localPg(), event.id, g1, { isAbsent: true });
+    await seatGuest(localDb(), event.id, g1, t1, 1);
+    await updateGuest(localDb(), event.id, g1, { isAbsent: true });
     await publish();
-    expect(await getGuestState(localPg(), event.id, { id: g1, displayName: n1 })).toMatchObject({
+    expect(await getGuestState(localDb(), event.id, { id: g1, displayName: n1 })).toMatchObject({
       status: "unseated",
       seat: null,
     });
@@ -212,22 +211,22 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
 
   it("keeps the polling token until a publish or a rename", async () => {
     const { t1, g1, n1 } = await setup();
-    await seatGuest(localPg(), event.id, g1, t1, 3);
+    await seatGuest(localDb(), event.id, g1, t1, 3);
     await publish();
     const guest = { id: g1, displayName: n1 };
-    const state = await getGuestState(localPg(), event.id, guest);
-    expect(await getGuestStateVersion(localPg(), event.id, guest)).toBe(state.version);
+    const state = await getGuestState(localDb(), event.id, guest);
+    expect(await getGuestStateVersion(localDb(), event.id, guest)).toBe(state.version);
 
-    await seatGuest(localPg(), event.id, g1, t1, 4);
-    expect(await getGuestStateVersion(localPg(), event.id, guest)).toBe(state.version);
-    expect(await getGuestStateVersion(localPg(), event.id, { ...guest, displayName: `${n1} K.` })).not.toBe(
+    await seatGuest(localDb(), event.id, g1, t1, 4);
+    expect(await getGuestStateVersion(localDb(), event.id, guest)).toBe(state.version);
+    expect(await getGuestStateVersion(localDb(), event.id, { ...guest, displayName: `${n1} K.` })).not.toBe(
       state.version,
     );
 
     await publish();
-    expect(await getGuestStateVersion(localPg(), event.id, guest)).not.toBe(state.version);
-    expect((await getGuestState(localPg(), event.id, guest)).version).toBe(
-      await getGuestStateVersion(localPg(), event.id, guest),
+    expect(await getGuestStateVersion(localDb(), event.id, guest)).not.toBe(state.version);
+    expect((await getGuestState(localDb(), event.id, guest)).version).toBe(
+      await getGuestStateVersion(localDb(), event.id, guest),
     );
   });
 });

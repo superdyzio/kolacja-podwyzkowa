@@ -33,7 +33,7 @@ async function cardAnswer(api: Awaited<ReturnType<typeof panelEventApi>>, locals
   if (api instanceof Response) {
     return api;
   }
-  const card = await getEventCard(api.pg, api.event.restaurantId, api.event.id, new Date());
+  const card = await getEventCard(api.db, api.event.restaurantId, api.event.id, new Date());
   if (!card) {
     return denied(locals);
   }
@@ -46,7 +46,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response || !api.support) {
     return cardAnswer(api, locals);
   }
-  const card = await getEventCard(api.pg, api.event.restaurantId, api.event.id, new Date());
+  const card = await getEventCard(api.db, api.event.restaurantId, api.event.id, new Date());
   if (!card) {
     return denied(locals);
   }
@@ -68,7 +68,7 @@ export const PATCH: APIRoute = async ({ request, locals, params }) => {
     return jsonError(400, eventInputProblemText(input.problem, locals.locale));
   }
   if (input.value.date !== undefined) {
-    const warning = await dateChangePurgesGuestData(api.pg, api.event.id, input.value.date, new Date());
+    const warning = await dateChangePurgesGuestData(api.db, api.event.id, input.value.date, new Date());
     if (warning) {
       const text = privacyMessages(locals.locale).dateWouldPurge(
         formatEventDate(warning.deleteAfter, locals.locale),
@@ -82,7 +82,7 @@ export const PATCH: APIRoute = async ({ request, locals, params }) => {
     ...(body.data.archived === undefined ? {} : { archived: body.data.archived }),
     ...(body.data.venueLeads === undefined ? {} : { venueLeads: body.data.venueLeads }),
   };
-  if ((await updateEvent(api.pg, api.event.restaurantId, api.event.id, patch)) === "not-found") {
+  if ((await updateEvent(api.db, api.event.restaurantId, api.event.id, patch)) === "not-found") {
     return denied(locals);
   }
   return cardAnswer(api, locals);
@@ -93,7 +93,7 @@ export const DELETE: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  if ((await deleteEvent(api.pg, api.event.restaurantId, api.event.id)) === "not-found") {
+  if ((await deleteEvent(api.db, api.event.restaurantId, api.event.id)) === "not-found") {
     return denied(locals);
   }
   return jsonResponse({ deleted: true, restaurantId: api.event.restaurantId });

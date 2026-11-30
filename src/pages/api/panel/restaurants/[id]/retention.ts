@@ -45,10 +45,10 @@ export const GET: APIRoute = async ({ locals, params, url }) => {
         privacyMessages(locals.locale).daysRange(MIN_GUEST_RETENTION_DAYS, MAX_GUEST_RETENTION_DAYS),
       );
     }
-    const preview = await previewRetentionChange(api.pg, api.restaurant.id, days.days, new Date());
+    const preview = await previewRetentionChange(api.db, api.restaurant.id, days.days, new Date());
     return preview ? jsonResponse(preview) : denied(locals);
   }
-  const settings = await getRestaurantRetention(api.pg, api.restaurant.id);
+  const settings = await getRestaurantRetention(api.db, api.restaurant.id);
   return settings ? jsonResponse(settings) : denied(locals);
 };
 
@@ -65,9 +65,9 @@ export const PATCH: APIRoute = async ({ locals, params, request }) => {
   if (!days.ok) {
     return jsonError(400, privacyMessages(locals.locale).daysRange(MIN_GUEST_RETENTION_DAYS, MAX_GUEST_RETENTION_DAYS));
   }
-  if ((await setRestaurantRetention(api.pg, api.restaurant.id, days.days)) === "not-found") {
+  if ((await setRestaurantRetention(api.db, api.restaurant.id, days.days)) === "not-found") {
     return denied(locals);
   }
-  const settings = await getRestaurantRetention(api.pg, api.restaurant.id);
+  const settings = await getRestaurantRetention(api.db, api.restaurant.id);
   return settings ? jsonResponse(settings) : denied(locals);
 };

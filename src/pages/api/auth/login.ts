@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { formField, login, LOGIN_PATH, logout, PANEL_PATH, readFormBody, seeOther, sessionCookie } from "@/lib/auth";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { httpMessages, jsonError } from "@/lib/http";
 
 export const prerender = false;
@@ -15,7 +15,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
   if (form === "too-large") {
     return jsonError(413, httpMessages(locals.locale).tooLarge);
   }
-  const db = getPg();
+  const db = getDb();
   if (!db) {
     return seeOther(`${LOGIN_PATH}?blad=baza`);
   }

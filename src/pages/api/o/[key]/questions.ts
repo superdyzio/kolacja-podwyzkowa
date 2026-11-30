@@ -27,7 +27,7 @@ export const GET: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  return jsonResponse(await getQuestionList(api.pg, api.access.event.id));
+  return jsonResponse(await getQuestionList(api.db, api.access.event.id));
 };
 
 export const POST: APIRoute = async ({ locals, request }) => {
@@ -46,7 +46,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
   }
 
   const result = await addQuestions(
-    api.pg,
+    api.db,
     api.access.event.id,
     body.data.category,
     parsed.items.map((item) => item.text),
@@ -64,7 +64,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
   const answer: QuestionPasteResultDto = {
     added: result.added.length,
     skipped: [...parsed.skipped, ...duplicates].sort((a, b) => a.line - b.line),
-    ...(await getQuestionList(api.pg, api.access.event.id)),
+    ...(await getQuestionList(api.db, api.access.event.id)),
   };
   return jsonResponse(answer, answer.added > 0 ? 201 : 200);
 };

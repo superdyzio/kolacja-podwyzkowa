@@ -1,6 +1,6 @@
 import type { StaffSession } from "@/lib/auth/types";
 import { isModuleKey } from "@/lib/modules/rules";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, rpcRows, rpcValue } from "@/lib/sql";
 import type { SupportAccessDto, SupportGrantDto, SupportLogDto, SupportLogEntryDto, SupportLogKind } from "@/types";
 import { loggedPath, SUPPORT_LOG_LIMIT, SUPPORT_MINUTES, supportStartPath } from "./rules";
@@ -34,7 +34,7 @@ interface BeginSupportRow {
 // restaurant are one `not-found` (the route's identical 404). The reason must already be normalized
 // (parseSupportReason).
 export async function beginSupport(
-  db: PgClient,
+  db: DbClient,
   session: Pick<StaffSession, "sessionId">,
   restaurantId: number,
   reason: string,
@@ -93,7 +93,7 @@ interface RecordSupportRow {
 // access is logged (method, path, the event's name) and the restaurant (event) returned; else null and NOTHING is
 // written. Throws on any database error — never treat a failed log write as a pass.
 export async function recordSupportAccess(
-  db: PgClient,
+  db: DbClient,
   sessionId: number,
   target: SupportTarget,
   request: { method: string; path: string },
@@ -127,7 +127,7 @@ export async function recordSupportAccess(
 }
 
 // Ends this login's support mode in the restaurant; true when a live one ended (logged as `exit`).
-export async function endSupport(db: PgClient, sessionId: number, restaurantId: number): Promise<boolean> {
+export async function endSupport(db: DbClient, sessionId: number, restaurantId: number): Promise<boolean> {
   return rpcValue<boolean>(db, "end_support_access", {
     p_session_id: sessionId,
     p_restaurant_id: restaurantId,
@@ -135,7 +135,7 @@ export async function endSupport(db: PgClient, sessionId: number, restaurantId: 
 }
 
 // The live support sessions of this login (the platform page's „Wsparcie aktywne”), by restaurant id.
-export async function listActiveSupport(db: PgClient, sessionId: number): Promise<SupportGrantDto[]> {
+export async function listActiveSupport(db: DbClient, sessionId: number): Promise<SupportGrantDto[]> {
   const data = await db<{ restaurant_id: number; started_at: string; expires_at: string }[]>`
     select restaurant_id, started_at, expires_at
       from public.support_grant
@@ -180,7 +180,7 @@ interface SupportLogRow {
 }
 
 // The restaurant's log for its owner: the newest SUPPORT_LOG_LIMIT entries, newest first.
-export async function getSupportLog(db: PgClient, restaurantId: number): Promise<SupportLogDto> {
+export async function getSupportLog(db: DbClient, restaurantId: number): Promise<SupportLogDto> {
   const data = await db<SupportLogRow[]>`
     select id, kind, created_at, admin_email, admin_name, reason, expires_at, method, path, event_id, event_name,
            module, link_kind, target_email

@@ -15,10 +15,10 @@ import {
   redeemWaiterLink,
   waiterCodeKeyHash,
 } from "@/lib/event-waiters";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { one } from "@/lib/sql";
 import type { EventWaiterIssuedDto } from "@/types";
-import { createTestEvent, hasLocalDb, localPg, releaseTestEvent, testTag, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, testTag, type TestEvent } from "./helpers";
 
 // event-waiter-access (S-21b): per-event waiters — the expiry instant, adding and its refusals, the one-time link and
 // code (consumed together, only inside the floor window), the code throttle, the session, logout, revoke and the
@@ -29,7 +29,7 @@ function tokenOf(path: string): string {
 }
 
 describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent | undefined;
   let other: TestEvent | undefined;
   let staffId = 0;
@@ -39,7 +39,7 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
   const today = platformToday(now);
 
   async function eventOn(restaurantId: number, date: string, label: string): Promise<number> {
-    const result = await createEvent(localPg(), { restaurantId, name: `Kelnerzy ${label} ${tag}`, date });
+    const result = await createEvent(localDb(), { restaurantId, name: `Kelnerzy ${label} ${tag}`, date });
     if (result.status !== "created") {
       throw new Error("Nie udało się utworzyć wydarzenia.");
     }
@@ -48,7 +48,7 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
   }
 
   async function add(eventId: number, name = "Kuba", restaurantId = event?.restaurantId ?? 0) {
-    return addEventWaiter(localPg(), { restaurantId, eventId, name, createdBy: staffId });
+    return addEventWaiter(localDb(), { restaurantId, eventId, name, createdBy: staffId });
   }
 
   async function issued(eventId: number, name = "Kuba"): Promise<EventWaiterIssuedDto> {
@@ -60,10 +60,10 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
   }
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db, "kelnerzy");
     other = await createTestEvent(db, "kelnerzy-b");
-    const account = await createStaffAccount(localPg(), { email: `kelnerzy-${tag}@test.stolik` });
+    const account = await createStaffAccount(localDb(), { email: `kelnerzy-${tag}@test.stolik` });
     if (account.status === "invalid-email") {
       throw new Error("Nie udało się założyć konta.");
     }
@@ -101,7 +101,7 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
     expect(waiter.name).toBe("Ola Nowak");
     expect(waiter.path).toMatch(/^\/kelner\/[A-Za-z0-9_-]{43}$/);
     expect(waiter.code).toMatch(new RegExp(`^${String(waiter.id)}-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$`));
-    const list = await getEventWaiters(localPg(), event?.restaurantId ?? 0, eventId, new Date());
+    const list = await getEventWaiters(localDb(), event?.restaurantId ?? 0, eventId, new Date());
     expect(list?.canAdd).toBe(true);
     const row = list?.waiters.find((entry) => entry.id === waiter.id);
     expect(row).toMatchObject({ name: "Ola Nowak", status: "unused" });
@@ -129,7 +129,7 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
     const template = await eventOn(restaurantId, today, "szablon");
     await db`update public.event set is_template = true where id = ${template}`;
     expect((await add(template)).status).toBe("not-found");
-    expect(await getEventWaiters(localPg(), restaurantId, template, new Date())).toBeNull();
+    expect(await getEventWaiters(localDb(), restaurantId, template, new Date())).toBeNull();
     const full = await eventOn(restaurantId, today, "limit");
     for (let index = 0; index < MAX_EVENT_WAITERS; index++) {
       expect((await add(full, `K${String(index)}`)).status).toBe("added");
@@ -141,19 +141,19 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
     const eventId = event?.id ?? 0;
     const waiter = await issued(eventId, "Link");
     const token = tokenOf(waiter.path);
-    expect(await findWaiterLink(localPg(), token, new Date())).toMatchObject({ name: "Link" });
-    expect(await findWaiterLink(localPg(), token, new Date())).not.toBeNull();
-    const first = await redeemWaiterLink(localPg(), token, new Date());
+    expect(await findWaiterLink(localDb(), token, new Date())).toMatchObject({ name: "Link" });
+    expect(await findWaiterLink(localDb(), token, new Date())).not.toBeNull();
+    const first = await redeemWaiterLink(localDb(), token, new Date());
     expect(first.status).toBe("ok");
     if (first.status !== "ok") return;
     expect(first.session.eventId).toBe(eventId);
     expect(first.session.expiresAt).toBe(waiter.expiresAt);
-    expect((await redeemWaiterLink(localPg(), token, new Date())).status).toBe("invalid");
-    expect((await redeemWaiterCode(localPg(), waiter.code, new Date())).status).toBe("invalid");
-    expect(await findWaiterLink(localPg(), token, new Date())).toBeNull();
-    const session = await getWaiterSession(localPg(), first.session.token);
+    expect((await redeemWaiterLink(localDb(), token, new Date())).status).toBe("invalid");
+    expect((await redeemWaiterCode(localDb(), waiter.code, new Date())).status).toBe("invalid");
+    expect(await findWaiterLink(localDb(), token, new Date())).toBeNull();
+    const session = await getWaiterSession(localDb(), first.session.token);
     expect(session).toMatchObject({ waiterId: waiter.id, eventId, name: "Link" });
-    const list = await getEventWaiters(localPg(), event?.restaurantId ?? 0, eventId, new Date());
+    const list = await getEventWaiters(localDb(), event?.restaurantId ?? 0, eventId, new Date());
     expect(list?.waiters.find((entry) => entry.id === waiter.id)?.status).toBe("redeemed");
   });
 
@@ -161,8 +161,8 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
     const waiter = await issued(event?.id ?? 0, "Wyścig");
     const token = tokenOf(waiter.path);
     const results = await Promise.all([
-      redeemWaiterLink(localPg(), token, new Date()),
-      redeemWaiterCode(localPg(), waiter.code, new Date()),
+      redeemWaiterLink(localDb(), token, new Date()),
+      redeemWaiterCode(localDb(), waiter.code, new Date()),
     ]);
     expect(results.filter((result) => result.status === "ok")).toHaveLength(1);
   });
@@ -170,21 +170,21 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
   it("redeems the code typed in lowercase with spaces, and logout ends the session", async () => {
     const waiter = await issued(event?.id ?? 0, "Kod");
     const typed = waiter.code.toLowerCase().replaceAll("-", " ");
-    const result = await redeemWaiterCode(localPg(), typed, new Date());
+    const result = await redeemWaiterCode(localDb(), typed, new Date());
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
-    expect(await getWaiterSession(localPg(), result.session.token)).not.toBeNull();
-    await logoutWaiter(localPg(), waiter.id);
-    expect(await getWaiterSession(localPg(), result.session.token)).toBeNull();
-    expect((await redeemWaiterCode(localPg(), waiter.code, new Date())).status).toBe("invalid");
+    expect(await getWaiterSession(localDb(), result.session.token)).not.toBeNull();
+    await logoutWaiter(localDb(), waiter.id);
+    expect(await getWaiterSession(localDb(), result.session.token)).toBeNull();
+    expect((await redeemWaiterCode(localDb(), waiter.code, new Date())).status).toBe("invalid");
   });
 
   it("never redeems outside the floor window and leaves the link unused", async () => {
     const tomorrow = await eventOn(event?.restaurantId ?? 0, addDays(today, 1), "jutro");
     const waiter = await issued(tomorrow, "Jutro");
-    expect(await findWaiterLink(localPg(), tokenOf(waiter.path), new Date())).toBeNull();
-    expect((await redeemWaiterLink(localPg(), tokenOf(waiter.path), new Date())).status).toBe("invalid");
-    expect((await redeemWaiterCode(localPg(), waiter.code, new Date())).status).toBe("invalid");
+    expect(await findWaiterLink(localDb(), tokenOf(waiter.path), new Date())).toBeNull();
+    expect((await redeemWaiterLink(localDb(), tokenOf(waiter.path), new Date())).status).toBe("invalid");
+    expect((await redeemWaiterCode(localDb(), waiter.code, new Date())).status).toBe("invalid");
     const stored = one(
       await db<{ redeemed_at: string | null; link_hash: string | null }[]>`
         select redeemed_at, link_hash from public.event_waiter where id = ${waiter.id}
@@ -201,41 +201,41 @@ describe.skipIf(!hasLocalDb)("per-event waiters (integration)", () => {
     const wrong = `${String(parsed.waiterId)}-2222-2222`;
     expect(waiter.code).not.toBe(wrong);
     for (let attempt = 0; attempt < 10; attempt++) {
-      expect((await redeemWaiterCode(localPg(), wrong, new Date())).status).toBe("invalid");
+      expect((await redeemWaiterCode(localDb(), wrong, new Date())).status).toBe("invalid");
     }
-    const refused = await redeemWaiterCode(localPg(), waiter.code, new Date());
+    const refused = await redeemWaiterCode(localDb(), waiter.code, new Date());
     expect(refused.status).toBe("throttled");
     if (refused.status === "throttled") {
       expect(refused.retryAfterSeconds).toBeGreaterThan(0);
     }
-    expect((await redeemWaiterCode(localPg(), "nie-kod", new Date())).status).toBe("invalid");
+    expect((await redeemWaiterCode(localDb(), "nie-kod", new Date())).status).toBe("invalid");
     await db`delete from public.login_attempt where key_hash = ${waiterCodeKeyHash(parsed.waiterId)}`;
-    expect((await redeemWaiterCode(localPg(), waiter.code, new Date())).status).toBe("ok");
+    expect((await redeemWaiterCode(localDb(), waiter.code, new Date())).status).toBe("ok");
   });
 
   it("revoking deletes the row and its session; another event's waiter id is unknown", async () => {
     const eventId = event?.id ?? 0;
     const waiter = await issued(eventId, "Cofnięty");
-    const result = await redeemWaiterLink(localPg(), tokenOf(waiter.path), new Date());
+    const result = await redeemWaiterLink(localDb(), tokenOf(waiter.path), new Date());
     if (result.status !== "ok") throw new Error("wejście");
-    expect(await deleteEventWaiter(localPg(), other?.restaurantId ?? 0, other?.id ?? 0, waiter.id)).toBe("not-found");
-    expect(await getWaiterSession(localPg(), result.session.token)).not.toBeNull();
-    expect(await deleteEventWaiter(localPg(), event?.restaurantId ?? 0, eventId, waiter.id)).toBe("deleted");
-    expect(await getWaiterSession(localPg(), result.session.token)).toBeNull();
-    expect(await deleteEventWaiter(localPg(), event?.restaurantId ?? 0, eventId, waiter.id)).toBe("not-found");
+    expect(await deleteEventWaiter(localDb(), other?.restaurantId ?? 0, other?.id ?? 0, waiter.id)).toBe("not-found");
+    expect(await getWaiterSession(localDb(), result.session.token)).not.toBeNull();
+    expect(await deleteEventWaiter(localDb(), event?.restaurantId ?? 0, eventId, waiter.id)).toBe("deleted");
+    expect(await getWaiterSession(localDb(), result.session.token)).toBeNull();
+    expect(await deleteEventWaiter(localDb(), event?.restaurantId ?? 0, eventId, waiter.id)).toBe("not-found");
   });
 
   it("an expired waiter neither opens its link nor keeps its session", async () => {
     const waiter = await issued(event?.id ?? 0, "Wygasły");
-    const result = await redeemWaiterLink(localPg(), tokenOf(waiter.path), new Date());
+    const result = await redeemWaiterLink(localDb(), tokenOf(waiter.path), new Date());
     if (result.status !== "ok") throw new Error("wejście");
     const unused = await issued(event?.id ?? 0, "Wygasły 2");
     const past = new Date(Date.now() - 60_000).toISOString();
     await db`update public.event_waiter set expires_at = ${past} where id = any(${[waiter.id, unused.id]})`;
-    expect(await getWaiterSession(localPg(), result.session.token)).toBeNull();
-    expect(await findWaiterLink(localPg(), tokenOf(unused.path), new Date())).toBeNull();
-    expect((await redeemWaiterLink(localPg(), tokenOf(unused.path), new Date())).status).toBe("invalid");
-    const list = await getEventWaiters(localPg(), event?.restaurantId ?? 0, event?.id ?? 0, new Date());
+    expect(await getWaiterSession(localDb(), result.session.token)).toBeNull();
+    expect(await findWaiterLink(localDb(), tokenOf(unused.path), new Date())).toBeNull();
+    expect((await redeemWaiterLink(localDb(), tokenOf(unused.path), new Date())).status).toBe("invalid");
+    const list = await getEventWaiters(localDb(), event?.restaurantId ?? 0, event?.id ?? 0, new Date());
     expect(list?.waiters.find((entry) => entry.id === unused.id)?.status).toBe("expired");
   });
 

@@ -1,7 +1,7 @@
 import type { Database } from "@/db/database.types";
 import { getGuestList } from "@/lib/guests/service";
 import type { Locale } from "@/lib/i18n/locale";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, json, maybeOne, rpcValue, rpcVoid, sqlState } from "@/lib/sql";
 import { DEFAULT_CHAIR_PITCH, compareTableNames, isTableShape } from "@/lib/venue/rules";
 import { getVenue } from "@/lib/venue/service";
@@ -75,7 +75,7 @@ export type PublishSeatingResult =
   { status: "published"; snapshotId: number } | { status: "unchanged"; snapshotId: number };
 
 // The working arrangement, by table and seat.
-export async function getAssignments(db: PgClient, eventId: number): Promise<SeatAssignmentDto[]> {
+export async function getAssignments(db: DbClient, eventId: number): Promise<SeatAssignmentDto[]> {
   const rows = await db<{ guest_id: number; table_id: number; seat: number; is_pinned: boolean }[]>`
     select guest_id, table_id, seat, is_pinned
       from public.seat_assignment
@@ -85,7 +85,7 @@ export async function getAssignments(db: PgClient, eventId: number): Promise<Sea
   return rows.map((row) => ({ guestId: row.guest_id, tableId: row.table_id, seat: row.seat, pinned: row.is_pinned }));
 }
 
-async function guestName(db: PgClient, eventId: number, guestId: number): Promise<string | null> {
+async function guestName(db: DbClient, eventId: number, guestId: number): Promise<string | null> {
   const data = await db<{ display_name: string }[]>`
     select display_name from public.guest where id = ${guestId} and event_id = ${eventId}
   `
@@ -94,7 +94,7 @@ async function guestName(db: PgClient, eventId: number, guestId: number): Promis
   return data?.display_name ?? null;
 }
 
-async function occupantName(db: PgClient, eventId: number, tableId: number, seat: number): Promise<string> {
+async function occupantName(db: DbClient, eventId: number, tableId: number, seat: number): Promise<string> {
   const data = await db<{ guest_id: number }[]>`
     select guest_id
       from public.seat_assignment
@@ -108,7 +108,7 @@ async function occupantName(db: PgClient, eventId: number, tableId: number, seat
 // Seats a guest on (table, seat): an empty seat → move there; a seat taken by someone → swap when the guest had a
 // seat, otherwise the occupant becomes unseated; the guest's own seat → no change. Pinned guests are never moved.
 export async function seatGuest(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guestId: number,
   tableId: number,
@@ -147,7 +147,7 @@ export async function seatGuest(
 }
 
 // Frees a guest's seat (a guest without a seat stays without one). A pinned guest must be unpinned first.
-export async function unseatGuest(db: PgClient, eventId: number, guestId: number): Promise<UnseatGuestResult> {
+export async function unseatGuest(db: DbClient, eventId: number, guestId: number): Promise<UnseatGuestResult> {
   const deleted = await db`
     delete from public.seat_assignment
       where event_id = ${eventId} and guest_id = ${guestId} and is_pinned = false
@@ -170,7 +170,7 @@ export async function unseatGuest(db: PgClient, eventId: number, guestId: number
 
 // Pins a seated guest to their seat (FR-004) or unpins them.
 export async function setPinned(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guestId: number,
   pinned: boolean,
@@ -194,7 +194,7 @@ export interface SnapshotRow {
   erased_seats: number;
 }
 
-async function latestSnapshotRow(db: PgClient, eventId: number): Promise<SnapshotRow | null> {
+async function latestSnapshotRow(db: DbClient, eventId: number): Promise<SnapshotRow | null> {
   return db<SnapshotRow[]>`
     select id, published_at, chair_pitch, erased_seats
       from public.seating_snapshot
@@ -221,7 +221,7 @@ export function toSnapshotRooms(rows: readonly SnapshotRoomColumns[]): DrawingRo
 
 // The outlined rooms of a snapshot, by name (snapshots published before the drawing have none). Callers pass the id of
 // a snapshot they already read for their event (the snapshot's child rows carry no event id of their own).
-export async function readSnapshotRooms(db: PgClient, snapshotId: number): Promise<DrawingRoomDto[]> {
+export async function readSnapshotRooms(db: DbClient, snapshotId: number): Promise<DrawingRoomDto[]> {
   // In id order before the sort by name, so equal names keep one order on every read.
   const rows = await db<SnapshotRoomColumns[]>`
     select room_name, outline_x, outline_y, outline_w, outline_h
@@ -271,7 +271,7 @@ export function toSeatingSnapshot(
   };
 }
 
-async function readSnapshot(db: PgClient, row: SnapshotRow): Promise<SeatingSnapshot> {
+async function readSnapshot(db: DbClient, row: SnapshotRow): Promise<SeatingSnapshot> {
   const read = (error: unknown) => fail("odczytać publikacji", errorMessage(error));
   const [tables, seats, rooms] = await Promise.all([
     db<SnapshotTableColumns[]>`
@@ -294,13 +294,13 @@ async function readSnapshot(db: PgClient, row: SnapshotRow): Promise<SeatingSnap
 }
 
 // The currently published arrangement (the snapshot with the highest id), or null before the first publish.
-export async function getLatestSnapshot(db: PgClient, eventId: number): Promise<SeatingSnapshot | null> {
+export async function getLatestSnapshot(db: DbClient, eventId: number): Promise<SeatingSnapshot | null> {
   const row = await latestSnapshotRow(db, eventId);
   return row ? readSnapshot(db, row) : null;
 }
 
 // One snapshot of the event; null when the id is unknown or belongs to another event.
-export async function getSnapshot(db: PgClient, eventId: number, id: number): Promise<SeatingSnapshot | null> {
+export async function getSnapshot(db: DbClient, eventId: number, id: number): Promise<SeatingSnapshot | null> {
   const data = await db<SnapshotRow[]>`
     select id, published_at, chair_pitch, erased_seats
       from public.seating_snapshot
@@ -313,7 +313,7 @@ export async function getSnapshot(db: PgClient, eventId: number, id: number): Pr
 
 // The snapshot published before the latest one (S-04 "back to the previous arrangement"), or null. Its own query,
 // so latestSnapshotRow (TV polling) stays a one-row read.
-async function previousSnapshotRow(db: PgClient, eventId: number): Promise<SnapshotRow | null> {
+async function previousSnapshotRow(db: DbClient, eventId: number): Promise<SnapshotRow | null> {
   return db<SnapshotRow[]>`
     select id, published_at, chair_pitch, erased_seats
       from public.seating_snapshot
@@ -330,7 +330,7 @@ function toPublication(row: { id: number; published_at: string } | null): Public
 }
 
 // Everything the organizer seating page shows, including whether the TV is up to date.
-export async function getSeatingBoard(db: PgClient, eventId: number): Promise<SeatingBoardDto> {
+export async function getSeatingBoard(db: DbClient, eventId: number): Promise<SeatingBoardDto> {
   const [guestList, venue, assignments, latest, previous] = await Promise.all([
     getGuestList(db, eventId),
     getVenue(db, eventId),
@@ -349,7 +349,7 @@ export async function getSeatingBoard(db: PgClient, eventId: number): Promise<Se
 }
 
 // Publishes the working arrangement as a new snapshot — unless it would be identical to the latest one.
-export async function publishSeating(db: PgClient, eventId: number): Promise<PublishSeatingResult> {
+export async function publishSeating(db: DbClient, eventId: number): Promise<PublishSeatingResult> {
   const [guestList, venue, assignments, latest] = await Promise.all([
     getGuestList(db, eventId),
     getVenue(db, eventId),
@@ -365,7 +365,7 @@ export async function publishSeating(db: PgClient, eventId: number): Promise<Pub
   return { status: "published", snapshotId };
 }
 
-export async function getPlanVersion(db: PgClient, eventId: number): Promise<number | null> {
+export async function getPlanVersion(db: DbClient, eventId: number): Promise<number | null> {
   const data = await db<{ updated_at: string }[]>`
     select updated_at from public.venue_plan where event_id = ${eventId}
   `
@@ -384,7 +384,7 @@ export interface PublishedVersion {
   version: string;
 }
 
-export async function getPublishedVersion(db: PgClient, eventId: number): Promise<PublishedVersion> {
+export async function getPublishedVersion(db: DbClient, eventId: number): Promise<PublishedVersion> {
   const [latest, plan] = await Promise.all([latestSnapshotRow(db, eventId), getPlanVersion(db, eventId)]);
   const snapshotId = latest?.id ?? null;
   return {
@@ -397,26 +397,26 @@ export async function getPublishedVersion(db: PgClient, eventId: number): Promis
 
 // The polling token of what the TV shows (latest snapshot id with its erasures + plan version; = toTvSeating's
 // version). Differs from getPublishedVersion().version once a published guest was deleted (guest-erasure).
-export async function getSeatingVersion(db: PgClient, eventId: number): Promise<string> {
+export async function getSeatingVersion(db: DbClient, eventId: number): Promise<string> {
   const published = await getPublishedVersion(db, eventId);
   return seatingVersion(published.snapshotId, published.planVersion, published.erasedSeats);
 }
 
 // The TV state: the latest snapshot as names on tables, plus the plan version for the image URL.
-export async function getTvSeating(db: PgClient, eventId: number): Promise<TvSeatingDto> {
+export async function getTvSeating(db: DbClient, eventId: number): Promise<TvSeatingDto> {
   const [latest, plan] = await Promise.all([getLatestSnapshot(db, eventId), getPlanVersion(db, eventId)]);
   return toTvSeating(latest, plan);
 }
 
 // The latest published arrangement for the organizer's offline readout (S-09): names on seats with the room, no ids;
 // null before the first publish.
-export async function getPublishedSeating(db: PgClient, eventId: number): Promise<PublishedSeatingDto | null> {
+export async function getPublishedSeating(db: DbClient, eventId: number): Promise<PublishedSeatingDto | null> {
   return toPublishedSeating(await getLatestSnapshot(db, eventId));
 }
 
 // Who sits where in the working arrangement (venue page confirmations), by table and seat. own-postgres: ported with
 // area b (its venue and template callers); one read, the guest's name joined within the event ("?" without one).
-export async function getSeatOccupancy(db: PgClient, eventId: number): Promise<SeatOccupantDto[]> {
+export async function getSeatOccupancy(db: DbClient, eventId: number): Promise<SeatOccupantDto[]> {
   const rows = await db<{ table_id: number; seat: number; display_name: string | null }[]>`
     select a.table_id, a.seat, g.display_name
       from public.seat_assignment a
@@ -441,7 +441,7 @@ export type RestoreSnapshotResult =
 // The neighbour history (S-04): every pair of guests who sat next to each other in any published snapshot of the
 // event, from the snapshot's own table geometry. One read each of the snapshots, their tables and their seats (no row
 // cap: own-postgres dropped the paging around PostgREST's max_rows).
-export async function getNeighbourHistory(db: PgClient, eventId: number): Promise<NeighbourHistoryDto> {
+export async function getNeighbourHistory(db: DbClient, eventId: number): Promise<NeighbourHistoryDto> {
   const read = (error: unknown) => fail("odczytać historii", errorMessage(error));
   const snapshots = await db<{ id: number }[]>`
     select id from public.seating_snapshot where event_id = ${eventId} order by id
@@ -486,7 +486,7 @@ export async function getNeighbourHistory(db: PgClient, eventId: number): Promis
 // Replaces every non-pinned working row with `seats` in one transaction (replace_seating()). A constraint violation
 // means the data changed since the rows were computed: nothing is written.
 export async function replaceSeating(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   seats: readonly DraftSeatDto[],
 ): Promise<ReplaceSeatingResult> {
@@ -508,7 +508,7 @@ export async function replaceSeating(
 // (validateDraft). The TV keeps the latest snapshot until the organizer publishes.
 // `locale`: the language of the problem lines.
 export async function saveDraft(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   seats: readonly DraftSeatDto[],
   locale: Locale = "pl",
@@ -530,7 +530,7 @@ export async function saveDraft(
 // discarding a draft): restoreSeats() rules, pinned rows kept; the organizer publishes it afterwards.
 // `locale`: the language of the notice.
 export async function restoreSnapshot(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   snapshotId: number,
   locale: Locale = "pl",

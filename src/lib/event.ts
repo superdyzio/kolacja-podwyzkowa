@@ -1,4 +1,4 @@
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { loadStarterQuestions } from "@/lib/questions/service";
 import { errorMessage, one, sqlState } from "@/lib/sql";
 
@@ -28,7 +28,7 @@ export interface CreatedEventDto {
 
 export type CreateEventResult = { status: "created"; event: CreatedEventDto } | { status: "restaurant-not-found" };
 
-export async function createRestaurant(db: PgClient, name: string): Promise<RestaurantDto> {
+export async function createRestaurant(db: DbClient, name: string): Promise<RestaurantDto> {
   const data = await db<RestaurantDto[]>`
     insert into public.restaurant (name) values (${name.trim()}) returning id, name
   `
@@ -50,7 +50,7 @@ interface CreatedEventRow {
 // Creates an event of the restaurant and loads the starter question base into it (S-07). `date` ("YYYY-MM-DD") and
 // `expectedGuests` are optional (restaurant-events): omitted, the DB defaults apply (today, none).
 export async function createEvent(
-  db: PgClient,
+  db: DbClient,
   {
     restaurantId,
     name,

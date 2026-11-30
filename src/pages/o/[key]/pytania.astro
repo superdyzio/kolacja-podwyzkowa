@@ -9,7 +9,7 @@ import Layout from "@/layouts/Layout.astro";
 import { accessFor, organizerPath } from "@/lib/access";
 import { clientAiUsage } from "@/lib/ai-topics/limits";
 import { getAiTopicUsage } from "@/lib/ai-topics/service";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getQuestionList } from "@/lib/questions";
 import { questionUiMessages } from "@/lib/questions/messages";
 import { getTvSpotlight } from "@/lib/tv-spotlight";
@@ -23,7 +23,7 @@ import { getTvSpotlight } from "@/lib/tv-spotlight";
 const locale = Astro.locals.locale;
 const t = questionUiMessages(locale);
 const access = accessFor(Astro.locals, "organizer");
-const db = access ? getPg() : null;
+const db = access ? getDb() : null;
 if (!access || !db) {
   Astro.response.status = 404;
 }

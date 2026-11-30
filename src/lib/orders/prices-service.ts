@@ -1,4 +1,4 @@
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage } from "@/lib/sql";
 import type { PriceKind, PriceListDto } from "@/types";
 import { getDrinkItems } from "./drinks-service";
@@ -15,7 +15,7 @@ function fail(action: string, message: string): never {
   throw new Error(`Nie udało się ${action}: ${message}`);
 }
 
-async function pricedLines(db: PgClient, eventId: number, kind: PriceKind) {
+async function pricedLines(db: DbClient, eventId: number, kind: PriceKind) {
   if (kind === "drink") {
     return getDrinkItems(db, eventId);
   }
@@ -28,7 +28,7 @@ async function pricedLines(db: PgClient, eventId: number, kind: PriceKind) {
 // The price of a new line of that name: the newest line's of the same name in this event, else the fallback (0, or
 // the catalog price of a menu item — menu-catalog-courses).
 export async function priceForNewLine(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   kind: PriceKind,
   name: string,
@@ -39,7 +39,7 @@ export async function priceForNewLine(
 
 // The price of a line renamed to `name`, or null to keep its own (same name in another spelling, or no such line).
 export async function priceForRenamedLine(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   kind: PriceKind,
   id: number,
@@ -49,7 +49,7 @@ export async function priceForRenamedLine(
   return priceAfterRename(await pricedLines(db, eventId, kind), id, name, fallback);
 }
 
-export async function getPriceList(db: PgClient, eventId: number): Promise<PriceListDto> {
+export async function getPriceList(db: DbClient, eventId: number): Promise<PriceListDto> {
   const [items, drinks] = await Promise.all([pricedLines(db, eventId, "dish"), getDrinkItems(db, eventId)]);
   return { rows: priceList(items, drinks) };
 }
@@ -58,7 +58,7 @@ export type SetPriceResult = { status: "updated" } | { status: "not-found" };
 
 // „Cennik wydarzenia”: every line of that name (any letter case) gets the price; not-found when the event has none.
 export async function setEventPrice(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   kind: PriceKind,
   name: string,

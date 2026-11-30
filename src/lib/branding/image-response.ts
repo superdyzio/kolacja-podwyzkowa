@@ -1,6 +1,6 @@
 import { jsonError, readBodyBytes } from "@/lib/http";
 import type { Locale } from "@/lib/i18n/locale";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { brandingMessages } from "./messages";
 import { isLogoKind, MAX_LOGO_BYTES } from "./rules";
 import { getLogoOfEvent, type LogoImage, type SaveLogoResult } from "./service";
@@ -27,7 +27,7 @@ export function logoResponse(logo: LogoImage | null, locale: Locale = "pl"): Res
 // GET …/branding/logo?kind=event|restaurant for an event the area's guard opened; another kind → the same 404 as a
 // missing logo.
 export async function logoOfEventResponse(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   request: Request,
   locale: Locale = "pl",

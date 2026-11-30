@@ -24,11 +24,11 @@ export const GET: APIRoute = async ({ locals, url }) => {
   if (
     since !== null &&
     since.length <= MAX_VERSION_LENGTH &&
-    since === (await getGuestStateVersion(api.pg, api.access.event.id, guest, guestModulesOf(api.access.event.modules)))
+    since === (await getGuestStateVersion(api.db, api.access.event.id, guest, guestModulesOf(api.access.event.modules)))
   ) {
     return new Response(null, { status: 204 });
   }
   return jsonResponse(
-    await getGuestState(api.pg, api.access.event.id, guest, guestModulesOf(api.access.event.modules)),
+    await getGuestState(api.db, api.access.event.id, guest, guestModulesOf(api.access.event.modules)),
   );
 };

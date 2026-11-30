@@ -1,7 +1,7 @@
 import { getEventBranding } from "@/lib/branding/service";
 import { dietBoard } from "@/lib/diets/board";
 import { getGuestList } from "@/lib/guests/service";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { isUpToDate, toPublishedSeating } from "@/lib/seating/published";
 import { getAssignments, getLatestSnapshot } from "@/lib/seating/service";
 import { errorMessage, maybeOne } from "@/lib/sql";
@@ -19,7 +19,7 @@ function fail(action: string, message: string): never {
 }
 
 export async function getRoomPrintSource(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   { diets }: { diets: boolean },
 ): Promise<RoomPrintSourceDto | null> {

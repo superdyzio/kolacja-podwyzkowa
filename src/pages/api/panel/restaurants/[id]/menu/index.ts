@@ -23,7 +23,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  return jsonResponse(await getMenuCatalog(api.pg, api.restaurant.id));
+  return jsonResponse(await getMenuCatalog(api.db, api.restaurant.id));
 };
 
 export const POST: APIRoute = async ({ request, locals, params }) => {
@@ -40,13 +40,13 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
     return jsonError(400, input.message);
   }
   const t = menuMessages(locals.locale);
-  const result = await addMenuItem(api.pg, api.restaurant.id, input.value);
+  const result = await addMenuItem(api.db, api.restaurant.id, input.value);
   switch (result.status) {
     case "duplicate":
       return jsonError(409, t.duplicate(input.value.name));
     case "too-many":
       return jsonError(409, t.tooMany(MAX_MENU_ITEMS));
     case "added":
-      return jsonResponse(await getMenuCatalog(api.pg, api.restaurant.id), 201);
+      return jsonResponse(await getMenuCatalog(api.db, api.restaurant.id), 201);
   }
 };

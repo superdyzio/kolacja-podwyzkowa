@@ -4,7 +4,7 @@ import { getGuestOrders } from "@/lib/orders/service";
 import { getPublishedVersion, readSnapshotRooms } from "@/lib/seating/service";
 import { ALL_GUEST_MODULES, type GuestModules } from "@/lib/modules/rules";
 import { getGuestQuiz } from "@/lib/quiz/service";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { getGuestRsvp } from "@/lib/rsvp/service";
 import { errorMessage, maybeOne, sqlState } from "@/lib/sql";
 import { DEFAULT_CHAIR_PITCH, compareTableNames, isTableShape } from "@/lib/venue/rules";
@@ -30,7 +30,7 @@ function fail(action: string, message: string): never {
 export type RevokeGuestKeyResult = { status: "revoked"; key: string } | { status: "not-found" };
 
 // The switch and every guest's link, guests in Polish alphabetical order (like the guest list).
-export async function getGuestLinks(db: PgClient, eventId: number): Promise<GuestLinksDto> {
+export async function getGuestLinks(db: DbClient, eventId: number): Promise<GuestLinksDto> {
   const [enabled, guests] = await Promise.all([
     getGuestAccessEnabled(db, eventId),
     db<{ id: number; display_name: string; access_key: string }[]>`
@@ -46,7 +46,7 @@ export async function getGuestLinks(db: PgClient, eventId: number): Promise<Gues
 }
 
 // Just the switch (the organizer shell card).
-export async function getGuestAccessEnabled(db: PgClient, eventId: number): Promise<boolean> {
+export async function getGuestAccessEnabled(db: DbClient, eventId: number): Promise<boolean> {
   const data = await db<{ guest_access_enabled: boolean }[]>`
     select guest_access_enabled from public.event where id = ${eventId}
   `
@@ -56,7 +56,7 @@ export async function getGuestAccessEnabled(db: PgClient, eventId: number): Prom
 }
 
 // Turns guest access on or off (FR-012); answers with the whole links list.
-export async function setGuestAccess(db: PgClient, eventId: number, enabled: boolean): Promise<GuestLinksDto> {
+export async function setGuestAccess(db: DbClient, eventId: number, enabled: boolean): Promise<GuestLinksDto> {
   await db`
     update public.event set guest_access_enabled = ${enabled} where id = ${eventId}
   `.catch((error: unknown) => fail("zmienić dostępu gości", errorMessage(error)));
@@ -65,7 +65,7 @@ export async function setGuestAccess(db: PgClient, eventId: number, enabled: boo
 
 // Revokes a guest's link by giving them a new key (FR-012). A key collision (practically impossible at 144 bits)
 // is retried once with another key.
-export async function revokeGuestKey(db: PgClient, eventId: number, guestId: number): Promise<RevokeGuestKeyResult> {
+export async function revokeGuestKey(db: DbClient, eventId: number, guestId: number): Promise<RevokeGuestKeyResult> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const key = generateAccessKey();
     const data = await db`
@@ -97,7 +97,7 @@ interface GuestSeatRow {
 
 // The guest's own seat in snapshot `snapshotId` (one row, its snapshot table joined), or null; then the other seats
 // of that snapshot table (names as published, the same the TV shows) as the tablemates.
-async function guestSeat(db: PgClient, snapshotId: number, guestId: number): Promise<GuestSeatDto | null> {
+async function guestSeat(db: DbClient, snapshotId: number, guestId: number): Promise<GuestSeatDto | null> {
   const data = await db<GuestSeatRow[]>`
     select s.seat, s.snapshot_table_id, t.name, t.room_name, t.seat_count, t.shape, t.pos_x, t.pos_y
       from public.seating_snapshot_seat s
@@ -137,7 +137,7 @@ async function guestSeat(db: PgClient, snapshotId: number, guestId: number): Pro
 // The drawing of snapshot `snapshotId` as a guest may see it (venue-drawing): every table's geometry and name, the
 // outlined rooms, the pitch and (guest-venue-names) the published names at their chairs — what the TV shows, no ids. A
 // guest deleted since has no seat row (guest-erasure), so their chair is empty.
-async function guestDrawing(db: PgClient, snapshotId: number): Promise<GuestDrawingDto> {
+async function guestDrawing(db: DbClient, snapshotId: number): Promise<GuestDrawingDto> {
   const drawn = (error: unknown) => fail("odczytać rysunku sali", errorMessage(error));
   const [snapshot, tables, seats, rooms] = await Promise.all([
     db<{ chair_pitch: number | null }[]>`
@@ -197,7 +197,7 @@ async function guestDrawing(db: PgClient, snapshotId: number): Promise<GuestDraw
 // of that arrangement, (S-06) the guess intake flag with their own guess and (guest-delivered) their order lines.
 // `eventId` is the guest's own event (GuestAccess.event.id).
 export async function getGuestState(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guest: { id: number; displayName: string },
   modules: GuestModules = ALL_GUEST_MODULES,
@@ -234,7 +234,7 @@ export async function getGuestState(
 // The guest's polling token without reading any seat (the 204 path): the published version, the own guess and the
 // order lines (the same RPC and mapping as getGuestState, so both give the same token) in parallel, one round trip.
 export async function getGuestStateVersion(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guest: { id: number; displayName: string },
   modules: GuestModules = ALL_GUEST_MODULES,

@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { rpcValue } from "@/lib/sql";
 import {
   createTestEvent,
   deleteTestGuests,
   hasLocalDb,
-  localDbEnv,
-  localPg,
+  hasSupabaseRest,
+  localDb,
   releaseTestEvent,
+  supabaseRestEnv,
   testTag,
   type TestEvent,
 } from "./helpers";
@@ -15,7 +16,7 @@ import {
 // The browser never talks to the database: anonymous REST requests must not see guests or groups, and must not be
 // able to create a group through the RPC endpoint.
 describe.skipIf(!hasLocalDb)("guest schema is closed to browser roles", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent;
   let restUrl: string;
   const tag = testTag();
@@ -23,13 +24,11 @@ describe.skipIf(!hasLocalDb)("guest schema is closed to browser roles", () => {
   let ids: number[] = [];
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db);
-    const env = localDbEnv();
-    if (!env) {
-      throw new Error("unreachable: suite is skipped without a local DB");
-    }
-    restUrl = `${env.url}/rest/v1`;
+    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
+    const rest = supabaseRestEnv();
+    restUrl = rest ? `${rest.url}/rest/v1` : "";
 
     const data = await db<{ id: number; display_name: string }[]>`
       insert into public.guest ${db(
@@ -57,20 +56,23 @@ describe.skipIf(!hasLocalDb)("guest schema is closed to browser roles", () => {
 
   const anonymousHeaders: Record<string, string>[] = [{}, { apikey: "anything" }];
 
-  it.each(["guest", "guest_group"])("does not serve %s rows to anonymous requests", async (table) => {
-    for (const headers of anonymousHeaders) {
-      const response = await fetch(`${restUrl}/${table}?select=*`, { headers });
-      const body = await response.text();
-      for (const name of names) {
-        expect(body).not.toContain(name);
+  it.skipIf(!hasSupabaseRest).each(["guest", "guest_group"])(
+    "does not serve %s rows to anonymous requests",
+    async (table) => {
+      for (const headers of anonymousHeaders) {
+        const response = await fetch(`${restUrl}/${table}?select=*`, { headers });
+        const body = await response.text();
+        for (const name of names) {
+          expect(body).not.toContain(name);
+        }
+        if (response.ok) {
+          expect(JSON.parse(body)).toEqual([]);
+        }
       }
-      if (response.ok) {
-        expect(JSON.parse(body)).toEqual([]);
-      }
-    }
-  });
+    },
+  );
 
-  it("does not let anonymous requests create a group", async () => {
+  it.skipIf(!hasSupabaseRest)("does not let anonymous requests create a group", async () => {
     for (const headers of anonymousHeaders) {
       const response = await fetch(`${restUrl}/rpc/create_guest_group`, {
         method: "POST",

@@ -1,6 +1,6 @@
 import type { Database } from "@/db/database.types";
 import { normalizeDiets, parseDietNote, type DietTag } from "@/lib/diets/rules";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, rpcValue, sqlState } from "@/lib/sql";
 import type { GuestDto, GuestGroupDto, GuestListDto, GuestRow } from "@/types";
 import {
@@ -83,7 +83,7 @@ function fail(action: string, message: string): never {
 }
 
 // Guests in Polish alphabetical order; groups derived from the members' group_id, ordered by their first member.
-export async function getGuestList(db: PgClient, eventId: number): Promise<GuestListDto> {
+export async function getGuestList(db: DbClient, eventId: number): Promise<GuestListDto> {
   const data = await db<GuestColumns[]>`
     select id, display_name, is_absent, group_id, diets, diet_note from public.guest where event_id = ${eventId}
   `.catch((error: unknown) => fail("odczytać listy gości", errorMessage(error)));
@@ -122,7 +122,7 @@ function findDuplicates(names: readonly string[], existingNames: readonly string
   return duplicates;
 }
 
-async function readAllNames(db: PgClient, eventId: number): Promise<string[]> {
+async function readAllNames(db: DbClient, eventId: number): Promise<string[]> {
   const data = await db<{ display_name: string }[]>`
     select display_name from public.guest where event_id = ${eventId}
   `.catch((error: unknown) => fail("odczytać listy gości", errorMessage(error)));
@@ -132,7 +132,7 @@ async function readAllNames(db: PgClient, eventId: number): Promise<string[]> {
 // Adds guests all-or-nothing (one insert). Expects names already parsed (parseGuestList / parseGuestImport); an invalid
 // name or note is a caller bug.
 export async function addGuests(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guests: readonly (string | NewGuestInput)[],
 ): Promise<AddGuestsResult> {
@@ -187,7 +187,7 @@ export async function addGuests(
 
 // Renames, marks a guest absent/present and/or sets their diet (S-23). Group membership is never changed here.
 export async function updateGuest(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   id: number,
   patch: GuestPatch,
@@ -243,7 +243,7 @@ export async function updateGuest(
 // every published snapshot and the TV (guest-erasure). Through the DB function delete_guest, which takes the event's
 // seating lock (3003, event) before the guest row — the order of the reset and the retention purge, so a delete during
 // a reset queues instead of deadlocking (review2-fixes). Another event's guest or an unknown id → not-found.
-export async function deleteGuest(db: PgClient, eventId: number, id: number): Promise<DeleteGuestResult> {
+export async function deleteGuest(db: DbClient, eventId: number, id: number): Promise<DeleteGuestResult> {
   const data = await rpcValue<boolean | null>(db, "delete_guest", { p_event_id: eventId, p_guest_id: id }).catch(
     (error: unknown) => fail("usunąć gościa", errorMessage(error)),
   );
@@ -258,7 +258,7 @@ const GROUP_ERRORS: Record<string, CreateGroupResult> = {
 
 // Creates an inseparable group of 2–5 existing guests who are not in a group yet (repeated ids count once).
 export async function createGroup(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guestIds: readonly number[],
 ): Promise<CreateGroupResult> {
@@ -277,7 +277,7 @@ export async function createGroup(
 }
 
 // Dissolves a group: its members stay on the list without a group.
-export async function dissolveGroup(db: PgClient, eventId: number, groupId: number): Promise<DissolveGroupResult> {
+export async function dissolveGroup(db: DbClient, eventId: number, groupId: number): Promise<DissolveGroupResult> {
   const data = await db`
     delete from public.guest_group where id = ${groupId} and event_id = ${eventId} returning id
   `.catch((error: unknown) => fail("rozwiązać grupy", errorMessage(error)));

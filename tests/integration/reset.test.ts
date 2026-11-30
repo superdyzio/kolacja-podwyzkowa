@@ -7,7 +7,7 @@ import { addQuestions, getQuestionList, starterQuestionRows } from "@/lib/questi
 import { getResetPreview, RESET_PARTS, resetEvent } from "@/lib/reset";
 import { getRsvpBoard, saveRsvpByOrganizer, updateRsvpSettings } from "@/lib/rsvp/service";
 import { publishSeating, seatGuest, setPinned } from "@/lib/seating";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { json, maybeOne, one, rpcValue } from "@/lib/sql";
 import { savePlanImage } from "@/lib/venue";
 import type { ResetCountsDto, ResetPart } from "@/types";
@@ -15,11 +15,12 @@ import {
   createTestEvent,
   createTestSeating,
   hasLocalDb,
-  localDbEnv,
-  localPg,
+  hasSupabaseRest,
+  localDb,
   readEventKeys,
   readGuestKeys,
   releaseTestEvent,
+  supabaseRestEnv,
   testTag,
   TINY_PNG,
   type TestEvent,
@@ -28,16 +29,16 @@ import {
 // The organizer reset against the local DB, on the suite's own event (multi-tenant-events: a reset touches only its
 // event; tests/integration/isolation.test.ts checks that another event keeps everything).
 describe.skipIf(!hasLocalDb)("organizer reset", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent;
   let restUrl: string;
   // rsvp-reset: one catalog item of the suite's restaurant (the event's full menu offers it as the RSVP option).
   const RSVP_DISH = `Zupa resetu ${testTag()}`;
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db);
-    const dish = await addMenuItem(localPg(), event.restaurantId, {
+    const dish = await addMenuItem(localDb(), event.restaurantId, {
       name: RSVP_DISH,
       course: "soup",
       priceGrosze: 1_500,
@@ -45,11 +46,9 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
     if (dish.status !== "added") {
       throw new Error(dish.status);
     }
-    const env = localDbEnv();
-    if (!env) {
-      throw new Error("unreachable: suite is skipped without a local DB");
-    }
-    restUrl = `${env.url}/rest/v1`;
+    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
+    const rest = supabaseRestEnv();
+    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterAll(async () => {
@@ -66,7 +65,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
   }
 
   async function counts(): Promise<ResetCountsDto> {
-    const preview = await getResetPreview(localPg(), event.id);
+    const preview = await getResetPreview(localDb(), event.id);
     if (!preview) {
       throw new Error("no event");
     }
@@ -74,7 +73,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
   }
 
   async function reset(parts: readonly ResetPart[]) {
-    const outcome = await resetEvent(localPg(), event.id, parts);
+    const outcome = await resetEvent(localDb(), event.id, parts);
     if (outcome.status !== "reset") {
       throw new Error(`reset failed: ${outcome.status}`);
     }
@@ -122,7 +121,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
 
   async function seed(): Promise<void> {
     const tag = testTag();
-    expect((await savePlanImage(localPg(), event.id, TINY_PNG)).status).toBe("saved");
+    expect((await savePlanImage(localDb(), event.id, TINY_PNG)).status).toBe("saved");
     const seating = await createTestSeating(
       db,
       event.id,
@@ -135,22 +134,22 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
     );
     const [a, b, c] = seating.guestIds;
     const [round] = seating.tableIds;
-    expect((await createGroup(localPg(), event.id, [a, b])).status).toBe("created");
+    expect((await createGroup(localDb(), event.id, [a, b])).status).toBe("created");
     for (const [index, guestId] of [a, b, c].entries()) {
-      expect((await seatGuest(localPg(), event.id, guestId, round, index + 1)).status).toBe("seated");
+      expect((await seatGuest(localDb(), event.id, guestId, round, index + 1)).status).toBe("seated");
     }
-    expect((await setPinned(localPg(), event.id, c, true)).status).toBe("updated");
-    expect((await publishSeating(localPg(), event.id)).status).toBe("published");
-    expect((await saveGuessByOrganizer(localPg(), event.id, a, 150_000)).status).toBe("saved");
-    expect((await saveGuessByOrganizer(localPg(), event.id, b, 99_900)).status).toBe("saved");
-    await setCorrectAmount(localPg(), event.id, 120_000);
-    await setGuessIntakeOpen(localPg(), event.id, false);
+    expect((await setPinned(localDb(), event.id, c, true)).status).toBe("updated");
+    expect((await publishSeating(localDb(), event.id)).status).toBe("published");
+    expect((await saveGuessByOrganizer(localDb(), event.id, a, 150_000)).status).toBe("saved");
+    expect((await saveGuessByOrganizer(localDb(), event.id, b, 99_900)).status).toBe("saved");
+    await setCorrectAmount(localDb(), event.id, 120_000);
+    await setGuessIntakeOpen(localDb(), event.id, false);
     await db`
       insert into public.ai_topic (event_id, requester, guest_id, category, status) values
         (${event.id}, 'guest', ${a}, 'generyczne', 'succeeded'),
         (${event.id}, 'organizer', null, 'refleksyjne', 'failed')
     `;
-    await setGuestAccess(localPg(), event.id, true);
+    await setGuestAccess(localDb(), event.id, true);
     const [, rectangular] = seating.tableIds;
     await db`
       insert into public.order_item (event_id, name, quantity, unit_price_grosze, guest_id, table_id) values
@@ -161,21 +160,21 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
       insert into public.drink_item (event_id, name, quantity, unit_price_grosze)
         values (${event.id}, ${`Piwo ${tag}`}, 6, 1400)
     `;
-    expect((await addQuestions(localPg(), event.id, "generyczne", [`Czy reset ${tag} działa?`])).status).toBe("added");
+    expect((await addQuestions(localDb(), event.id, "generyczne", [`Czy reset ${tag} działa?`])).status).toBe("added");
     const deadline = new Date(Date.now() + 86_400_000).toISOString();
-    expect((await updateRsvpSettings(localPg(), event.id, { options: [RSVP_DISH], deadline }, new Date())).status).toBe(
+    expect((await updateRsvpSettings(localDb(), event.id, { options: [RSVP_DISH], deadline }, new Date())).status).toBe(
       "updated",
     );
     // Guest a comes with the soup; guest f (not seated) says „no” and so is absent.
     const absentGuest = seating.guestIds[5];
-    expect((await saveRsvpByOrganizer(localPg(), event.id, a, true, RSVP_DISH)).status).toBe("saved");
-    expect((await saveRsvpByOrganizer(localPg(), event.id, absentGuest, false, null)).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localDb(), event.id, a, true, RSVP_DISH)).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localDb(), event.id, absentGuest, false, null)).status).toBe("saved");
     expect(await counts()).toEqual(SEEDED);
   }
 
   describe("always (read-only or refused)", () => {
     it("counts what a reset would remove", async () => {
-      const preview = await getResetPreview(localPg(), event.id);
+      const preview = await getResetPreview(localDb(), event.id);
       expect(preview?.starterQuestions).toBe(starterQuestionRows().length);
       expect(preview?.counts).toMatchObject({
         guests: await count("guest"),
@@ -196,11 +195,11 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
           rpcValue(db, "reset_event", { p_event_id: event.id, p_parts: [...parts], p_starter_questions: json([]) }),
         ).rejects.toMatchObject({ message });
       }
-      await expect(resetEvent(localPg(), event.id, [])).rejects.toThrow(TypeError);
+      await expect(resetEvent(localDb(), event.id, [])).rejects.toThrow(TypeError);
       expect(await counts()).toEqual(before);
     });
 
-    it("gives browser roles neither function", async () => {
+    it.skipIf(!hasSupabaseRest)("gives browser roles neither function", async () => {
       for (const headers of [{}, { apikey: "anything" }] as Record<string, string>[]) {
         for (const [name, body] of [
           ["reset_counts", { p_event_id: event.id }],
@@ -264,7 +263,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
 
     it("rsvp: the answers, the dish options and the deadline go; attendance (absences) and everything else stay", async () => {
       await seed();
-      const absentBefore = (await getGuestList(localPg(), event.id)).guests.filter((guest) => guest.isAbsent).length;
+      const absentBefore = (await getGuestList(localDb(), event.id)).guests.filter((guest) => guest.isAbsent).length;
       expect(absentBefore).toBe(1);
       const result = await reset(["rsvp"]);
       expect(result.parts).toEqual(["rsvp"]);
@@ -272,7 +271,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
         "Potwierdzenia: usunięto 2 odpowiedzi, 1 danie do wyboru i termin; potwierdzenia wyłączone, nieobecności zostają.",
       ]);
       expect(await counts()).toEqual({ ...SEEDED, rsvpAnswers: 0, rsvpOptions: 0, rsvpDeadlineSet: false });
-      const board = await getRsvpBoard(localPg(), event.id, new Date());
+      const board = await getRsvpBoard(localDb(), event.id, new Date());
       expect(board?.deadline).toBeNull();
       expect(board?.open).toBe(false);
       expect(board?.options).toEqual([]);
@@ -280,7 +279,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
         expect.objectContaining({ attending: false, dish: null, byOrganizer: true, answeredAt: null }),
       ]);
       // The absent guest stays absent (now „not coming”, marked by the organizer); nobody else changed.
-      expect((await getGuestList(localPg(), event.id)).guests.filter((guest) => guest.isAbsent).length).toBe(1);
+      expect((await getGuestList(localDb(), event.id)).guests.filter((guest) => guest.isAbsent).length).toBe(1);
       expect(board?.counts).toMatchObject({ coming: 0, notComing: 1, noAnswer: 5 });
     });
 
@@ -341,7 +340,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
       await seed();
       const result = await reset(["questions"]);
       expect(result.questionsAdded).toBe(starterQuestionRows().length);
-      const list = await getQuestionList(localPg(), event.id);
+      const list = await getQuestionList(localDb(), event.id);
       expect(list.questions.map(({ category, text }) => ({ category, text }))).toEqual(starterQuestionRows());
       expect(list.starterMissing).toBe(0);
       expect(await counts()).toEqual({ ...SEEDED, questions: starterQuestionRows().length });
@@ -379,7 +378,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
         rsvpDeadlineSet: false,
       });
       expect(await readEventKeys(db, event.id)).toEqual(keys);
-      const published = await publishSeating(localPg(), event.id);
+      const published = await publishSeating(localDb(), event.id);
       expect(published.snapshotId).toBeGreaterThan(lastSnapshot);
     });
 

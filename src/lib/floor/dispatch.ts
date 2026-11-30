@@ -6,7 +6,7 @@ import { clientRouteHandler } from "@/lib/client-routes/table";
 import { jsonError, jsonResponse, parseId, readJsonBody } from "@/lib/http";
 import { getOrderBoard, markOrderPieces, orderMessages } from "@/lib/orders";
 import { denied } from "@/lib/panel-api";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { floorRouteAllows } from "./rules";
 
 // The floor's dispatch (waiter-day-and-refills, S-21; shared since event-waiter-access, S-21b): runs one request of
@@ -26,7 +26,7 @@ export async function runFloorRoute({
   path,
   request,
 }: {
-  db: PgClient;
+  db: DbClient;
   event: { id: number; restaurantId: number };
   locals: App.Locals;
   path: string | undefined;

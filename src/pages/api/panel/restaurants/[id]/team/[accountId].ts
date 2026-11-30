@@ -33,7 +33,7 @@ async function answer(
   if (result === "not-found") {
     return denied(locals);
   }
-  const body: TeamAnswerDto = { team: await teamFor(api.pg, api.restaurant.id, api.staff.accountId) };
+  const body: TeamAnswerDto = { team: await teamFor(api.db, api.restaurant.id, api.staff.accountId) };
   return jsonResponse(body);
 }
 
@@ -50,7 +50,7 @@ export const PATCH: APIRoute = async ({ request, locals, params }) => {
   if (!body.ok) {
     return body.response;
   }
-  const result = await setMemberRole(api.pg, api.restaurant.id, api.staff.accountId, accountId, body.data.role);
+  const result = await setMemberRole(api.db, api.restaurant.id, api.staff.accountId, accountId, body.data.role);
   return answer(locals, api, result);
 };
 
@@ -63,6 +63,6 @@ export const DELETE: APIRoute = async ({ locals, params }) => {
   if (accountId === null) {
     return denied(locals);
   }
-  const result = await removeMember(api.pg, api.restaurant.id, api.staff.accountId, accountId);
+  const result = await removeMember(api.db, api.restaurant.id, api.staff.accountId, accountId);
   return answer(locals, api, result);
 };

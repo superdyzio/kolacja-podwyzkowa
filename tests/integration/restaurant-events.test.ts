@@ -13,11 +13,11 @@ import {
 import { saveGuessByOrganizer } from "@/lib/guesses";
 import { createGroup } from "@/lib/guests";
 import { addDrinkItem, addOrderItem } from "@/lib/orders";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { publishSeating, seatGuest } from "@/lib/seating";
 import { one } from "@/lib/sql";
 import type { EventCardDto } from "@/types";
-import { createTestSeating, hasLocalDb, localPg, readEventKeys, testTag } from "./helpers";
+import { createTestSeating, hasLocalDb, localDb, readEventKeys, testTag } from "./helpers";
 
 // A restaurant's events (restaurant-events, S-11) against the local DB: create, list, card, edit, archive, rotate and
 // delete, always scoped by the restaurant. The suite creates two restaurants of its own and deletes them with every
@@ -36,7 +36,7 @@ const EVENT_TABLES = [
 ] as const;
 
 describe.skipIf(!hasLocalDb)("restaurant events", () => {
-  let db: PgClient;
+  let db: DbClient;
   let restaurant: RestaurantDto;
   let other: RestaurantDto;
   const tag = testTag();
@@ -52,7 +52,7 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
 
   async function create(name: string, date: string, expectedGuests: number | null = null): Promise<EventCardDto> {
     const result = await createRestaurantEvent(
-      localPg(),
+      localDb(),
       restaurant.id,
       { name: `${name} ${tag}`, date, expectedGuests },
       now,
@@ -64,9 +64,9 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
   }
 
   beforeAll(async () => {
-    db = localPg();
-    restaurant = await createRestaurant(localPg(), `Restauracja wydarzeń ${tag}`);
-    other = await createRestaurant(localPg(), `Restauracja obca ${tag}`);
+    db = localDb();
+    restaurant = await createRestaurant(localDb(), `Restauracja wydarzeń ${tag}`);
+    other = await createRestaurant(localDb(), `Restauracja obca ${tag}`);
   });
 
   afterAll(async () => {
@@ -99,7 +99,7 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
 
   it("refuses an unknown restaurant without creating anything", async () => {
     const result = await createRestaurantEvent(
-      localPg(),
+      localDb(),
       2_000_000_000,
       { name: `Nikt ${tag}`, date: "2026-12-12", expectedGuests: null },
       now,
@@ -124,16 +124,16 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
     const today = await create("Dziś", "2026-11-10");
     const past = await create("Urodziny", "2026-10-01", 30);
     const archived = await create("Komunia", "2027-05-01");
-    expect(await updateEvent(localPg(), restaurant.id, archived.id, { archived: true })).toBe("updated");
+    expect(await updateEvent(localDb(), restaurant.id, archived.id, { archived: true })).toBe("updated");
     const foreign = await createRestaurantEvent(
-      localPg(),
+      localDb(),
       other.id,
       { name: `Obce ${tag}`, date: "2026-11-10", expectedGuests: null },
       now,
     );
     expect(foreign.status).toBe("created");
 
-    const lists = await listRestaurantEvents(localPg(), restaurant.id, now);
+    const lists = await listRestaurantEvents(localDb(), restaurant.id, now);
     expect(lists.today).toBe("2026-11-10");
     const upcomingIds = lists.upcoming.map((event) => event.id);
     expect(upcomingIds[0]).toBe(today.id);
@@ -151,20 +151,20 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
   it("edits, archives and restores an event without touching its links", async () => {
     const card = await create("Do edycji", "2026-12-01", 50);
     expect(
-      await updateEvent(localPg(), restaurant.id, card.id, {
+      await updateEvent(localDb(), restaurant.id, card.id, {
         name: `Po edycji ${tag}`,
         date: "2026-12-02",
         expectedGuests: null,
       }),
     ).toBe("updated");
-    expect(await updateEvent(localPg(), restaurant.id, card.id, { archived: true })).toBe("updated");
-    const archived = await getEventCard(localPg(), restaurant.id, card.id, now);
+    expect(await updateEvent(localDb(), restaurant.id, card.id, { archived: true })).toBe("updated");
+    const archived = await getEventCard(localDb(), restaurant.id, card.id, now);
     expect(archived).toMatchObject({ name: `Po edycji ${tag}`, date: "2026-12-02", expectedGuests: null });
     expect(archived?.archived).toBe(true);
     expect(archived?.archivedAt).not.toBeNull();
     expect(archived?.links).toEqual(card.links);
-    expect(await updateEvent(localPg(), restaurant.id, card.id, { archived: false })).toBe("updated");
-    const restored = await getEventCard(localPg(), restaurant.id, card.id, now);
+    expect(await updateEvent(localDb(), restaurant.id, card.id, { archived: false })).toBe("updated");
+    const restored = await getEventCard(localDb(), restaurant.id, card.id, now);
     expect(restored?.archived).toBe(false);
     expect(restored?.archivedAt).toBeNull();
     expect(restored?.links).toEqual(card.links);
@@ -174,39 +174,39 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
     const card = await create("Linki", "2026-12-03");
     const before = await readEventKeys(db, card.id);
 
-    expect(await rotateEventKey(localPg(), restaurant.id, card.id, "organizer")).toBe("rotated");
+    expect(await rotateEventKey(localDb(), restaurant.id, card.id, "organizer")).toBe("rotated");
     const afterOrganizer = await readEventKeys(db, card.id);
     expect(afterOrganizer.organizerKey).not.toBe(before.organizerKey);
     expect(afterOrganizer.tvKey).toBe(before.tvKey);
     expect(afterOrganizer.restaurantKey).toBe(before.restaurantKey);
-    expect(await resolveAccess(localPg(), "organizer", before.organizerKey)).toBeNull();
-    expect((await resolveAccess(localPg(), "organizer", afterOrganizer.organizerKey))?.event.id).toBe(card.id);
+    expect(await resolveAccess(localDb(), "organizer", before.organizerKey)).toBeNull();
+    expect((await resolveAccess(localDb(), "organizer", afterOrganizer.organizerKey))?.event.id).toBe(card.id);
 
-    expect(await rotateEventKey(localPg(), restaurant.id, card.id, "tv")).toBe("rotated");
+    expect(await rotateEventKey(localDb(), restaurant.id, card.id, "tv")).toBe("rotated");
     const afterTv = await readEventKeys(db, card.id);
     expect(afterTv.tvKey).not.toBe(before.tvKey);
     expect(afterTv.organizerKey).toBe(afterOrganizer.organizerKey);
-    expect(await resolveAccess(localPg(), "tv", before.tvKey)).toBeNull();
-    expect((await resolveAccess(localPg(), "tv", afterTv.tvKey))?.event.id).toBe(card.id);
+    expect(await resolveAccess(localDb(), "tv", before.tvKey)).toBeNull();
+    expect((await resolveAccess(localDb(), "tv", afterTv.tvKey))?.event.id).toBe(card.id);
 
-    expect(await rotateEventKey(localPg(), restaurant.id, card.id, "restaurant")).toBe("rotated");
+    expect(await rotateEventKey(localDb(), restaurant.id, card.id, "restaurant")).toBe("rotated");
     const afterRestaurant = await readEventKeys(db, card.id);
     expect(afterRestaurant.restaurantKey).not.toBe(before.restaurantKey);
     expect(afterRestaurant.tvKey).toBe(afterTv.tvKey);
-    expect(await resolveAccess(localPg(), "restaurant", before.restaurantKey)).toBeNull();
-    expect((await resolveAccess(localPg(), "restaurant", afterRestaurant.restaurantKey))?.event.id).toBe(card.id);
+    expect(await resolveAccess(localDb(), "restaurant", before.restaurantKey)).toBeNull();
+    expect((await resolveAccess(localDb(), "restaurant", afterRestaurant.restaurantKey))?.event.id).toBe(card.id);
   });
 
   it("treats another restaurant's event like an unknown one and changes nothing", async () => {
     const card = await create("Cudze", "2026-12-04", 10);
     const keys = await readEventKeys(db, card.id);
-    expect(await getEventCard(localPg(), other.id, card.id, now)).toBeNull();
-    expect(await getEventCard(localPg(), restaurant.id, 2_000_000_000, now)).toBeNull();
-    expect(await updateEvent(localPg(), other.id, card.id, { name: "Przejęte", archived: true })).toBe("not-found");
-    expect(await rotateEventKey(localPg(), other.id, card.id, "organizer")).toBe("not-found");
-    expect(await deleteEvent(localPg(), other.id, card.id)).toBe("not-found");
-    expect(await deleteEvent(localPg(), restaurant.id, 2_000_000_000)).toBe("not-found");
-    expect(await getEventCard(localPg(), restaurant.id, card.id, now)).toEqual(card);
+    expect(await getEventCard(localDb(), other.id, card.id, now)).toBeNull();
+    expect(await getEventCard(localDb(), restaurant.id, 2_000_000_000, now)).toBeNull();
+    expect(await updateEvent(localDb(), other.id, card.id, { name: "Przejęte", archived: true })).toBe("not-found");
+    expect(await rotateEventKey(localDb(), other.id, card.id, "organizer")).toBe("not-found");
+    expect(await deleteEvent(localDb(), other.id, card.id)).toBe("not-found");
+    expect(await deleteEvent(localDb(), restaurant.id, 2_000_000_000)).toBe("not-found");
+    expect(await getEventCard(localDb(), restaurant.id, card.id, now)).toEqual(card);
     expect(await readEventKeys(db, card.id)).toEqual(keys);
   });
 
@@ -214,7 +214,7 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
     const doomed = await create("Do usunięcia", "2026-12-05");
     const neighbour = await create("Sąsiad", "2026-12-05");
     const foreign = await createRestaurantEvent(
-      localPg(),
+      localDb(),
       other.id,
       { name: `Obce sąsiednie ${tag}`, date: "2026-12-05", expectedGuests: null },
       now,
@@ -227,15 +227,15 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
     const seating = await createTestSeating(db, doomed.id, tag, [{ seatCount: 4, shape: "round" }], 3);
     const [table] = seating.tableIds;
     const [first, second] = seating.guestIds;
-    expect((await createGroup(localPg(), doomed.id, [first, second])).status).toBe("created");
-    expect((await seatGuest(localPg(), doomed.id, first, table, 1)).status).toBe("seated");
-    expect((await seatGuest(localPg(), doomed.id, second, table, 2)).status).toBe("seated");
-    const published = await publishSeating(localPg(), doomed.id);
+    expect((await createGroup(localDb(), doomed.id, [first, second])).status).toBe("created");
+    expect((await seatGuest(localDb(), doomed.id, first, table, 1)).status).toBe("seated");
+    expect((await seatGuest(localDb(), doomed.id, second, table, 2)).status).toBe("seated");
+    const published = await publishSeating(localDb(), doomed.id);
     expect(published.status).toBe("published");
-    expect((await saveGuessByOrganizer(localPg(), doomed.id, first, 150_000)).status).toBe("saved");
+    expect((await saveGuessByOrganizer(localDb(), doomed.id, first, 150_000)).status).toBe("saved");
     expect(
       (
-        await addOrderItem(localPg(), doomed.id, {
+        await addOrderItem(localDb(), doomed.id, {
           name: `Rosół ${tag}`,
           note: null,
           quantity: 2,
@@ -245,7 +245,7 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
       ).status,
     ).toBe("added");
     expect(
-      (await addDrinkItem(localPg(), doomed.id, { name: `Woda ${tag}`, quantity: 3, unitPriceGrosze: 900 })).status,
+      (await addDrinkItem(localDb(), doomed.id, { name: `Woda ${tag}`, quantity: 3, unitPriceGrosze: 900 })).status,
     ).toBe("added");
     // Also something in the neighbour, which must survive.
     await createTestSeating(db, neighbour.id, `${tag}n`, [{ seatCount: 2, shape: "round" }], 2);
@@ -257,11 +257,11 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
     }
     const neighbourBefore = await Promise.all(EVENT_TABLES.map((table) => countRows(table, neighbour.id)));
     const foreignBefore = await Promise.all(EVENT_TABLES.map((table) => countRows(table, foreign.event.id)));
-    const neighbourCard = await getEventCard(localPg(), restaurant.id, neighbour.id, now);
-    const foreignCard = await getEventCard(localPg(), other.id, foreign.event.id, now);
+    const neighbourCard = await getEventCard(localDb(), restaurant.id, neighbour.id, now);
+    const foreignCard = await getEventCard(localDb(), other.id, foreign.event.id, now);
     const doomedKeys = await readEventKeys(db, doomed.id);
 
-    expect(await deleteEvent(localPg(), restaurant.id, doomed.id)).toBe("deleted");
+    expect(await deleteEvent(localDb(), restaurant.id, doomed.id)).toBe("deleted");
 
     for (const table of EVENT_TABLES) {
       expect(await countRows(table, doomed.id)).toBe(0);
@@ -273,15 +273,15 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
       `,
     );
     expect(snapshotSeats.count).toBe(0);
-    expect(await getEventCard(localPg(), restaurant.id, doomed.id, now)).toBeNull();
-    expect(await resolveAccess(localPg(), "organizer", doomedKeys.organizerKey)).toBeNull();
-    expect(await resolveAccess(localPg(), "tv", doomedKeys.tvKey)).toBeNull();
-    expect(await resolveAccess(localPg(), "restaurant", doomedKeys.restaurantKey)).toBeNull();
-    expect(await deleteEvent(localPg(), restaurant.id, doomed.id)).toBe("not-found");
+    expect(await getEventCard(localDb(), restaurant.id, doomed.id, now)).toBeNull();
+    expect(await resolveAccess(localDb(), "organizer", doomedKeys.organizerKey)).toBeNull();
+    expect(await resolveAccess(localDb(), "tv", doomedKeys.tvKey)).toBeNull();
+    expect(await resolveAccess(localDb(), "restaurant", doomedKeys.restaurantKey)).toBeNull();
+    expect(await deleteEvent(localDb(), restaurant.id, doomed.id)).toBe("not-found");
 
     expect(await Promise.all(EVENT_TABLES.map((table) => countRows(table, neighbour.id)))).toEqual(neighbourBefore);
     expect(await Promise.all(EVENT_TABLES.map((table) => countRows(table, foreign.event.id)))).toEqual(foreignBefore);
-    expect(await getEventCard(localPg(), restaurant.id, neighbour.id, now)).toEqual(neighbourCard);
-    expect(await getEventCard(localPg(), other.id, foreign.event.id, now)).toEqual(foreignCard);
+    expect(await getEventCard(localDb(), restaurant.id, neighbour.id, now)).toEqual(neighbourCard);
+    expect(await getEventCard(localDb(), other.id, foreign.event.id, now)).toEqual(foreignCard);
   });
 });

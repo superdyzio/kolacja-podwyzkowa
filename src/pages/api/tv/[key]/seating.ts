@@ -1,7 +1,7 @@
 import { noAccessMessages } from "@/lib/access/messages";
 import type { APIRoute } from "astro";
 import { accessFor } from "@/lib/access";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { httpMessages, jsonError, jsonResponse } from "@/lib/http";
 import { getTvScreen, getTvScreenVersion } from "@/lib/tv-spotlight";
 
@@ -21,7 +21,7 @@ export const GET: APIRoute = async ({ locals, url }) => {
   if (!access) {
     return jsonError(404, noAccessMessages(locals.locale).title);
   }
-  const db = getPg();
+  const db = getDb();
   if (!db) {
     return jsonError(503, httpMessages(locals.locale).noDatabase);
   }

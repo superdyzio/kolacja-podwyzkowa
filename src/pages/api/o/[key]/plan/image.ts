@@ -10,5 +10,5 @@ export const GET: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  return planImageResponse(api.pg, api.access.event.id, locals.locale);
+  return planImageResponse(api.db, api.access.event.id, locals.locale);
 };

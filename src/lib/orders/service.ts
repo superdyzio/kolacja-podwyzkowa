@@ -1,7 +1,7 @@
 import { generateAccessKey } from "@/lib/access/keys";
 import { dietBoard } from "@/lib/diets/board";
 import { getGuestList } from "@/lib/guests/service";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { toTvSeating } from "@/lib/seating/published";
 import { getLatestSnapshot, getPlanVersion } from "@/lib/seating/service";
 import { errorMessage, one, rpcValue, rpcVoid, sqlState } from "@/lib/sql";
@@ -74,7 +74,7 @@ function toItemDto(row: ItemRow): OrderItemDto {
 }
 
 // guest-delivered: the marked pieces come embedded (order_piece rows); `delivered` is derived from them.
-export async function getOrderItems(db: PgClient, eventId: number): Promise<OrderItemDto[]> {
+export async function getOrderItems(db: DbClient, eventId: number): Promise<OrderItemDto[]> {
   const data = await db<ItemRow[]>`
     select i.id, i.name, i.course, i.note, i.quantity, i.unit_price_grosze, i.guest_id, i.table_id,
            coalesce(
@@ -149,7 +149,7 @@ export function toOrderBoard(
 
 // Everything the organizer's order page shows (bill-drinks: with the drinks on the bill — the organizer's board is
 // the only reader of drink_item).
-export async function getOrderBoard(db: PgClient, eventId: number): Promise<OrderBoardDto> {
+export async function getOrderBoard(db: DbClient, eventId: number): Promise<OrderBoardDto> {
   const [items, guestList, venue, snapshot, drinks, available] = await Promise.all([
     getOrderItems(db, eventId),
     getGuestList(db, eventId),
@@ -163,7 +163,7 @@ export async function getOrderBoard(db: PgClient, eventId: number): Promise<Orde
 
 // What the restaurant sees (one read of everything, then a fingerprint; see restaurant.ts). The RSVP summary's two
 // reads run alongside and are counted over the same guest list.
-export async function getRestaurantView(db: PgClient, eventId: number): Promise<RestaurantViewDto> {
+export async function getRestaurantView(db: DbClient, eventId: number): Promise<RestaurantViewDto> {
   const [items, guestList, venue, snapshot, planVersion, rsvpRows] = await Promise.all([
     getOrderItems(db, eventId),
     getGuestList(db, eventId),
@@ -203,7 +203,7 @@ function assignmentColumns(assignment: OrderAssignmentInput): { guest_id: number
 
 export type AddOrderItemResult = { status: "added" } | { status: "too-many" } | { status: "place-gone" };
 
-export async function addOrderItem(db: PgClient, eventId: number, input: OrderItemInput): Promise<AddOrderItemResult> {
+export async function addOrderItem(db: DbClient, eventId: number, input: OrderItemInput): Promise<AddOrderItemResult> {
   const counted = await db<{ count: number }[]>`
     select count(*) as count from public.order_item where event_id = ${eventId}
   `
@@ -240,7 +240,7 @@ export type OrderItemPatch = Partial<OrderItemInput> & { delivered?: boolean };
 export type UpdateOrderItemResult = { status: "updated" } | { status: "not-found" } | { status: "place-gone" };
 
 export async function updateOrderItem(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   id: number,
   patch: OrderItemPatch,
@@ -287,7 +287,7 @@ export type MarkPiecesResult =
 // One RPC: the line is locked, the guest's right to it checked, the pieces marked (the first mark of a piece stays)
 // or unmarked, and order_item.delivered kept in step — all in one transaction (set_order_pieces).
 async function setOrderPieces(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   itemId: number,
   pieces: number[] | null,
@@ -319,7 +319,7 @@ async function setOrderPieces(
 
 // The organizer marks (or unmarks) pieces of a line; pieces null = the whole line. Unmarking removes anyone's mark.
 export function markOrderPieces(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   itemId: number,
   pieces: number[] | null,
@@ -331,7 +331,7 @@ export function markOrderPieces(
 // A guest marks (or unmarks) one piece: only of their own lines and of their table's lines in the latest published
 // snapshot (else not-found), never undoing the organizer's mark (marked-by-organizer).
 export function markGuestPiece(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guestId: number,
   itemId: number,
@@ -343,7 +343,7 @@ export function markGuestPiece(
 
 // What the guest's phone shows of the order: their own lines, then their table's lines (one RPC; also on the 204
 // poll path, so the token sees a tablemate's mark). The RPC derives the event from the guest row itself.
-export async function getGuestOrders(db: PgClient, guestId: number): Promise<GuestOrderLineDto[]> {
+export async function getGuestOrders(db: DbClient, guestId: number): Promise<GuestOrderLineDto[]> {
   const data = await rpcValue(db, "guest_order_lines", { p_guest_id: guestId }).catch((error: unknown) =>
     fail("odczytać zamówienia gościa", errorMessage(error)),
   );
@@ -352,7 +352,7 @@ export async function getGuestOrders(db: PgClient, guestId: number): Promise<Gue
 
 export type DeleteOrderItemResult = { status: "deleted" } | { status: "not-found" };
 
-export async function deleteOrderItem(db: PgClient, eventId: number, id: number): Promise<DeleteOrderItemResult> {
+export async function deleteOrderItem(db: DbClient, eventId: number, id: number): Promise<DeleteOrderItemResult> {
   const data = await db<{ id: number }[]>`
     delete from public.order_item where id = ${id} and event_id = ${eventId} returning id
   `.catch((error: unknown) => fail("usunąć pozycji zamówienia", errorMessage(error)));
@@ -360,7 +360,7 @@ export async function deleteOrderItem(db: PgClient, eventId: number, id: number)
 }
 
 // „Wymień link”: a fresh restaurant key; the old link opens nothing from now on. Returns the new key.
-export async function rotateRestaurantKey(db: PgClient, eventId: number): Promise<string> {
+export async function rotateRestaurantKey(db: DbClient, eventId: number): Promise<string> {
   const key = generateAccessKey();
   await db`update public.event set restaurant_key = ${key} where id = ${eventId}`.catch((error: unknown) =>
     fail("wymienić linku restauracji", errorMessage(error)),

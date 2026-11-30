@@ -1,6 +1,6 @@
 import { starterQuestionRows } from "@/lib/questions/seed";
 import type { Locale } from "@/lib/i18n/locale";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, json, rpcValue } from "@/lib/sql";
 import { hideTvSpotlight } from "@/lib/tv-spotlight/service";
 import type { ResetPart, ResetPreviewDto, ResetResultDto } from "@/types";
@@ -24,7 +24,7 @@ function fail(action: string, message: string): never {
 }
 
 // Fresh counts for the modal; null when the event does not exist.
-export async function getResetPreview(db: PgClient, eventId: number): Promise<ResetPreviewDto | null> {
+export async function getResetPreview(db: DbClient, eventId: number): Promise<ResetPreviewDto | null> {
   let data: unknown;
   try {
     data = await rpcValue(db, "reset_counts", { p_event_id: eventId });
@@ -45,7 +45,7 @@ export async function getResetPreview(db: PgClient, eventId: number): Promise<Re
 // Resets the chosen parts (implied ones added here and again in the DB) in one transaction. The summary lines are in
 // `locale` (the request's language).
 export async function resetEvent(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   parts: readonly ResetPart[],
   locale: Locale = "pl",

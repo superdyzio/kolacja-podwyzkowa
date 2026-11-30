@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { DbClient } from "@/lib/postgres-client";
 import { getLatestSnapshot, getPublishedSeating, publishSeating, seatGuest, toPublishedSeating } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
 import {
   createTestEvent,
   createTestSeating,
   hasLocalDb,
   localDb,
-  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -29,7 +28,7 @@ describe.skipIf(!hasLocalDb)("published seating for the offline readout", () => 
   });
 
   it("is null before the first publish", async () => {
-    expect(await getPublishedSeating(localPg(), event.id)).toBeNull();
+    expect(await getPublishedSeating(localDb(), event.id)).toBeNull();
   });
 
   it("is the projection of the latest snapshot, with rooms and without ids", async () => {
@@ -46,14 +45,14 @@ describe.skipIf(!hasLocalDb)("published seating for the offline readout", () => 
     );
     const [round, rectangular] = seating.tableIds;
     const [first, second, third] = seating.guestIds;
-    expect((await seatGuest(localPg(), event.id, first, round, 2)).status).toBe("seated");
-    expect((await seatGuest(localPg(), event.id, second, round, 1)).status).toBe("seated");
-    expect((await seatGuest(localPg(), event.id, third, rectangular, 4)).status).toBe("seated");
-    expect((await publishSeating(localPg(), event.id)).status).toBe("published");
+    expect((await seatGuest(localDb(), event.id, first, round, 2)).status).toBe("seated");
+    expect((await seatGuest(localDb(), event.id, second, round, 1)).status).toBe("seated");
+    expect((await seatGuest(localDb(), event.id, third, rectangular, 4)).status).toBe("seated");
+    expect((await publishSeating(localDb(), event.id)).status).toBe("published");
 
     const [published, latest] = await Promise.all([
-      getPublishedSeating(localPg(), event.id),
-      getLatestSnapshot(localPg(), event.id),
+      getPublishedSeating(localDb(), event.id),
+      getLatestSnapshot(localDb(), event.id),
     ]);
     expect(published).toEqual(toPublishedSeating(latest));
     expect(published?.snapshotId).toBe(latest?.id);

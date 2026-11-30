@@ -24,7 +24,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  const answer: TemplateListAnswerDto = { templates: await listVenueTemplates(api.pg, api.restaurant.id) };
+  const answer: TemplateListAnswerDto = { templates: await listVenueTemplates(api.db, api.restaurant.id) };
   return jsonResponse(answer);
 };
 
@@ -41,12 +41,12 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
   if (!name.ok) {
     return jsonError(400, templateNameProblemText(name.reason, locals.locale));
   }
-  const created = await createVenueTemplate(api.pg, api.restaurant.id, name.name, body.data.sourceEventId ?? null);
+  const created = await createVenueTemplate(api.db, api.restaurant.id, name.name, body.data.sourceEventId ?? null);
   if (created.status !== "created") {
     return denied(locals);
   }
   const answer: TemplateListAnswerDto = {
-    templates: await listVenueTemplates(api.pg, api.restaurant.id),
+    templates: await listVenueTemplates(api.db, api.restaurant.id),
     template: created.template,
   };
   return jsonResponse(answer, 201);

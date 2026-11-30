@@ -5,13 +5,13 @@ import { createMockProvider } from "@/lib/ai-topics/mock-provider";
 import { MOCK_TOPICS, MOCK_TOPICS_EN } from "@/lib/ai-topics/mock-topics";
 import { AiProviderError, type AiGeneration, type AiTopicProvider } from "@/lib/ai-topics/provider";
 import { generateTopic, getAiTopicUsage, getGuestAiQuota } from "@/lib/ai-topics/service";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import {
   createTestEvent,
   createTestGuests,
   deleteTestGuests,
   hasLocalDb,
-  localPg,
+  localDb,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -21,7 +21,7 @@ import {
 // (tests/setup/no-ai-network.ts blocks the Anthropic host). Attempts created here (ids above the max seen before each
 // test) and the tagged test guests are deleted afterwards; limits are passed relative to the current usage.
 describe.skipIf(!hasLocalDb)("AI topic generation", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent;
   let maxIdBefore = 0;
   const guestIds: number[] = [];
@@ -68,7 +68,7 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
   }
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db);
   });
 
@@ -88,8 +88,8 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
 
   it("generates a topic for a guest and counts it", async () => {
     const [guest = 0] = await guests(1);
-    const before = await getAiTopicUsage(localPg(), event.id);
-    const result = await generateTopic(localPg(), event.id, fast, { guestId: guest, category: "refleksyjne" });
+    const before = await getAiTopicUsage(localDb(), event.id);
+    const result = await generateTopic(localDb(), event.id, fast, { guestId: guest, category: "refleksyjne" });
     expect(result.status).toBe("generated");
     if (result.status !== "generated") {
       return;
@@ -100,18 +100,18 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
       expect.objectContaining({ requester: "guest", guest_id: guest, category: "refleksyjne", status: "succeeded" }),
     ]);
     expect((await rowsSince())[0]?.finished_at).not.toBeNull();
-    expect(await getGuestAiQuota(localPg(), event.id, guest)).toEqual({
+    expect(await getGuestAiQuota(localDb(), event.id, guest)).toEqual({
       limit: MAX_GUEST_TOPICS,
       used: 1,
       remaining: MAX_GUEST_TOPICS - 1,
       eventExhausted: false,
     });
-    expect((await getAiTopicUsage(localPg(), event.id)).used).toBe(before.used + 1);
+    expect((await getAiTopicUsage(localDb(), event.id)).used).toBe(before.used + 1);
   });
 
   it("picks a category when none is chosen", async () => {
     const result = await generateTopic(
-      localPg(),
+      localDb(),
       event.id,
       fast,
       { guestId: null, category: null },
@@ -123,15 +123,15 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
 
   it("does not count failed attempts", async () => {
     const [guest = 0] = await guests(1);
-    const before = await getAiTopicUsage(localPg(), event.id);
+    const before = await getAiTopicUsage(localDb(), event.id);
     const failing = createMockProvider({ delayMs: () => 0, fail: true });
-    expect(await generateTopic(localPg(), event.id, failing, { guestId: guest, category: "generyczne" })).toEqual({
+    expect(await generateTopic(localDb(), event.id, failing, { guestId: guest, category: "generyczne" })).toEqual({
       status: "failed",
       kind: "unavailable",
     });
     expect(
       await generateTopic(
-        localPg(),
+        localDb(),
         event.id,
         fast,
         { guestId: guest, category: "generyczne" },
@@ -140,7 +140,7 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
     ).toMatchObject({ status: "failed" });
     expect(
       await generateTopic(
-        localPg(),
+        localDb(),
         event.id,
         fake(() => Promise.resolve("Co sądzisz o polityce rządu?")),
         {
@@ -151,7 +151,7 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
     ).toEqual({ status: "failed", kind: "off-limits" });
     expect(
       await generateTopic(
-        localPg(),
+        localDb(),
         event.id,
         fake(() => Promise.resolve(' „" ** ')),
         { guestId: guest, category: "generyczne" },
@@ -159,8 +159,8 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
     ).toEqual({ status: "failed", kind: "empty" });
 
     expect((await rowsSince()).map((row) => row.status)).toEqual(["failed", "failed", "failed", "failed"]);
-    expect(await getGuestAiQuota(localPg(), event.id, guest)).toMatchObject({ used: 0, remaining: MAX_GUEST_TOPICS });
-    const after = await getAiTopicUsage(localPg(), event.id);
+    expect(await getGuestAiQuota(localDb(), event.id, guest)).toMatchObject({ used: 0, remaining: MAX_GUEST_TOPICS });
+    const after = await getAiTopicUsage(localDb(), event.id);
     expect(after.used).toBe(before.used);
     expect(after.failed).toBe(before.failed + 4);
   });
@@ -170,21 +170,21 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
     const never = fake(() => new Promise<string>(() => undefined));
     const started = Date.now();
     expect(
-      await generateTopic(localPg(), event.id, never, { guestId: guest, category: "generyczne" }, { timeoutMs: 50 }),
+      await generateTopic(localDb(), event.id, never, { guestId: guest, category: "generyczne" }, { timeoutMs: 50 }),
     ).toEqual({
       status: "failed",
       kind: "timeout",
     });
     expect(Date.now() - started).toBeLessThan(2000);
     expect(await rowsSince()).toEqual([expect.objectContaining({ status: "failed" })]);
-    expect(await getGuestAiQuota(localPg(), event.id, guest)).toMatchObject({ used: 0 });
+    expect(await getGuestAiQuota(localDb(), event.id, guest)).toMatchObject({ used: 0 });
   });
 
   it("fails a misconfigured provider before reserving anything", async () => {
     const [guest = 0] = await guests(1);
     for (const env of [{ provider: "anthropic" }, { provider: "openai" }]) {
       const broken = createAiProvider(parseAiConfig(env));
-      expect(await generateTopic(localPg(), event.id, broken, { guestId: guest, category: "generyczne" })).toEqual({
+      expect(await generateTopic(localDb(), event.id, broken, { guestId: guest, category: "generyczne" })).toEqual({
         status: "failed",
         kind: "not-configured",
       });
@@ -196,21 +196,21 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
     const [guest = 0] = await guests(1);
     for (let index = 0; index < 2; index++) {
       expect(
-        (await generateTopic(localPg(), event.id, fast, { guestId: guest, category: "generyczne" }, { guestLimit: 2 }))
+        (await generateTopic(localDb(), event.id, fast, { guestId: guest, category: "generyczne" }, { guestLimit: 2 }))
           .status,
       ).toBe("generated");
     }
     expect(
-      await generateTopic(localPg(), event.id, fast, { guestId: guest, category: "generyczne" }, { guestLimit: 2 }),
+      await generateTopic(localDb(), event.id, fast, { guestId: guest, category: "generyczne" }, { guestLimit: 2 }),
     ).toEqual({
       status: "guest-limit",
     });
     for (let index = 0; index < 3; index++) {
       expect(
-        (await generateTopic(localPg(), event.id, fast, { guestId: null, category: null }, { guestLimit: 2 })).status,
+        (await generateTopic(localDb(), event.id, fast, { guestId: null, category: null }, { guestLimit: 2 })).status,
       ).toBe("generated");
     }
-    expect(await getGuestAiQuota(localPg(), event.id, guest)).toMatchObject({
+    expect(await getGuestAiQuota(localDb(), event.id, guest)).toMatchObject({
       used: 2,
       remaining: MAX_GUEST_TOPICS - 2,
     });
@@ -218,15 +218,15 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
 
   it("stops everyone at the evening limit", async () => {
     const [guest = 0] = await guests(1);
-    const { used } = await getAiTopicUsage(localPg(), event.id);
+    const { used } = await getAiTopicUsage(localDb(), event.id);
     const options = { eventLimit: used + 1 };
-    expect((await generateTopic(localPg(), event.id, fast, { guestId: null, category: null }, options)).status).toBe(
+    expect((await generateTopic(localDb(), event.id, fast, { guestId: null, category: null }, options)).status).toBe(
       "generated",
     );
-    expect(await generateTopic(localPg(), event.id, fast, { guestId: null, category: null }, options)).toEqual({
+    expect(await generateTopic(localDb(), event.id, fast, { guestId: null, category: null }, options)).toEqual({
       status: "event-limit",
     });
-    expect(await generateTopic(localPg(), event.id, fast, { guestId: guest, category: null }, options)).toEqual({
+    expect(await generateTopic(localDb(), event.id, fast, { guestId: guest, category: null }, options)).toEqual({
       status: "event-limit",
     });
   });
@@ -234,10 +234,10 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
   it("refuses a guest who no longer exists", async () => {
     const [guest = 0] = await guests(1);
     await deleteTestGuests(db, guestIds.splice(0));
-    expect(await generateTopic(localPg(), event.id, fast, { guestId: guest, category: "generyczne" })).toEqual({
+    expect(await generateTopic(localDb(), event.id, fast, { guestId: guest, category: "generyczne" })).toEqual({
       status: "not-found",
     });
-    expect(await getGuestAiQuota(localPg(), event.id, guest)).toEqual({
+    expect(await getGuestAiQuota(localDb(), event.id, guest)).toEqual({
       limit: MAX_GUEST_TOPICS,
       used: 0,
       remaining: MAX_GUEST_TOPICS,
@@ -246,16 +246,16 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
   });
   it("records the model and the billed tokens and estimates the cost", async () => {
     const [guest = 0] = await guests(1);
-    const before = await getAiTopicUsage(localPg(), event.id);
+    const before = await getAiTopicUsage(localDb(), event.id);
     const usage = { inputTokens: 300, outputTokens: 40 };
     const haiku = billed("claude-haiku-5-5", () =>
       Promise.resolve({ text: "Czy wolisz góry czy morze — i dlaczego?", usage }),
     );
-    expect((await generateTopic(localPg(), event.id, haiku, { guestId: guest, category: "generyczne" })).status).toBe(
+    expect((await generateTopic(localDb(), event.id, haiku, { guestId: guest, category: "generyczne" })).status).toBe(
       "generated",
     );
     expect(
-      await generateTopic(localPg(), event.id, haiku, { guestId: null, category: "generyczne" }, { random: () => 0 }),
+      await generateTopic(localDb(), event.id, haiku, { guestId: null, category: "generyczne" }, { random: () => 0 }),
     ).toMatchObject({ status: "generated" });
     expect(await rowsSince()).toEqual([
       expect.objectContaining({
@@ -268,7 +268,7 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
       }),
       expect.objectContaining({ status: "succeeded", model: "claude-haiku-5-5", input_tokens: 300 }),
     ]);
-    const after = await getAiTopicUsage(localPg(), event.id);
+    const after = await getAiTopicUsage(localDb(), event.id);
     expect(after.inputTokens).toBe(before.inputTokens + 600);
     expect(after.outputTokens).toBe(before.outputTokens + 80);
     if (before.costNanoUsd !== null) {
@@ -277,7 +277,7 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
     }
     expect(after.lastFailureHint).toBeNull();
     // The guest's own quota carries nothing about tokens or cost.
-    expect(Object.keys(await getGuestAiQuota(localPg(), event.id, guest)).sort()).toEqual([
+    expect(Object.keys(await getGuestAiQuota(localDb(), event.id, guest)).sort()).toEqual([
       "eventExhausted",
       "limit",
       "remaining",
@@ -287,7 +287,7 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
 
   it("records why an attempt failed and the tokens it was still billed for", async () => {
     const [guest = 0] = await guests(1);
-    const before = await getAiTopicUsage(localPg(), event.id);
+    const before = await getAiTopicUsage(localDb(), event.id);
     const refused = billed("claude-haiku-5-5", () =>
       Promise.reject(new AiProviderError("refusal", undefined, undefined, { inputTokens: 250, outputTokens: 5 })),
     );
@@ -295,17 +295,17 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
       Promise.resolve({ text: "Co sądzisz o polityce rządu?", usage: { inputTokens: 260, outputTokens: 12 } }),
     );
     const broke = billed("claude-haiku-5-5", () => Promise.reject(new AiProviderError("no-credits", 400)));
-    expect(await generateTopic(localPg(), event.id, refused, { guestId: guest, category: "generyczne" })).toEqual({
+    expect(await generateTopic(localDb(), event.id, refused, { guestId: guest, category: "generyczne" })).toEqual({
       status: "failed",
       kind: "refusal",
     });
-    expect(await generateTopic(localPg(), event.id, offLimits, { guestId: guest, category: "kontrowersyjne" })).toEqual(
+    expect(await generateTopic(localDb(), event.id, offLimits, { guestId: guest, category: "kontrowersyjne" })).toEqual(
       {
         status: "failed",
         kind: "off-limits",
       },
     );
-    expect(await generateTopic(localPg(), event.id, broke, { guestId: guest, category: "generyczne" })).toEqual({
+    expect(await generateTopic(localDb(), event.id, broke, { guestId: guest, category: "generyczne" })).toEqual({
       status: "failed",
       kind: "no-credits",
       httpStatus: 400,
@@ -321,7 +321,7 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
         output_tokens: null,
       }),
     ]);
-    const after = await getAiTopicUsage(localPg(), event.id);
+    const after = await getAiTopicUsage(localDb(), event.id);
     expect(after.used).toBe(before.used);
     expect(after.inputTokens).toBe(before.inputTokens + 510);
     expect(after.lastFailureHint).toBe(
@@ -329,26 +329,26 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
     );
 
     // A later success clears the warning.
-    expect((await generateTopic(localPg(), event.id, fast, { guestId: null, category: null })).status).toBe(
+    expect((await generateTopic(localDb(), event.id, fast, { guestId: null, category: null })).status).toBe(
       "generated",
     );
-    expect((await getAiTopicUsage(localPg(), event.id)).lastFailureHint).toBeNull();
+    expect((await getAiTopicUsage(localDb(), event.id)).lastFailureHint).toBeNull();
   });
 
   it("explains a failed attempt of an older kind or one that expired while pending", async () => {
-    await generateTopic(localPg(), event.id, createMockProvider({ delayMs: () => 0, fail: true }), {
+    await generateTopic(localDb(), event.id, createMockProvider({ delayMs: () => 0, fail: true }), {
       guestId: null,
       category: null,
     });
-    expect((await getAiTopicUsage(localPg(), event.id)).lastFailureHint).toBe("Dostawca AI niedostępny.");
+    expect((await getAiTopicUsage(localDb(), event.id)).lastFailureHint).toBe("Dostawca AI niedostępny.");
     const id = (await rowsSince()).at(0)?.id ?? 0;
     await db`update public.ai_topic set failure_kind = null where id = ${id}`;
-    expect((await getAiTopicUsage(localPg(), event.id)).lastFailureHint).toBe("Przyczyna nie została zapisana.");
-    expect((await getAiTopicUsage(localPg(), event.id, "en")).lastFailureHint).toBe("The cause was not recorded.");
+    expect((await getAiTopicUsage(localDb(), event.id)).lastFailureHint).toBe("Przyczyna nie została zapisana.");
+    expect((await getAiTopicUsage(localDb(), event.id, "en")).lastFailureHint).toBe("The cause was not recorded.");
   });
 
   it("writes the topic and the hints in the requester's language (i18n)", async () => {
-    const result = await generateTopic(localPg(), event.id, fast, {
+    const result = await generateTopic(localDb(), event.id, fast, {
       guestId: null,
       category: "generyczne",
       locale: "en",
@@ -357,10 +357,10 @@ describe.skipIf(!hasLocalDb)("AI topic generation", () => {
     if (result.status === "generated") {
       expect(MOCK_TOPICS_EN.generyczne).toContain(result.topic.text);
     }
-    await generateTopic(localPg(), event.id, createMockProvider({ delayMs: () => 0, fail: true }), {
+    await generateTopic(localDb(), event.id, createMockProvider({ delayMs: () => 0, fail: true }), {
       guestId: null,
       category: null,
     });
-    expect((await getAiTopicUsage(localPg(), event.id, "en")).lastFailureHint).toBe("AI provider unavailable.");
+    expect((await getAiTopicUsage(localDb(), event.id, "en")).lastFailureHint).toBe("AI provider unavailable.");
   });
 });

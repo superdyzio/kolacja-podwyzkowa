@@ -1,5 +1,5 @@
 import { effectiveModules, type EventModules } from "@/lib/modules/rules";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { enforceGuestRetention } from "@/lib/privacy/service";
 import { errorMessage, maybeOne } from "@/lib/sql";
 import { isWellFormedAccessKey } from "./keys";
@@ -108,7 +108,7 @@ type EventKeyRow = RetentionColumns & ModuleColumns & { name: string };
 // masquerades as "brak dostępu". A venue template (venue-templates, S-15: an event row with is_template) has keys from
 // the column defaults but never opens: every branch filters it out, so its keys get the identical denial.
 export async function resolveAccess(
-  db: PgClient,
+  db: DbClient,
   role: AccessRole,
   key: string,
   now: Date = new Date(),
@@ -215,7 +215,7 @@ export async function resolveAccess(
 
 // Decides what the middleware does with a request path: public routes pass through; keyed routes are granted only
 // for a matching key of the right role. Malformed, unknown and cross-role keys get the same denial.
-export async function decideAccess(db: PgClient | null, pathname: string): Promise<AccessDecision> {
+export async function decideAccess(db: DbClient | null, pathname: string): Promise<AccessDecision> {
   const path = parseAccessPath(pathname);
   if (!path) {
     return { kind: "public" };

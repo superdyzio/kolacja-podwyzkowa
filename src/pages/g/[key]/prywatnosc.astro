@@ -3,7 +3,7 @@ import NoAccess from "@/components/NoAccess.astro";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, guestPath } from "@/lib/access";
 import { getEventBranding } from "@/lib/branding";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { formatEventDate } from "@/lib/events/dates";
 import { getEventRetention, privacyNoticeMessages } from "@/lib/privacy";
 
@@ -15,10 +15,10 @@ import { getEventRetention, privacyNoticeMessages } from "@/lib/privacy";
 const locale = Astro.locals.locale;
 const t = privacyNoticeMessages(locale);
 const access = accessFor(Astro.locals, "guest");
-const pg = access ? getPg() : null;
+const db = access ? getDb() : null;
 const [branding, retention] =
-  access && pg
-    ? await Promise.all([getEventBranding(pg, access.event.id), getEventRetention(pg, access.event.id)])
+  access && db
+    ? await Promise.all([getEventBranding(db, access.event.id), getEventRetention(db, access.event.id)])
     : [null, null];
 const view =
   access && retention

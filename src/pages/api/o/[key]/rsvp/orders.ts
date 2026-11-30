@@ -20,7 +20,7 @@ export const GET: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  return jsonResponse(await previewRsvpOrders(api.pg, api.access.event.id));
+  return jsonResponse(await previewRsvpOrders(api.db, api.access.event.id));
 };
 
 export const POST: APIRoute = async ({ locals }) => {
@@ -28,7 +28,7 @@ export const POST: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  const result = await moveRsvpToOrders(api.pg, api.access.event.id);
+  const result = await moveRsvpToOrders(api.db, api.access.event.id);
   switch (result.status) {
     case "not-on-menu":
       return jsonError(400, rsvpMessages(locals.locale).moveNotOnMenu(result.names.join(", ")));
@@ -39,7 +39,7 @@ export const POST: APIRoute = async ({ locals }) => {
     case "moved": {
       const answer: RsvpOrdersAnswerDto = {
         summary: result.summary,
-        board: await getOrderBoard(api.pg, api.access.event.id),
+        board: await getOrderBoard(api.db, api.access.event.id),
       };
       return jsonResponse(answer, result.summary.added > 0 ? 201 : 200);
     }

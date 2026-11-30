@@ -7,7 +7,7 @@ import { OfflineSync } from "@/components/offline/OfflineSync";
 import { QuizManager } from "@/components/quiz/QuizManager";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, organizerPath } from "@/lib/access";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getQuizBoard, quizMessages } from "@/lib/quiz";
 
 // The client's pub quiz (pub-quiz, S-28; FR-049): prepare the questions, run the quiz on the TV and the guests'
@@ -17,7 +17,7 @@ import { getQuizBoard, quizMessages } from "@/lib/quiz";
 const locale = Astro.locals.locale;
 const t = quizMessages(locale);
 const access = accessFor(Astro.locals, "organizer");
-const db = access ? getPg() : null;
+const db = access ? getDb() : null;
 const quizOn = access?.event.modules.pubQuiz ?? false;
 const board = access && db && quizOn ? await getQuizBoard(db, access.event.id) : null;
 if (!access || !db || (quizOn && !board)) {

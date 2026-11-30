@@ -6,7 +6,7 @@ import { OfflineSync } from "@/components/offline/OfflineSync";
 import { VenueEditor } from "@/components/venue/VenueEditor";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, organizerPath } from "@/lib/access";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getSeatOccupancy } from "@/lib/seating";
 import { getVenue } from "@/lib/venue";
 import { venueEditorMessages } from "@/lib/venue/messages";
@@ -16,7 +16,7 @@ import { venueEditorMessages } from "@/lib/venue/messages";
 const locale = Astro.locals.locale;
 const t = venueEditorMessages(locale);
 const access = accessFor(Astro.locals, "organizer");
-const db = access ? getPg() : null;
+const db = access ? getDb() : null;
 if (!access || !db) {
   Astro.response.status = 404;
 }

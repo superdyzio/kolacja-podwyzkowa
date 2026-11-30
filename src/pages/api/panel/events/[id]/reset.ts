@@ -17,7 +17,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  const preview = await getResetPreview(api.pg, api.event.id);
+  const preview = await getResetPreview(api.db, api.event.id);
   return preview ? jsonResponse(preview) : denied(locals);
 };
 
@@ -30,6 +30,6 @@ export const POST: APIRoute = async ({ locals, params, request }) => {
   if (!body.ok) {
     return body.response;
   }
-  const outcome = await resetEvent(api.pg, api.event.id, body.data.parts, locals.locale);
+  const outcome = await resetEvent(api.db, api.event.id, body.data.parts, locals.locale);
   return outcome.status === "reset" ? jsonResponse(outcome.result) : denied(locals);
 };

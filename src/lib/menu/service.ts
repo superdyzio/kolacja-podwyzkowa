@@ -1,4 +1,4 @@
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, one, rpcVoid, sqlState } from "@/lib/sql";
 import type { EventMenuDto, EventMenuMode, MenuCatalogDto, MenuItemDto } from "@/types";
 import {
@@ -42,21 +42,21 @@ export function toCatalogItems(rows: readonly ItemRow[]): MenuItemDto[] {
   return rows.map(toItem).sort((a, b) => compareMenuItems(a, b) || a.id - b.id);
 }
 
-async function catalogItems(db: PgClient, restaurantId: number): Promise<MenuItemDto[]> {
+async function catalogItems(db: DbClient, restaurantId: number): Promise<MenuItemDto[]> {
   const data = await db<ItemRow[]>`
     select id, name, course, price_grosze from public.menu_item where restaurant_id = ${restaurantId}
   `.catch((error: unknown) => fail("odczytać menu lokalu", errorMessage(error)));
   return toCatalogItems(data);
 }
 
-export async function getMenuCatalog(db: PgClient, restaurantId: number): Promise<MenuCatalogDto> {
+export async function getMenuCatalog(db: DbClient, restaurantId: number): Promise<MenuCatalogDto> {
   return { restaurantId, items: await catalogItems(db, restaurantId) };
 }
 
 export type AddMenuItemResult = { status: "added"; id: number } | { status: "duplicate" } | { status: "too-many" };
 
 export async function addMenuItem(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   input: MenuItemInput,
 ): Promise<AddMenuItemResult> {
@@ -90,7 +90,7 @@ export type UpdateMenuItemResult = { status: "updated" } | { status: "not-found"
 
 // A catalog change never touches order lines (they keep their name, course and price).
 export async function updateMenuItem(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   id: number,
   patch: Partial<MenuItemInput>,
@@ -118,7 +118,7 @@ export async function updateMenuItem(
 export type DeleteMenuItemResult = { status: "deleted" } | { status: "not-found" };
 
 // The item leaves every event's menu (event_menu_item cascades); order lines keep it (menu_item_id set null).
-export async function deleteMenuItem(db: PgClient, restaurantId: number, id: number): Promise<DeleteMenuItemResult> {
+export async function deleteMenuItem(db: DbClient, restaurantId: number, id: number): Promise<DeleteMenuItemResult> {
   const data = await db<{ id: number }[]>`
     delete from public.menu_item where id = ${id} and restaurant_id = ${restaurantId} returning id
   `.catch((error: unknown) => fail("usunąć pozycji menu", errorMessage(error)));
@@ -133,7 +133,7 @@ interface EventMenuSource {
 }
 
 // The event's mode, its restaurant's catalog and the reduced menu's items; null for an unknown event or a template.
-async function eventMenuSource(db: PgClient, eventId: number): Promise<EventMenuSource | null> {
+async function eventMenuSource(db: DbClient, eventId: number): Promise<EventMenuSource | null> {
   const event = await db<{ restaurant_id: number; menu_mode: string }[]>`
     select restaurant_id, menu_mode from public.event where id = ${eventId} and is_template = false
   `
@@ -153,7 +153,7 @@ async function eventMenuSource(db: PgClient, eventId: number): Promise<EventMenu
   return { restaurantId: event.restaurant_id, mode, catalog, chosen };
 }
 
-async function chosenItems(db: PgClient, eventId: number): Promise<Set<number>> {
+async function chosenItems(db: DbClient, eventId: number): Promise<Set<number>> {
   const data = await db<{ menu_item_id: number }[]>`
     select menu_item_id from public.event_menu_item where event_id = ${eventId}
   `.catch((error: unknown) => fail("odczytać menu wydarzenia", errorMessage(error)));
@@ -161,13 +161,13 @@ async function chosenItems(db: PgClient, eventId: number): Promise<Set<number>> 
 }
 
 // What the event offers right now (empty = free text): the order routes' gate and the order board's menu.
-export async function getAvailableMenu(db: PgClient, eventId: number): Promise<MenuItemDto[]> {
+export async function getAvailableMenu(db: DbClient, eventId: number): Promise<MenuItemDto[]> {
   const source = await eventMenuSource(db, eventId);
   return source ? availableItems(source.mode, source.catalog, source.chosen) : [];
 }
 
 // „Menu wydarzenia” in the panel: the mode and every catalog item with whether the event offers it.
-export async function getEventMenu(db: PgClient, restaurantId: number, eventId: number): Promise<EventMenuDto | null> {
+export async function getEventMenu(db: DbClient, restaurantId: number, eventId: number): Promise<EventMenuDto | null> {
   const event = await db<{ menu_mode: string }[]>`
     select menu_mode
       from public.event
@@ -193,7 +193,7 @@ export type SetEventMenuResult = { status: "updated" } | { status: "not-found" }
 // One transaction (set_event_menu): the mode and, for reduced, exactly these items of the event's restaurant; an
 // item of another restaurant, an unknown one or an unknown event (templates included) → not-found, nothing changed.
 export async function setEventMenu(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   mode: EventMenuMode,
   itemIds: readonly number[],

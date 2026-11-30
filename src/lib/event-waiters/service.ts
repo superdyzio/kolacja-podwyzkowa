@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_SECONDS } from "@/lib/auth/limits";
 import { generateSecretToken, hashSecretToken, isWellFormedSecretToken } from "@/lib/auth/tokens";
 import { isFloorOpen } from "@/lib/floor/rules";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, rpcRows } from "@/lib/sql";
 import type { EventWaiterDto, EventWaiterIssuedDto, EventWaitersDto } from "@/types";
 import { waiterLinkPath } from "./paths";
@@ -40,7 +40,7 @@ function fail(action: string, error: unknown): never {
 // The event's per-event waiters (oldest first) and whether one may be added — null when the event is not this
 // restaurant's (or a template). Never a hash.
 export async function getEventWaiters(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   eventId: number,
   now: Date,
@@ -102,7 +102,7 @@ export type AddEventWaiterResult =
 // A new per-event waiter with its one-time link and code (returned ONCE, for the card; the database keeps hashes).
 // The name goes through parseWaiterName; `createdBy` = the staff account that added it.
 export async function addEventWaiter(
-  db: PgClient,
+  db: DbClient,
   input: { restaurantId: number; eventId: number; name: string; createdBy: number },
 ): Promise<AddEventWaiterResult> {
   const name = parseWaiterName(input.name);
@@ -153,7 +153,7 @@ export async function addEventWaiter(
 
 // Revoke: the row goes, and with it the link, the code and the session (the next request of the waiter is refused).
 export async function deleteEventWaiter(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   eventId: number,
   waiterId: number,
@@ -180,7 +180,7 @@ interface Redeemable {
 // The ONE „redeemable” check shared by the link page and the redemption: an unused, unexpired row whose event is a
 // real event of an enabled restaurant, on the floor right now (isFloorOpen). Anything else is null — the identical
 // denial for every reason.
-async function findRedeemable(db: PgClient, secret: Secret, now: Date): Promise<Redeemable | null> {
+async function findRedeemable(db: DbClient, secret: Secret, now: Date): Promise<Redeemable | null> {
   const data = await db<{ id: number; display_name: string; event_id: number; restaurant_id: number }[]>`
     select id, display_name, event_id, restaurant_id
       from public.event_waiter
@@ -216,7 +216,7 @@ async function findRedeemable(db: PgClient, secret: Secret, now: Date): Promise<
 
 // What the one-time link page shows (the waiter's name and the event), or null. Opening the page uses nothing up.
 export async function findWaiterLink(
-  db: PgClient,
+  db: DbClient,
   token: string,
   now: Date,
 ): Promise<{ name: string; eventName: string } | null> {
@@ -229,7 +229,7 @@ export async function findWaiterLink(
 
 // Consumes the link AND the code in ONE conditional UPDATE (still unused, still unexpired, the same secret): of two
 // taps at once exactly one gets the row back, the other nothing.
-async function consume(db: PgClient, waiter: Redeemable, secret: Secret, now: Date): Promise<NewWaiterSession | null> {
+async function consume(db: DbClient, waiter: Redeemable, secret: Secret, now: Date): Promise<NewWaiterSession | null> {
   const token = generateSecretToken();
   const data = await db<{ event_id: number; expires_at: string }[]>`
     update public.event_waiter
@@ -252,7 +252,7 @@ export type RedeemWaiterResult =
   | { status: "invalid" }
   | { status: "throttled"; retryAfterSeconds: number };
 
-export async function redeemWaiterLink(db: PgClient, token: string, now: Date): Promise<RedeemWaiterResult> {
+export async function redeemWaiterLink(db: DbClient, token: string, now: Date): Promise<RedeemWaiterResult> {
   if (!isWellFormedSecretToken(token)) {
     return { status: "invalid" };
   }
@@ -264,7 +264,7 @@ export async function redeemWaiterLink(db: PgClient, token: string, now: Date): 
 
 // The typed code. A malformed one is refused without a database call (the format is public); otherwise the throttle
 // of its waiter id comes first and refuses without looking at the secret, like the login.
-export async function redeemWaiterCode(db: PgClient, typed: string, now: Date): Promise<RedeemWaiterResult> {
+export async function redeemWaiterCode(db: DbClient, typed: string, now: Date): Promise<RedeemWaiterResult> {
   const parsed = parseWaiterCode(typed);
   if (!parsed) {
     return { status: "invalid" };
@@ -293,7 +293,7 @@ export async function redeemWaiterCode(db: PgClient, typed: string, now: Date): 
 
 // The waiter of a cookie token, or null (malformed, unknown, logged out, revoked or expired). The event's state
 // (archived, the window, a switched-off restaurant) is the guard's: it never costs the waiter the cookie.
-export async function getWaiterSession(db: PgClient, token: string | null): Promise<WaiterSession | null> {
+export async function getWaiterSession(db: DbClient, token: string | null): Promise<WaiterSession | null> {
   if (!token || !isWellFormedSecretToken(token)) {
     return null;
   }
@@ -321,7 +321,7 @@ export async function getWaiterSession(db: PgClient, token: string | null): Prom
 
 // Logout: the session ends (the row stays, listed as on the floor until it expires or is revoked; getting back in
 // needs a new waiter).
-export async function logoutWaiter(db: PgClient, waiterId: number): Promise<void> {
+export async function logoutWaiter(db: DbClient, waiterId: number): Promise<void> {
   await db`update public.event_waiter set session_hash = null where id = ${waiterId}`.catch((error: unknown) =>
     fail("wylogowanie", error),
   );

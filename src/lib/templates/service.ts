@@ -1,4 +1,4 @@
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { loadStarterQuestions } from "@/lib/questions/service";
 import { getSeatOccupancy } from "@/lib/seating/service";
 import { errorMessage, maybeOne, rpcValue } from "@/lib/sql";
@@ -22,7 +22,7 @@ function raised(message: string, code: string): boolean {
 // The template row behind an id, or null (an event, unknown): the first step of the template guard
 // (findPanelTemplate in src/lib/panel-api.ts), which then opens its restaurant.
 export async function findTemplateRow(
-  db: PgClient,
+  db: DbClient,
   templateId: number,
 ): Promise<{ id: number; name: string; restaurantId: number } | null> {
   const data = await db<{ id: number; name: string; restaurant_id: number }[]>`
@@ -34,12 +34,12 @@ export async function findTemplateRow(
 }
 
 // Every template of the restaurant with its counters, by name (Polish order) then id.
-export async function listVenueTemplates(db: PgClient, restaurantId: number): Promise<VenueTemplateSummaryDto[]> {
+export async function listVenueTemplates(db: DbClient, restaurantId: number): Promise<VenueTemplateSummaryDto[]> {
   return readSummaries(db, restaurantId, null);
 }
 
 export async function getVenueTemplate(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   templateId: number,
 ): Promise<VenueTemplateSummaryDto | null> {
@@ -47,7 +47,7 @@ export async function getVenueTemplate(
 }
 
 async function readSummaries(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   templateId: number | null,
 ): Promise<VenueTemplateSummaryDto[]> {
@@ -90,7 +90,7 @@ export type CreateTemplateResult = { status: "created"; template: VenueTemplateS
 // A new template: empty (sourceEventId null) or a copy of the venue of an event of the SAME restaurant (another
 // restaurant's or an unknown event → "not-found", like an unknown id). The name is validated.
 export async function createVenueTemplate(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   name: string,
   sourceEventId: number | null,
@@ -114,7 +114,7 @@ export async function createVenueTemplate(
 }
 
 export async function renameVenueTemplate(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   templateId: number,
   name: string,
@@ -130,7 +130,7 @@ export async function renameVenueTemplate(
 
 // Deletes the template and its venue (ON DELETE CASCADE). Events created from it keep their own copies.
 export async function deleteVenueTemplate(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   templateId: number,
 ): Promise<"deleted" | "not-found"> {
@@ -145,7 +145,7 @@ export async function deleteVenueTemplate(
 // A new event of the restaurant with a copy of the template's venue (one transaction), then — best effort, like every
 // new event (createEvent) — the starter questions. The input is validated.
 export async function createEventFromTemplate(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   templateId: number,
   input: { name: string; date: string; expectedGuests: number | null },
@@ -178,7 +178,7 @@ export async function createEventFromTemplate(
 // What „Zaktualizuj z szablonu” would change in the event's venue, or null when the template is not one of the
 // restaurant's. The event was opened by the event guard (same restaurant).
 export async function previewTemplateUpdate(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   eventId: number,
   templateId: number,
@@ -200,7 +200,7 @@ export type ApplyTemplateResult = { status: "applied"; result: TemplateUpdateRes
 // „Zaktualizuj z szablonu”: one transaction (apply_venue_template). An event or template outside the restaurant (or a
 // swapped id) → "not-found".
 export async function applyVenueTemplate(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   eventId: number,
   templateId: number,

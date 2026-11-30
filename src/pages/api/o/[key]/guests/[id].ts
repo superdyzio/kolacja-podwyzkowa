@@ -45,7 +45,7 @@ export const PATCH: APIRoute = async ({ locals, params, request }) => {
   if (diets !== undefined && !diets.every(isDietTag)) {
     return jsonError(400, dietMessages(locals.locale).unknownTag);
   }
-  const result = await updateGuest(api.pg, api.access.event.id, id, {
+  const result = await updateGuest(api.db, api.access.event.id, id, {
     ...rest,
     ...(diets === undefined ? {} : { diets: diets.filter(isDietTag) }),
   });
@@ -62,7 +62,7 @@ export const PATCH: APIRoute = async ({ locals, params, request }) => {
     case "not-found":
       return jsonError(404, messages.guestNotFound);
     case "updated":
-      return jsonResponse(await getGuestList(api.pg, api.access.event.id));
+      return jsonResponse(await getGuestList(api.db, api.access.event.id));
   }
 };
 
@@ -77,9 +77,9 @@ export const DELETE: APIRoute = async ({ locals, params }) => {
     return jsonError(404, notFound);
   }
 
-  const result = await deleteGuest(api.pg, api.access.event.id, id);
+  const result = await deleteGuest(api.db, api.access.event.id, id);
   if (result.status === "not-found") {
     return jsonError(404, notFound);
   }
-  return jsonResponse(await getGuestList(api.pg, api.access.event.id));
+  return jsonResponse(await getGuestList(api.db, api.access.event.id));
 };

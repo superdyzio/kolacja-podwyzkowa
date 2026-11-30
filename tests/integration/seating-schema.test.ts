@@ -1,27 +1,28 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import {
   createTestEvent,
   cleanupTestSeating,
   countSnapshots,
   createTestSeating,
   hasLocalDb,
-  localDbEnv,
-  localPg,
+  hasSupabaseRest,
+  localDb,
   releaseTestEvent,
+  supabaseRestEnv,
   testTag,
   type TestEvent,
   type TestSeating,
 } from "./helpers";
 
-function seatDirect(db: PgClient, eventId: number, guestId: number, tableId: number, seat: number, pinned = false) {
+function seatDirect(db: DbClient, eventId: number, guestId: number, tableId: number, seat: number, pinned = false) {
   return db`
     insert into public.seat_assignment (event_id, guest_id, table_id, seat, is_pinned)
       values (${eventId}, ${guestId}, ${tableId}, ${seat}, ${pinned})
   `;
 }
 
-async function seatsAt(db: PgClient, tableId: number): Promise<number[]> {
+async function seatsAt(db: DbClient, tableId: number): Promise<number[]> {
   const rows = await db<{ seat: number }[]>`
     select seat from public.seat_assignment where table_id = ${tableId} order by seat
   `;
@@ -31,19 +32,17 @@ async function seatsAt(db: PgClient, tableId: number): Promise<number[]> {
 // The browser never talks to the database, and the seating invariants hold in the database itself (one seat per
 // guest, one guest per seat, seats within the table, the S-02 deletion semantics).
 describe.skipIf(!hasLocalDb)("seating schema", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent;
   let restUrl: string;
   let seating: TestSeating | null = null;
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db);
-    const env = localDbEnv();
-    if (!env) {
-      throw new Error("unreachable: suite is skipped without a local DB");
-    }
-    restUrl = `${env.url}/rest/v1`;
+    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
+    const rest = supabaseRestEnv();
+    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterEach(async () => {
@@ -71,7 +70,9 @@ describe.skipIf(!hasLocalDb)("seating schema", () => {
 
   const anonymousHeaders: Record<string, string>[] = [{}, { apikey: "anything" }];
 
-  it.each(["seat_assignment", "seating_snapshot", "seating_snapshot_table", "seating_snapshot_seat"])(
+  it
+    .skipIf(!hasSupabaseRest)
+    .each(["seat_assignment", "seating_snapshot", "seating_snapshot_table", "seating_snapshot_seat"])(
     "does not serve %s rows to anonymous requests",
     async (table) => {
       const { guestIds, tableIds, guestNames } = await setup();
@@ -87,7 +88,7 @@ describe.skipIf(!hasLocalDb)("seating schema", () => {
     },
   );
 
-  it("does not let anonymous requests seat a guest or publish", async () => {
+  it.skipIf(!hasSupabaseRest)("does not let anonymous requests seat a guest or publish", async () => {
     const { guestIds, tableIds } = await setup();
     const before = await countSnapshots(db, event.id);
     for (const headers of anonymousHeaders) {

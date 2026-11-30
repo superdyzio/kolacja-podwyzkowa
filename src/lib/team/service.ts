@@ -3,7 +3,7 @@ import { issueStaffToken } from "@/lib/auth/service";
 import { tokenTtlMs } from "@/lib/auth/limits";
 import { generateSecretToken, hashSecretToken } from "@/lib/auth/tokens";
 import { isStaffRole, type StaffRole } from "@/lib/auth/types";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, rpcRows, rpcVoid } from "@/lib/sql";
 import type { StaffLinkDto, TeamDto, TeamInviteResultDto, TeamMemberDto } from "@/types";
 import { canManageTeam, sortTeam } from "./rules";
@@ -38,7 +38,7 @@ export interface TeamViewer {
 }
 
 // The whole team of the restaurant for an owner or a manager (`you` = the person looking).
-export async function getTeam(db: PgClient, restaurantId: number, you: TeamViewer): Promise<TeamDto> {
+export async function getTeam(db: DbClient, restaurantId: number, you: TeamViewer): Promise<TeamDto> {
   // Only whether a password is set leaves the database, never the hash.
   const data = await db<
     { account_id: number; role: string; email: string; display_name: string | null; has_password: boolean }[]
@@ -62,7 +62,7 @@ export async function getTeam(db: PgClient, restaurantId: number, you: TeamViewe
 
 // The team as the person sees it after a change, re-reading their own membership: null when they are no longer in
 // the restaurant or no longer an owner or a manager (removed themself, gave up the role).
-export async function teamFor(db: PgClient, restaurantId: number, accountId: number): Promise<TeamDto | null> {
+export async function teamFor(db: DbClient, restaurantId: number, accountId: number): Promise<TeamDto | null> {
   const data = await db<{ role: string }[]>`
     select role from public.restaurant_member where restaurant_id = ${restaurantId} and account_id = ${accountId}
   `
@@ -99,7 +99,7 @@ interface MemberRow {
 // a link from here (it would let the inviter set the password of rights elsewhere); one of them that has no password
 // yet is refused (`pending-elsewhere`: it joins once it has set its password, else nobody could give it a link).
 export async function inviteMember(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   actorId: number,
   input: MemberInput,
@@ -172,7 +172,7 @@ async function changeResult(action: string, call: Promise<null>): Promise<Member
 
 // A member's new role within the person's scope; the last owner keeps theirs.
 export async function setMemberRole(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   actorId: number,
   accountId: number,
@@ -192,7 +192,7 @@ export async function setMemberRole(
 // Removes a member within the person's scope (never the last owner). Only the membership goes: the person's sessions
 // and other restaurants stay, this restaurant closes to them on their next request.
 export async function removeMember(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   actorId: number,
   accountId: number,
@@ -214,7 +214,7 @@ export type MemberLinkResult =
 // a password reset; the member's earlier unused link dies. `elsewhere` for an account that also belongs to another
 // restaurant or is a platform administrator.
 export async function issueMemberLink(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   actorId: number,
   accountId: number,

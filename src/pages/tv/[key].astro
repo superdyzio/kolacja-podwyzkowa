@@ -5,7 +5,7 @@ import { TvSeatingView } from "@/components/tv/TvSeatingView";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, tvPath } from "@/lib/access";
 import { getEventBranding } from "@/lib/branding";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { ROOM_PIN_PARAM, parseRoomPin, resolveRoomPin, tvRoomNames } from "@/lib/tv-rooms";
 import { getTvScreen } from "@/lib/tv-spotlight";
 import { tvScreenMessages } from "@/lib/tv-spotlight/messages";
@@ -18,7 +18,7 @@ import { tvScreenMessages } from "@/lib/tv-spotlight/messages";
 // The TV is a full screen: no language switch on it; it follows its language cookie (or `?lang=`).
 const locale = Astro.locals.locale;
 const access = accessFor(Astro.locals, "tv");
-const db = access ? getPg() : null;
+const db = access ? getDb() : null;
 if (!access || !db) {
   Astro.response.status = 404;
 }

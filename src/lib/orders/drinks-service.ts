@@ -1,4 +1,4 @@
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, one, sqlState } from "@/lib/sql";
 import type { DrinkItemDto } from "@/types";
 import { MAX_DRINK_ITEMS } from "./drinks";
@@ -27,7 +27,7 @@ function toDrinkDto(row: DrinkRow): DrinkItemDto {
 }
 
 // In the order they were entered.
-export async function getDrinkItems(db: PgClient, eventId: number): Promise<DrinkItemDto[]> {
+export async function getDrinkItems(db: DbClient, eventId: number): Promise<DrinkItemDto[]> {
   const data = await db<DrinkRow[]>`
     select id, name, quantity, unit_price_grosze from public.drink_item where event_id = ${eventId} order by id
   `.catch((error: unknown) => {
@@ -52,7 +52,7 @@ export type DrinkPatch = Partial<DrinkInput>;
 
 export type AddDrinkResult = { status: "added" } | { status: "too-many" };
 
-export async function addDrinkItem(db: PgClient, eventId: number, input: DrinkInput): Promise<AddDrinkResult> {
+export async function addDrinkItem(db: DbClient, eventId: number, input: DrinkInput): Promise<AddDrinkResult> {
   const counted = await db<{ count: number }[]>`
     select count(*) as count from public.drink_item where event_id = ${eventId}
   `
@@ -71,7 +71,7 @@ export async function addDrinkItem(db: PgClient, eventId: number, input: DrinkIn
 export type UpdateDrinkResult = { status: "updated" } | { status: "not-found" };
 
 export async function updateDrinkItem(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   id: number,
   patch: DrinkPatch,
@@ -90,7 +90,7 @@ export async function updateDrinkItem(
 
 export type DeleteDrinkResult = { status: "deleted" } | { status: "not-found" };
 
-export async function deleteDrinkItem(db: PgClient, eventId: number, id: number): Promise<DeleteDrinkResult> {
+export async function deleteDrinkItem(db: DbClient, eventId: number, id: number): Promise<DeleteDrinkResult> {
   const data = await db<{ id: number }[]>`
     delete from public.drink_item where id = ${id} and event_id = ${eventId} returning id
   `.catch((error: unknown) => fail("usunąć napoju", errorMessage(error)));

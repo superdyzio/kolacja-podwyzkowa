@@ -40,10 +40,10 @@ export const PATCH: APIRoute = async ({ locals, params, request }) => {
   // every other change of a line (also a free-text line from before the menu) stay allowed.
   let rename = {};
   if (patch.value.name !== undefined) {
-    const menu = await getAvailableMenu(api.pg, api.access.event.id);
+    const menu = await getAvailableMenu(api.db, api.access.event.id);
     const item = findMenuItem(menu, patch.value.name);
     const name = item?.name ?? patch.value.name;
-    const repriced = await priceForRenamedLine(api.pg, api.access.event.id, "dish", id, name, item?.priceGrosze ?? 0);
+    const repriced = await priceForRenamedLine(api.db, api.access.event.id, "dish", id, name, item?.priceGrosze ?? 0);
     if (repriced !== null) {
       if (menu.length > 0 && !item) {
         return jsonError(400, menuMessages(locals.locale).notOnMenu);
@@ -51,14 +51,14 @@ export const PATCH: APIRoute = async ({ locals, params, request }) => {
       rename = { name, unitPriceGrosze: repriced, course: item?.course ?? null, menuItemId: item?.id ?? null };
     }
   }
-  const result = await updateOrderItem(api.pg, api.access.event.id, id, { ...patch.value, ...rename });
+  const result = await updateOrderItem(api.db, api.access.event.id, id, { ...patch.value, ...rename });
   switch (result.status) {
     case "not-found":
       return jsonError(404, orderMessages(locals.locale).itemNotFound);
     case "place-gone":
       return jsonError(409, orderMessages(locals.locale).placeGone);
     case "updated":
-      return jsonResponse(await getOrderBoard(api.pg, api.access.event.id));
+      return jsonResponse(await getOrderBoard(api.db, api.access.event.id));
   }
 };
 
@@ -71,9 +71,9 @@ export const DELETE: APIRoute = async ({ locals, params }) => {
   if (id === null) {
     return jsonError(404, orderMessages(locals.locale).itemNotFound);
   }
-  const result = await deleteOrderItem(api.pg, api.access.event.id, id);
+  const result = await deleteOrderItem(api.db, api.access.event.id, id);
   if (result.status === "not-found") {
     return jsonError(404, orderMessages(locals.locale).itemNotFound);
   }
-  return jsonResponse(await getOrderBoard(api.pg, api.access.event.id));
+  return jsonResponse(await getOrderBoard(api.db, api.access.event.id));
 };

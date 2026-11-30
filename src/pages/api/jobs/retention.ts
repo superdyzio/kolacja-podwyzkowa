@@ -1,6 +1,6 @@
 import type { APIContext, APIRoute } from "astro";
 import { noAccessMessages } from "@/lib/access/messages";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { readBodyBytes } from "@/lib/http";
 import {
   describeRetentionDryRun,
@@ -62,7 +62,7 @@ async function readJob(request: Request): Promise<{ token: string; dryRun: boole
 export const POST: APIRoute = async ({ locals, request }) => {
   const expected = getRetentionToken();
   const job = await readJob(request);
-  const db = getPg();
+  const db = getDb();
   if (expected === null || job === null || !retentionTokenMatches(expected, job.token) || !db) {
     return hidden(locals);
   }

@@ -41,13 +41,13 @@ export const PUT: APIRoute = async ({ locals, request }) => {
   if (place === "invalid") {
     return jsonError(
       400,
-      placeMessages(locals.locale).range(placeLimit(await countGuests(api.pg, api.access.event.id))),
+      placeMessages(locals.locale).range(placeLimit(await countGuests(api.db, api.access.event.id))),
       PLACE_FIELD,
     );
   }
 
   const { guest } = api.access;
-  const result = await submitGuestGuess(api.pg, api.access.event.id, guest.id, parsed.grosze, place);
+  const result = await submitGuestGuess(api.db, api.access.event.id, guest.id, parsed.grosze, place);
   switch (result.status) {
     case "place-out-of-range":
       return jsonError(400, placeMessages(locals.locale).range(result.maxPlace), PLACE_FIELD);
@@ -57,7 +57,7 @@ export const PUT: APIRoute = async ({ locals, request }) => {
       return jsonError(404, noAccessMessages(locals.locale).title);
     case "saved":
       return jsonResponse(
-        await getGuestState(api.pg, api.access.event.id, guest, guestModulesOf(api.access.event.modules)),
+        await getGuestState(api.db, api.access.event.id, guest, guestModulesOf(api.access.event.modules)),
       );
   }
 };

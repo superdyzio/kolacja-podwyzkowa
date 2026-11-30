@@ -1,15 +1,16 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "@/db/database.types";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, one, rpcRows, rpcValue, sqlState } from "@/lib/sql";
 import {
   createTestEvent,
   createTestGuests,
   deleteTestGuests,
   hasLocalDb,
-  localDbEnv,
-  localPg,
+  hasSupabaseRest,
+  localDb,
   releaseTestEvent,
+  supabaseRestEnv,
   testTag,
   type TestEvent,
 } from "./helpers";
@@ -27,20 +28,18 @@ interface Reservation {
 // browser roles. Only rows and guests this test created are touched; limits are passed relative to the event's
 // current usage, so attempts that already exist never break a test.
 describe.skipIf(!hasLocalDb)("AI topic schema", () => {
-  let db: PgClient;
+  let db: DbClient;
   let event: TestEvent;
   let restUrl: string;
   const topicIds: number[] = [];
   const guestIds: number[] = [];
 
   beforeAll(async () => {
-    db = localPg();
+    db = localDb();
     event = await createTestEvent(db);
-    const env = localDbEnv();
-    if (!env) {
-      throw new Error("unreachable: suite is skipped without a local DB");
-    }
-    restUrl = `${env.url}/rest/v1`;
+    // Supabase's REST API, only for the browser-role probes (they skip without it; removed in phase 4 with Supabase).
+    const rest = supabaseRestEnv();
+    restUrl = rest ? `${rest.url}/rest/v1` : "";
   });
 
   afterEach(async () => {
@@ -236,7 +235,7 @@ describe.skipIf(!hasLocalDb)("AI topic schema", () => {
     expect(await usage(null)).toMatchObject({ guest_used: 0, guest_busy: false });
   });
 
-  it("gives browser roles no attempts and no functions", async () => {
+  it.skipIf(!hasSupabaseRest)("gives browser roles no attempts and no functions", async () => {
     const attempt = await reserve(null);
     expect(attempt.error).toBeNull();
     const anonymousHeaders: Record<string, string>[] = [{}, { apikey: "anything" }];

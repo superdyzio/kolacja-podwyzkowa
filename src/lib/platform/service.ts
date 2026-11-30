@@ -2,7 +2,7 @@ import { issueStaffToken } from "@/lib/auth/service";
 import { tokenTtlMs } from "@/lib/auth/limits";
 import { setPasswordPath } from "@/lib/auth/paths";
 import { generateSecretToken, hashSecretToken } from "@/lib/auth/tokens";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, rpcRows } from "@/lib/sql";
 import type { OwnerResultDto, PlatformOwnerDto, PlatformRestaurantDto, StaffLinkDto } from "@/types";
 
@@ -46,7 +46,7 @@ interface PlatformRestaurantRow {
 }
 
 // Every restaurant (also the default one from multi-tenant-events), by name in Polish order, then id.
-export async function listPlatformRestaurants(db: PgClient): Promise<PlatformRestaurantDto[]> {
+export async function listPlatformRestaurants(db: DbClient): Promise<PlatformRestaurantDto[]> {
   const data = await rpcRows<PlatformRestaurantRow>(db, "platform_restaurant_list").catch((error: unknown) =>
     fail("lista restauracji", error),
   );
@@ -81,7 +81,7 @@ export interface OwnerInput {
 // password: its link comes from the operator, npm run platform:admin). `createdBy` null = the operator or a test: a
 // plain invitation without a log row, like every operator link (created_by null).
 async function ownerResult(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   row: OwnerRow,
   email: string,
@@ -116,7 +116,7 @@ export interface CreateRestaurantResult {
 // A new restaurant and its owner in one transaction (create_restaurant_with_owner), then the owner's invitation.
 // `name` and `owner` are already validated (./rules).
 export async function createRestaurantWithOwner(
-  db: PgClient,
+  db: DbClient,
   input: { name: string; owner: OwnerInput },
   createdBy: number | null,
 ): Promise<CreateRestaurantResult> {
@@ -140,7 +140,7 @@ export type AddOwnerResult = { status: "added"; owner: OwnerResultDto } | { stat
 
 // One more owner of an existing restaurant (an existing member becomes owner).
 export async function addRestaurantOwner(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   owner: OwnerInput,
   createdBy: number | null,
@@ -167,7 +167,7 @@ export async function addRestaurantOwner(
 
 // Switches a restaurant off (its staff lose access; an earlier switch-off time is kept) or on again.
 export async function setRestaurantDisabled(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   disabled: boolean,
 ): Promise<"updated" | "not-found"> {
@@ -198,7 +198,7 @@ export type OwnerLinkResult = { status: "issued"; link: StaffLinkDto } | { statu
 // account belongs to, in the same transaction as the token (review-fixes; PRD FR-021, NFR-012: the owner sees every
 // way of the platform administrator into the restaurant's data). `adminId` must be a platform administrator.
 export async function issueOwnerLink(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   accountId: number,
   adminId: number,

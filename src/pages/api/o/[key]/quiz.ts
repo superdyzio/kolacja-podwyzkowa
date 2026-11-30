@@ -15,6 +15,6 @@ export const GET: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  const board = await getQuizBoard(api.pg, api.access.event.id);
+  const board = await getQuizBoard(api.db, api.access.event.id);
   return board ? jsonResponse(board) : jsonError(404, noAccessMessages(locals.locale).title);
 };

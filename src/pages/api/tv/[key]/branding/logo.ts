@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { accessFor } from "@/lib/access";
 import { noAccessMessages } from "@/lib/access/messages";
 import { logoOfEventResponse } from "@/lib/branding";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { httpMessages, jsonError } from "@/lib/http";
 
 export const prerender = false;
@@ -14,7 +14,7 @@ export const GET: APIRoute = async ({ locals, request }) => {
   if (!access) {
     return jsonError(404, noAccessMessages(locals.locale).title);
   }
-  const db = getPg();
+  const db = getDb();
   if (!db) {
     return jsonError(503, httpMessages(locals.locale).noDatabase);
   }

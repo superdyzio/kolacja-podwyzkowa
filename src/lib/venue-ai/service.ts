@@ -1,6 +1,6 @@
 import { estimateSpend } from "@/lib/ai-topics/cost";
 import { AiProviderError, type AiFailureKind, type AiTokenUsage } from "@/lib/ai-topics/provider";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { bytesToBase64, sniffImageType } from "@/lib/venue/image";
 import { getVenue } from "@/lib/venue/service";
 import type { VenueLayoutProposalDto } from "@/types";
@@ -25,7 +25,7 @@ function costOf(model: string | null, usage: AiTokenUsage | null): number | null
 }
 
 export async function proposeVenueLayout(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   provider: VenueVisionProvider,
   bytes: Uint8Array,

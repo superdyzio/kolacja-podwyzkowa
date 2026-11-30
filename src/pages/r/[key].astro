@@ -5,7 +5,7 @@ import { RestaurantView } from "@/components/restaurant/RestaurantView";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, restaurantPath } from "@/lib/access";
 import { getEventBranding } from "@/lib/branding";
-import { getPg } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { isStaffReadoutWindowOpen, staffOfflineMessages, tabletReadoutScope } from "@/lib/offline";
 import { getRestaurantView } from "@/lib/orders";
 import { restaurantMessages } from "@/lib/orders/messages";
@@ -15,7 +15,7 @@ import { restaurantMessages } from "@/lib/orders/messages";
 // another link or the organizer's data. The middleware has already checked the key; this is the second check.
 const locale = Astro.locals.locale;
 const access = accessFor(Astro.locals, "restaurant");
-const db = access ? getPg() : null;
+const db = access ? getDb() : null;
 if (!access || !db) {
   Astro.response.status = 404;
 }

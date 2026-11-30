@@ -17,7 +17,7 @@ export const GET: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  const modules = await getEventModules(api.pg, api.access.event.id);
+  const modules = await getEventModules(api.db, api.access.event.id);
   return modules ? jsonResponse(modules) : jsonError(404, noAccessMessages(locals.locale).title);
 };
 
@@ -30,7 +30,7 @@ export const PUT: APIRoute = async ({ locals, request }) => {
   if (!body.ok) {
     return body.response;
   }
-  const result = await setModuleEnabled(api.pg, api.access.event.id, body.data.module, body.data.enabled);
+  const result = await setModuleEnabled(api.db, api.access.event.id, body.data.module, body.data.enabled);
   const t = modulesMessages(locals.locale);
   switch (result.status) {
     case "updated":

@@ -20,7 +20,7 @@ import { getVenue } from "@/lib/venue";
 const locale = Astro.locals.locale;
 const t = templateMessages(locale);
 const panel = await findPanelTemplate(Astro.locals, Astro.params.id, EVENT_STAFF_ROLES);
-const venue = panel ? await getVenue(panel.pg, panel.template.id) : null;
+const venue = panel ? await getVenue(panel.db, panel.template.id) : null;
 if (!panel || !venue) {
   Astro.response.status = 404;
 }

@@ -4,7 +4,7 @@ import { getDrinkItems } from "@/lib/orders/drinks-service";
 import { billTotalGrosze, drinkTotals } from "@/lib/orders/drinks";
 import { orderTotals } from "@/lib/orders/rules";
 import { getOrderItems } from "@/lib/orders/service";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { getQuizBoard } from "@/lib/quiz/service";
 import { getRsvpBoard } from "@/lib/rsvp/service";
 import { toPublishedSeating } from "@/lib/seating/published";
@@ -34,7 +34,7 @@ interface ExportEventRow {
 }
 
 export async function getEventExport(
-  db: PgClient,
+  db: DbClient,
   restaurantId: number,
   eventId: number,
   now: Date,

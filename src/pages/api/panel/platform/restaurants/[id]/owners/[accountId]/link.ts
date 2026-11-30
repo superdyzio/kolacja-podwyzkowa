@@ -20,9 +20,9 @@ export const POST: APIRoute = async ({ locals, params }) => {
   if (restaurantId === null || accountId === null) {
     return denied(locals);
   }
-  const result = await issueOwnerLink(api.pg, restaurantId, accountId, api.staff.accountId);
+  const result = await issueOwnerLink(api.db, restaurantId, accountId, api.staff.accountId);
   if (result.status === "not-found") {
     return denied(locals);
   }
-  return jsonResponse({ restaurants: await listPlatformRestaurants(api.pg), link: result.link });
+  return jsonResponse({ restaurants: await listPlatformRestaurants(api.db), link: result.link });
 };

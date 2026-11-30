@@ -1,4 +1,4 @@
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, one, rpcVoid, sqlState } from "@/lib/sql";
 import type { GuessBoardDto, GuessEnteredBy, GuestGuessDto } from "@/types";
 import { toGuessBoard } from "./board";
@@ -45,7 +45,7 @@ function toEnteredBy(value: string): GuessEnteredBy {
 
 // The organizer's guesses page: every guest with their guess, who is missing, and the ranking once the correct
 // amount is set (three small reads in parallel).
-export async function getGuessBoard(db: PgClient, eventId: number): Promise<GuessBoardDto> {
+export async function getGuessBoard(db: DbClient, eventId: number): Promise<GuessBoardDto> {
   const [event, guests, guesses] = await Promise.all([
     db<{ guess_intake_open: boolean; correct_amount_grosze: number | null }[]>`
       select guess_intake_open, correct_amount_grosze from public.event where id = ${eventId}
@@ -73,21 +73,21 @@ export async function getGuessBoard(db: PgClient, eventId: number): Promise<Gues
 }
 
 // Opens or closes guess intake (FR-019). Closing waits for in-flight guest saves (they hold the event row FOR SHARE).
-export async function setGuessIntakeOpen(db: PgClient, eventId: number, open: boolean): Promise<void> {
+export async function setGuessIntakeOpen(db: DbClient, eventId: number, open: boolean): Promise<void> {
   await db`update public.event set guess_intake_open = ${open} where id = ${eventId}`.catch((error: unknown) =>
     fail(open ? "otworzyć przyjmowania strzałów" : "zamknąć przyjmowania strzałów", errorMessage(error)),
   );
 }
 
 // Sets (or clears, with null) the correct amount the ranking is measured from (FR-020).
-export async function setCorrectAmount(db: PgClient, eventId: number, grosze: number | null): Promise<void> {
+export async function setCorrectAmount(db: DbClient, eventId: number, grosze: number | null): Promise<void> {
   await db`update public.event set correct_amount_grosze = ${grosze} where id = ${eventId}`.catch((error: unknown) =>
     fail("zapisać prawidłowej kwoty", errorMessage(error)),
   );
 }
 
 // How many guests the event has: the highest place anybody can predict (guess-place).
-export async function countGuests(db: PgClient, eventId: number): Promise<number> {
+export async function countGuests(db: DbClient, eventId: number): Promise<number> {
   const counted = await db<{ count: number }[]>`select count(*) as count from public.guest where event_id = ${eventId}`
     .then(one)
     .catch((error: unknown) => fail("policzyć gości", errorMessage(error)));
@@ -96,7 +96,7 @@ export async function countGuests(db: PgClient, eventId: number): Promise<number
 
 // A prediction above the number of guests, or null when it fits (undefined and null always fit).
 async function placeOutOfRange(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   place: number | null | undefined,
 ): Promise<number | null> {
@@ -108,7 +108,7 @@ async function placeOutOfRange(
 }
 
 // Whether the guest belongs to the event (a guest of another event reads as unknown).
-async function guestInEvent(db: PgClient, eventId: number, guestId: number): Promise<boolean> {
+async function guestInEvent(db: DbClient, eventId: number, guestId: number): Promise<boolean> {
   const data = await db<{ id: number }[]>`
     select id from public.guest where id = ${guestId} and event_id = ${eventId}
   `
@@ -120,7 +120,7 @@ async function guestInEvent(db: PgClient, eventId: number, guestId: number): Pro
 // The organizer types in or corrects a guest's guess (FR-018) — also after intake is closed — and, when `place` is
 // given, their place prediction (null clears it; undefined keeps the stored one: the upsert names only its columns).
 export async function saveGuessByOrganizer(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guestId: number,
   grosze: number,
@@ -164,7 +164,7 @@ export async function saveGuessByOrganizer(
 }
 
 // Removes a guest's guess (undoing a mistaken proxy entry). A guest without a guess is a no-op.
-export async function deleteGuess(db: PgClient, eventId: number, guestId: number): Promise<DeleteGuessResult> {
+export async function deleteGuess(db: DbClient, eventId: number, guestId: number): Promise<DeleteGuessResult> {
   if (!(await guestInEvent(db, eventId, guestId))) {
     return { status: "not-found" };
   }
@@ -177,7 +177,7 @@ export async function deleteGuess(db: PgClient, eventId: number, guestId: number
 // The guest's own save from the phone (FR-017): refused once intake is closed. With `place` (guess-place) the amount
 // and the prediction are saved together (null clears it); without it the stored prediction stays.
 export async function submitGuestGuess(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guestId: number,
   grosze: number,
@@ -217,7 +217,7 @@ interface GuestGuessRow {
 // What the guest's phone may know: the intake flag, their OWN guess with their own place prediction (one query: the
 // guest row with the event flag and the guess embedded) and the highest place they may predict (the number of guests,
 // a head-only count in parallel). A guest deleted meanwhile reads as "closed, no guess".
-export async function getGuestGuess(db: PgClient, eventId: number, guestId: number): Promise<GuestGuessDto> {
+export async function getGuestGuess(db: DbClient, eventId: number, guestId: number): Promise<GuestGuessDto> {
   // The embeds keep their shape: `event` (to-one, never null) and `guess` (one-to-one, null without a guess).
   const [data, guestCount] = await Promise.all([
     db<GuestGuessRow[]>`

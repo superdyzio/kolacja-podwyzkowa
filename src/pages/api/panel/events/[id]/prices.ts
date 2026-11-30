@@ -17,7 +17,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  return jsonResponse(await getPriceList(api.pg, api.event.id));
+  return jsonResponse(await getPriceList(api.db, api.event.id));
 };
 
 export const PUT: APIRoute = async ({ locals, params, request }) => {
@@ -33,9 +33,9 @@ export const PUT: APIRoute = async ({ locals, params, request }) => {
   if (!price.ok) {
     return jsonError(400, price.message);
   }
-  const result = await setEventPrice(api.pg, api.event.id, body.data.kind, body.data.name, price.grosze);
+  const result = await setEventPrice(api.db, api.event.id, body.data.kind, body.data.name, price.grosze);
   if (result.status === "not-found") {
     return jsonError(404, priceMessages(locals.locale).notFound);
   }
-  return jsonResponse(await getPriceList(api.pg, api.event.id));
+  return jsonResponse(await getPriceList(api.db, api.event.id));
 };

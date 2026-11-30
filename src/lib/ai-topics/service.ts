@@ -1,6 +1,6 @@
 import type { Locale } from "@/lib/i18n/locale";
 import { deniedIn } from "@/lib/questions/bounds";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { secureRandom } from "@/lib/questions/draw";
 import { errorMessage, rpcRows, rpcValue } from "@/lib/sql";
 import type { AiTopicDto, AiTopicUsageDto, GuestAiQuotaDto, QuestionCategory } from "@/types";
@@ -61,7 +61,7 @@ type Reservation =
   { status: "reserved"; id: number } | Exclude<GenerateTopicResult, { status: "generated" | "failed" }>;
 
 async function reserve(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   guestId: number | null,
   category: QuestionCategory,
@@ -101,7 +101,7 @@ interface AttemptOutcome {
 }
 
 async function finish(
-  db: PgClient,
+  db: DbClient,
   id: number,
   status: "succeeded" | "failed",
   outcome: AttemptOutcome,
@@ -151,7 +151,7 @@ function asFailure(error: unknown): { kind: AiFailureKind; httpStatus?: number }
 }
 
 export async function generateTopic(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   provider: AiTopicProvider,
   request: GenerateTopicRequest,
@@ -209,7 +209,7 @@ export async function generateTopic(
   return { status: "generated", topic: { category, text } };
 }
 
-async function readUsage(db: PgClient, eventId: number, guestId: number | null): Promise<AiTopicUsageRow> {
+async function readUsage(db: DbClient, eventId: number, guestId: number | null): Promise<AiTopicUsageRow> {
   const data = await rpcRows<AiTopicUsageRow>(db, "ai_topic_usage", { p_event_id: eventId, p_guest_id: guestId }).catch(
     (error: unknown) => fail("odczytać użycia tematów AI", errorMessage(error)),
   );
@@ -218,7 +218,7 @@ async function readUsage(db: PgClient, eventId: number, guestId: number | null):
 
 // The sums are bigint: the int8 converter gives them as numbers (cost.ts adds them up).
 async function readTokens(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
 ): Promise<{ model: string | null; inputTokens: number; outputTokens: number }[]> {
   const data = await rpcRows<{ model: string | null; input_tokens: number; output_tokens: number }>(
@@ -231,7 +231,7 @@ async function readTokens(
 
 // Why the latest finished attempt failed, for the organizer; null when it succeeded or nothing finished yet. A failed
 // attempt without a kind expired while pending (the server was cut off mid-call) or predates the ai-spend migration.
-async function readLastFailureHint(db: PgClient, eventId: number, locale: Locale): Promise<string | null> {
+async function readLastFailureHint(db: DbClient, eventId: number, locale: Locale): Promise<string | null> {
   const data = await db<{ status: string; failure_kind: string | null; http_status: number | null }[]>`
     select status, failure_kind, http_status from public.ai_topic
       where event_id = ${eventId} and status <> 'pending'
@@ -251,7 +251,7 @@ async function readLastFailureHint(db: PgClient, eventId: number, locale: Locale
 
 // The evening's usage for the organizer: the counts, the billed tokens with the estimate, and the latest failure (its
 // hint in `locale`).
-export async function getAiTopicUsage(db: PgClient, eventId: number, locale: Locale = "pl"): Promise<AiTopicUsageDto> {
+export async function getAiTopicUsage(db: DbClient, eventId: number, locale: Locale = "pl"): Promise<AiTopicUsageDto> {
   const [row, tokens, lastFailureHint] = await Promise.all([
     readUsage(db, eventId, null),
     readTokens(db, eventId),
@@ -261,6 +261,6 @@ export async function getAiTopicUsage(db: PgClient, eventId: number, locale: Loc
 }
 
 // One guest's own quota (their phone).
-export async function getGuestAiQuota(db: PgClient, eventId: number, guestId: number): Promise<GuestAiQuotaDto> {
+export async function getGuestAiQuota(db: DbClient, eventId: number, guestId: number): Promise<GuestAiQuotaDto> {
   return toGuestQuota(await readUsage(db, eventId, guestId));
 }

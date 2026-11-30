@@ -1,4 +1,4 @@
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, maybeOne, sqlState } from "@/lib/sql";
 import type { QuestionCategory, QuestionDto, QuestionListDto, QuestionRow } from "@/types";
 import { isQuestionCategory, QUESTION_CATEGORIES } from "./categories";
@@ -76,7 +76,7 @@ function countStarterMissing(questions: readonly QuestionDto[]): number {
 }
 
 // The whole base: category order, then by id (the starter base keeps its list order).
-export async function getQuestionList(db: PgClient, eventId: number): Promise<QuestionListDto> {
+export async function getQuestionList(db: DbClient, eventId: number): Promise<QuestionListDto> {
   const data = await db<QuestionColumns[]>`
     select id, category, text from public.question where event_id = ${eventId}
   `.catch((error: unknown) => fail("odczytać bazy pytań", errorMessage(error)));
@@ -88,7 +88,7 @@ export async function getQuestionList(db: PgClient, eventId: number): Promise<Qu
 // Texts already in the base (any category, any letter case) are reported as duplicates. Refuses everything when the
 // base would grow past `limit` (a parameter only so tests can reach the boundary).
 export async function addQuestions(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   category: QuestionCategory,
   texts: readonly string[],
@@ -140,7 +140,7 @@ export async function addQuestions(
 
 // Changes a question's text and/or category.
 export async function updateQuestion(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   id: number,
   patch: QuestionPatch,
@@ -180,7 +180,7 @@ export async function updateQuestion(
   return data ? { status: "updated", question: toQuestionDto(data) } : { status: "not-found" };
 }
 
-export async function deleteQuestion(db: PgClient, eventId: number, id: number): Promise<DeleteQuestionResult> {
+export async function deleteQuestion(db: DbClient, eventId: number, id: number): Promise<DeleteQuestionResult> {
   const data = await db<{ id: number }[]>`
     delete from public.question where id = ${id} and event_id = ${eventId} returning id
   `.catch((error: unknown) => fail("usunąć pytania", errorMessage(error)));
@@ -189,7 +189,7 @@ export async function deleteQuestion(db: PgClient, eventId: number, id: number):
 
 // Adds every starter question that is not in the base yet (by text, in any category). Idempotent; never limited by
 // MAX_QUESTIONS (the starter base is small and known).
-export async function loadStarterQuestions(db: PgClient, eventId: number): Promise<{ added: number }> {
+export async function loadStarterQuestions(db: DbClient, eventId: number): Promise<{ added: number }> {
   const rows = starterQuestionRows().map((row) => ({ event_id: eventId, category: row.category, text: row.text }));
   // `do nothing … returning` gives only the rows it inserted (what the ignoreDuplicates upsert returned).
   const added = await db`
@@ -203,7 +203,7 @@ export async function loadStarterQuestions(db: PgClient, eventId: number): Promi
 // Draws one question of the category (or of all), avoiding the drawer's recent ones; null when there is none.
 // The result goes only to whoever asked: nothing is stored.
 export async function drawQuestion(
-  db: PgClient,
+  db: DbClient,
   eventId: number,
   { category, recent }: DrawRequest,
   random: () => number = secureRandom,

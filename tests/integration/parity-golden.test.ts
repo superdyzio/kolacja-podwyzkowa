@@ -81,12 +81,11 @@ import {
   seatGuest,
   setPinned,
 } from "@/lib/seating/service";
-import type { DbClient } from "@/lib/supabase-client";
 import { getTeam } from "@/lib/team/service";
 import { addRoom, addTable, getPlanImage, getVenue, savePlanImage, updateRoom } from "@/lib/venue/service";
 import { findWaiterFloorEvent } from "@/lib/waiter-api";
 import type { DraftSeatDto, EventWaiterIssuedDto } from "@/types";
-import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, TINY_PNG, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, TINY_PNG, type TestEvent } from "./helpers";
 
 // own-postgres, phase 1: golden snapshots of the reads where the port from supabase-js (PostgREST) to postgres.js can
 // drift silently — the 19 embedded joins, the bigint sums, the date predicates fed with `event_date`, the
@@ -107,19 +106,18 @@ import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, TINY_P
 //   label; the other version tokens are checked against their recomputation and replaced in the test.
 // Every `now` is fixed on the event's day in 2030, so neither the retention purge nor the calendar changes a snapshot.
 
-// The waiter's floor guard (waiter-api.ts) takes its clients from getDb() / getPg() (astro:env); here getPg() gives the
-// core client and getDb() the supabase-js one (both are needed until phase 3).
-const dbModule = vi.hoisted((): { core: unknown; raw: unknown } => ({ core: null, raw: null }));
-vi.mock("@/lib/db", () => ({ getDb: () => dbModule.raw, getPg: () => dbModule.core }));
+// The waiter's floor guard (waiter-api.ts) takes its client from getDb() (astro:env); here it gives the core client.
+const dbModule = vi.hoisted((): { core: unknown } => ({ core: null }));
+vi.mock("@/lib/db", () => ({ getDb: () => dbModule.core }));
 
-// own-postgres phase 2 ports the services one area at a time (plan.md, phase 2, a–f) and swaps only the opener of that
-// area here (localDb → localPg): the fixture writes and the reads of an area all go through its client.
-const openCore = localPg; // a. event.ts, access, waiter-api, auth, team
-const openEvents = localPg; // b. events, branding, venue
-const openGuests = localPg; // c. guests, guest links, RSVP, privacy, export
-const openSeating = localPg; // d. seating, event waiters
-const openOrders = localPg; // e. orders, drinks, menu
-const openGames = localPg; // f. guesses, questions, quiz, AI topics
+// own-postgres phase 2 ported the services one area at a time (plan.md, phase 2, a–f), each with its own opener here:
+// the fixture writes and the reads of an area all go through its client (all of them localDb() now).
+const openCore = localDb; // a. event.ts, access, waiter-api, auth, team
+const openEvents = localDb; // b. events, branding, venue
+const openGuests = localDb; // c. guests, guest links, RSVP, privacy, export
+const openSeating = localDb; // d. seating, event waiters
+const openOrders = localDb; // e. orders, drinks, menu
+const openGames = localDb; // f. guesses, questions, quiz, AI topics
 
 // 20:00 in Warsaw on the event's day: the floor is open, the RSVP deadline is past, the retention term far away.
 const NOW = new Date("2030-06-15T18:00:00.000Z");
@@ -297,8 +295,6 @@ function tokenOfPath(path: string, prefix: string): string {
 }
 
 describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
-  // Only for the mocked getDb() (the waiter's floor guard still checks it); everything else runs on postgres.js.
-  let raw: DbClient;
   let coreDb: ReturnType<typeof openCore>;
   let eventsDb: ReturnType<typeof openEvents>;
   let guestsDb: ReturnType<typeof openGuests>;
@@ -338,7 +334,6 @@ describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
   }
 
   beforeAll(async () => {
-    raw = localDb();
     coreDb = openCore();
     eventsDb = openEvents();
     guestsDb = openGuests();
@@ -346,7 +341,6 @@ describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
     ordersDb = openOrders();
     gamesDb = openGames();
     dbModule.core = coreDb;
-    dbModule.raw = raw;
 
     event = await createTestEvent(coreDb, "parytet");
     restaurantId = event.restaurantId;

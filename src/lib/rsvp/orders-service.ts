@@ -1,6 +1,6 @@
 import { getAvailableMenu } from "@/lib/menu/service";
 import { MAX_ORDER_ITEMS } from "@/lib/orders/rules";
-import type { PgClient } from "@/lib/postgres-client";
+import type { DbClient } from "@/lib/postgres-client";
 import { errorMessage, sqlState } from "@/lib/sql";
 import type { RsvpOrdersSummaryDto } from "@/types";
 import { planRsvpOrders, type RsvpOrdersPlan } from "./orders";
@@ -26,7 +26,7 @@ interface LineRow {
   menu_item_id: number | null;
 }
 
-async function planFor(db: PgClient, eventId: number): Promise<{ plan: RsvpOrdersPlan; lineCount: number }> {
+async function planFor(db: DbClient, eventId: number): Promise<{ plan: RsvpOrdersPlan; lineCount: number }> {
   const [sources, lines, menu] = await Promise.all([
     readRsvpGuestSources(db, eventId),
     db<LineRow[]>`
@@ -59,7 +59,7 @@ function summaryOf(plan: RsvpOrdersPlan): RsvpOrdersSummaryDto {
 }
 
 // What a move would do now (nothing is written).
-export async function previewRsvpOrders(db: PgClient, eventId: number): Promise<RsvpOrdersSummaryDto> {
+export async function previewRsvpOrders(db: DbClient, eventId: number): Promise<RsvpOrdersSummaryDto> {
   return summaryOf((await planFor(db, eventId)).plan);
 }
 
@@ -71,7 +71,7 @@ export type MoveRsvpOrdersResult =
 
 // The move: refused as a whole when a chosen dish is not on the active menu or the event would pass MAX_ORDER_ITEMS;
 // a guest deleted meanwhile fails the composite foreign key → place-gone (nothing added).
-export async function moveRsvpToOrders(db: PgClient, eventId: number): Promise<MoveRsvpOrdersResult> {
+export async function moveRsvpToOrders(db: DbClient, eventId: number): Promise<MoveRsvpOrdersResult> {
   const { plan, lineCount } = await planFor(db, eventId);
   if (plan.notOnMenu.length > 0) {
     return { status: "not-on-menu", names: plan.notOnMenu };
