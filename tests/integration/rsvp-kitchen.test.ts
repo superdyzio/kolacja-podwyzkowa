@@ -4,7 +4,7 @@ import { addMenuItem } from "@/lib/menu/service";
 import { getRestaurantView } from "@/lib/orders";
 import { saveRsvpByOrganizer, updateRsvpSettings } from "@/lib/rsvp/service";
 import type { DbClient } from "@/lib/supabase-client";
-import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
 
 // The kitchen tablet's RSVP summary (the PR #4 review's decision; guest-rsvp-menu extras): RestaurantViewDto.rsvp is
 // null until the event has dish options, then the coming guests' dish counts by course — no names, ids or prices —
@@ -21,14 +21,19 @@ describe.skipIf(!hasLocalDb)("RSVP dish counts on the kitchen tablet (integratio
     db = localDb();
     a = await createTestEvent(db, "rsvp kitchen A");
     b = await createTestEvent(db, "rsvp kitchen B");
-    const added = await addGuests(db, a.id, ["Ania Kuchnia", "Bartek Kuchnia", "Celina Kuchnia", "Darek Kuchnia"]);
+    const added = await addGuests(localPg(), a.id, [
+      "Ania Kuchnia",
+      "Bartek Kuchnia",
+      "Celina Kuchnia",
+      "Darek Kuchnia",
+    ]);
     if (added.status !== "added") {
       throw new Error(added.status);
     }
     for (const row of added.added) {
       guest[row.displayName.split(" ")[0]] = row.id;
     }
-    const other = await addGuests(db, b.id, ["Obcy Kuchnia"]);
+    const other = await addGuests(localPg(), b.id, ["Obcy Kuchnia"]);
     if (other.status !== "added") {
       throw new Error(other.status);
     }
@@ -51,27 +56,27 @@ describe.skipIf(!hasLocalDb)("RSVP dish counts on the kitchen tablet (integratio
   });
 
   it("is null while the event has no dish options, even with answers", async () => {
-    expect((await saveRsvpByOrganizer(db, a.id, guest.Ania, true, null)).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localPg(), a.id, guest.Ania, true, null)).status).toBe("saved");
     const view = await getRestaurantView(db, a.id);
     expect(view.rsvp).toBeNull();
   });
 
   it("counts the coming guests' dishes by course, without names, and changes the token with an answer", async () => {
     const now = new Date();
-    expect((await updateRsvpSettings(db, a.id, { options: ["Schab Kuchnia", "Tatar Kuchnia"] }, now)).status).toBe(
-      "updated",
-    );
+    expect(
+      (await updateRsvpSettings(localPg(), a.id, { options: ["Schab Kuchnia", "Tatar Kuchnia"] }, now)).status,
+    ).toBe("updated");
     const before = await getRestaurantView(db, a.id);
     expect(before.rsvp).toEqual({ coming: 1, noDish: 1, dishes: [] });
 
-    expect((await saveRsvpByOrganizer(db, a.id, guest.Ania, true, "schab kuchnia")).status).toBe("saved");
-    expect((await saveRsvpByOrganizer(db, a.id, guest.Bartek, true, "Tatar Kuchnia")).status).toBe("saved");
-    expect((await saveRsvpByOrganizer(db, a.id, guest.Celina, true, "Schab Kuchnia")).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localPg(), a.id, guest.Ania, true, "schab kuchnia")).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localPg(), a.id, guest.Bartek, true, "Tatar Kuchnia")).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localPg(), a.id, guest.Celina, true, "Schab Kuchnia")).status).toBe("saved");
     // Not coming: never counted, whatever was chosen before.
-    expect((await saveRsvpByOrganizer(db, a.id, guest.Darek, false, null)).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localPg(), a.id, guest.Darek, false, null)).status).toBe("saved");
     // Another event's guest with the same dish name never counts here.
-    expect((await updateRsvpSettings(db, b.id, { options: ["Schab Kuchnia"] }, now)).status).toBe("updated");
-    expect((await saveRsvpByOrganizer(db, b.id, foreignGuest, true, "Schab Kuchnia")).status).toBe("saved");
+    expect((await updateRsvpSettings(localPg(), b.id, { options: ["Schab Kuchnia"] }, now)).status).toBe("updated");
+    expect((await saveRsvpByOrganizer(localPg(), b.id, foreignGuest, true, "Schab Kuchnia")).status).toBe("saved");
 
     const view = await getRestaurantView(db, a.id);
     expect(view.rsvp).toEqual({
@@ -88,7 +93,7 @@ describe.skipIf(!hasLocalDb)("RSVP dish counts on the kitchen tablet (integratio
     expect((await getRestaurantView(db, a.id)).version).toBe(view.version);
 
     // A changed answer is a new version (the tablet's poll gets a 200).
-    expect((await saveRsvpByOrganizer(db, a.id, guest.Celina, true, "Tatar Kuchnia")).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localPg(), a.id, guest.Celina, true, "Tatar Kuchnia")).status).toBe("saved");
     const changed = await getRestaurantView(db, a.id);
     expect(changed.rsvp?.dishes).toEqual([
       { course: "starter", name: "Tatar Kuchnia", count: 2 },
@@ -98,7 +103,7 @@ describe.skipIf(!hasLocalDb)("RSVP dish counts on the kitchen tablet (integratio
   });
 
   it("is null again once the options are removed", async () => {
-    expect((await updateRsvpSettings(db, a.id, { options: [] }, new Date())).status).toBe("updated");
+    expect((await updateRsvpSettings(localPg(), a.id, { options: [] }, new Date())).status).toBe("updated");
     expect((await getRestaurantView(db, a.id)).rsvp).toBeNull();
   });
 });

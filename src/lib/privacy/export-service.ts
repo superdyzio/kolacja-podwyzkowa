@@ -4,12 +4,14 @@ import { getDrinkItems } from "@/lib/orders/drinks-service";
 import { billTotalGrosze, drinkTotals } from "@/lib/orders/drinks";
 import { orderTotals } from "@/lib/orders/rules";
 import { getOrderItems } from "@/lib/orders/service";
+import type { PgClient } from "@/lib/postgres-client";
 import { getQuizBoard } from "@/lib/quiz/service";
 import { getRsvpBoard } from "@/lib/rsvp/service";
 import { toPublishedSeating } from "@/lib/seating/published";
 import { getLatestSnapshot } from "@/lib/seating/service";
+import { errorMessage, maybeOne } from "@/lib/sql";
 import type { DbClient } from "@/lib/supabase-client";
-import { getVenueOverSupabase } from "@/lib/venue/legacy-supabase";
+import { getVenue } from "@/lib/venue/service";
 import type { EventExportDto, EventExportGuestDto, EventExportOrderLineDto } from "@/types";
 import { guestDataDeleteAfter } from "./rules";
 
@@ -17,35 +19,48 @@ import { guestDataDeleteAfter } from "./rules";
 // guests' data is deleted, composed from the services the client's pages read. Reached only through the members-only
 // guard (panelMemberEventApi), which applies the retention first — an expired event exports without guests. Never
 // an id, a link key, a token or a hash: guests, tables and rooms by name.
+//
+// own-postgres (phases 2–3): `pg` for the event row, the guests, the RSVP and the venue (ported); `db` (supabase-js)
+// only for the latest snapshot (seating, area d), the orders and the drinks (e), the guesses and the quiz (f). The last
+// of those areas to be ported folds the two clients into one.
 
 function fail(message: string): never {
   throw new Error(`Nie udało się przygotować eksportu: ${message}`);
 }
 
 // null = no such event in this restaurant (or a venue template).
+interface ExportEventRow {
+  name: string;
+  event_date: string;
+  archived_at: string | null;
+  guest_data_purged_at: string | null;
+  restaurant_name: string;
+  guest_retention_days: number;
+}
+
 export async function getEventExport(
   db: DbClient,
+  pg: PgClient,
   restaurantId: number,
   eventId: number,
   now: Date,
 ): Promise<EventExportDto | null> {
-  const { data: event, error } = await db
-    .from("event")
-    .select("name, event_date, archived_at, guest_data_purged_at, restaurant(name, guest_retention_days)")
-    .eq("id", eventId)
-    .eq("restaurant_id", restaurantId)
-    .eq("is_template", false)
-    .maybeSingle();
-  if (error) {
-    fail(error.message);
-  }
+  const event = await pg<ExportEventRow[]>`
+    select e.name, e.event_date, e.archived_at, e.guest_data_purged_at,
+           r.name as restaurant_name, r.guest_retention_days
+      from public.event e
+      join public.restaurant r on r.id = e.restaurant_id
+      where e.id = ${eventId} and e.restaurant_id = ${restaurantId} and e.is_template = false
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail(errorMessage(error)));
   if (!event) {
     return null;
   }
   const [guestList, rsvp, venue, snapshot, orderItems, drinks, guesses, quiz] = await Promise.all([
-    getGuestList(db, eventId),
-    getRsvpBoard(db, eventId, now),
-    getVenueOverSupabase(db, eventId),
+    getGuestList(pg, eventId),
+    getRsvpBoard(pg, eventId, now),
+    getVenue(pg, eventId),
     getLatestSnapshot(db, eventId),
     getOrderItems(db, eventId),
     getDrinkItems(db, eventId),
@@ -122,11 +137,11 @@ export async function getEventExport(
     event: {
       name: event.name,
       date: event.event_date,
-      restaurant: event.restaurant.name,
+      restaurant: event.restaurant_name,
       archived: event.archived_at !== null,
       guestData: {
-        retentionDays: event.restaurant.guest_retention_days,
-        deleteAfter: guestDataDeleteAfter(event.event_date, event.restaurant.guest_retention_days),
+        retentionDays: event.guest_retention_days,
+        deleteAfter: guestDataDeleteAfter(event.event_date, event.guest_retention_days),
         purgedAt: event.guest_data_purged_at,
       },
     },

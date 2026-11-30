@@ -11,7 +11,7 @@ import {
 import { addOrderItem, getOrderBoard, getRestaurantView } from "@/lib/orders/service";
 import { priceForNewLine } from "@/lib/orders/prices-service";
 import type { DbClient } from "@/lib/supabase-client";
-import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
 
 // menu-catalog-courses (S-16): the catalog is per restaurant, an event offers none / all / some of it, an item of
 // another restaurant never reaches an event, and a catalog change never moves the bill of lines already ordered.
@@ -52,7 +52,7 @@ describe.skipIf(!hasLocalDb)("menu catalog (integration)", () => {
   });
 
   it("keeps one catalog per restaurant, by course then name, names unique in any letter case", async () => {
-    const catalog = await getMenuCatalog(db, a.restaurantId);
+    const catalog = await getMenuCatalog(localPg(), a.restaurantId);
     expect(catalog.items.map((item) => item.name)).toEqual(["Tatar", "Rosół", "Sernik", "Woda"]);
     expect((await addMenuItem(db, a.restaurantId, { name: "rosół", course: "main", priceGrosze: 1 })).status).toBe(
       "duplicate",
@@ -60,26 +60,31 @@ describe.skipIf(!hasLocalDb)("menu catalog (integration)", () => {
     // Another restaurant's item is unknown here.
     expect((await updateMenuItem(db, a.restaurantId, ids.foreign, { priceGrosze: 1 })).status).toBe("not-found");
     expect((await deleteMenuItem(db, a.restaurantId, ids.foreign)).status).toBe("not-found");
-    expect((await getMenuCatalog(db, b.restaurantId)).items.map((item) => item.name)).toEqual(["Pierogi"]);
+    expect((await getMenuCatalog(localPg(), b.restaurantId)).items.map((item) => item.name)).toEqual(["Pierogi"]);
   });
 
   it("offers the whole catalog (full, the default of a new event), a subset (reduced) or nothing (off)", async () => {
-    expect((await getAvailableMenu(db, a.id)).map((item) => item.name)).toEqual(["Tatar", "Rosół", "Sernik", "Woda"]);
+    expect((await getAvailableMenu(localPg(), a.id)).map((item) => item.name)).toEqual([
+      "Tatar",
+      "Rosół",
+      "Sernik",
+      "Woda",
+    ]);
     expect((await setEventMenu(db, a.id, "reduced", [ids.rosol, ids.woda])).status).toBe("updated");
-    expect((await getAvailableMenu(db, a.id)).map((item) => item.name)).toEqual(["Rosół", "Woda"]);
-    const menu = await getEventMenu(db, a.restaurantId, a.id);
+    expect((await getAvailableMenu(localPg(), a.id)).map((item) => item.name)).toEqual(["Rosół", "Woda"]);
+    const menu = await getEventMenu(localPg(), a.restaurantId, a.id);
     expect(menu?.mode).toBe("reduced");
     expect(menu?.items.filter((item) => item.available).map((item) => item.id)).toEqual([ids.rosol, ids.woda]);
     // Another restaurant's view of the event: unknown.
-    expect(await getEventMenu(db, b.restaurantId, a.id)).toBeNull();
+    expect(await getEventMenu(localPg(), b.restaurantId, a.id)).toBeNull();
     expect((await setEventMenu(db, a.id, "off", [])).status).toBe("updated");
-    expect(await getAvailableMenu(db, a.id)).toEqual([]);
+    expect(await getAvailableMenu(localPg(), a.id)).toEqual([]);
     expect((await setEventMenu(db, a.id, "reduced", [ids.rosol, ids.woda])).status).toBe("updated");
   });
 
   it("refuses an item of another restaurant and changes nothing", async () => {
     expect((await setEventMenu(db, a.id, "reduced", [ids.tatar, ids.foreign])).status).toBe("not-found");
-    expect((await getAvailableMenu(db, a.id)).map((item) => item.name)).toEqual(["Rosół", "Woda"]);
+    expect((await getAvailableMenu(localPg(), a.id)).map((item) => item.name)).toEqual(["Rosół", "Woda"]);
     // The composite key refuses it even past the function.
     const direct = await db
       .from("event_menu_item")

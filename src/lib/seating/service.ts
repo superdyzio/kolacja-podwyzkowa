@@ -1,4 +1,4 @@
-import { getGuestList } from "@/lib/guests/service";
+import { getGuestListOverSupabase } from "@/lib/guests/legacy-supabase";
 import type { Locale } from "@/lib/i18n/locale";
 import type { PgClient } from "@/lib/postgres-client";
 import { errorMessage } from "@/lib/sql";
@@ -235,8 +235,16 @@ async function readSnapshot(db: DbClient, row: SnapshotRow): Promise<SeatingSnap
     db
       .from("seating_snapshot_table")
       .select("id, table_id, room_name, name, seat_count, shape, pos_x, pos_y, rotation")
-      .eq("snapshot_id", row.id),
-    db.from("seating_snapshot_seat").select("snapshot_table_id, seat, guest_id, guest_name").eq("snapshot_id", row.id),
+      .eq("snapshot_id", row.id)
+      .order("id"),
+    // An explicit order: without it the rows came back in whatever order the plan chose (an index or a sequential
+    // scan, which changes with the table's statistics), so two reads of the same snapshot could differ.
+    db
+      .from("seating_snapshot_seat")
+      .select("snapshot_table_id, seat, guest_id, guest_name")
+      .eq("snapshot_id", row.id)
+      .order("snapshot_table_id")
+      .order("seat"),
     readSnapshotRooms(db, row.id),
   ]);
   if (tables.error) {
@@ -320,7 +328,7 @@ function toPublication(row: { id: number; published_at: string } | null): Public
 // Everything the organizer seating page shows, including whether the TV is up to date.
 export async function getSeatingBoard(db: DbClient, eventId: number): Promise<SeatingBoardDto> {
   const [guestList, venue, assignments, latest, previous] = await Promise.all([
-    getGuestList(db, eventId),
+    getGuestListOverSupabase(db, eventId),
     getVenueOverSupabase(db, eventId),
     getAssignments(db, eventId),
     getLatestSnapshot(db, eventId),
@@ -339,7 +347,7 @@ export async function getSeatingBoard(db: DbClient, eventId: number): Promise<Se
 // Publishes the working arrangement as a new snapshot — unless it would be identical to the latest one.
 export async function publishSeating(db: DbClient, eventId: number): Promise<PublishSeatingResult> {
   const [guestList, venue, assignments, latest] = await Promise.all([
-    getGuestList(db, eventId),
+    getGuestListOverSupabase(db, eventId),
     getVenueOverSupabase(db, eventId),
     getAssignments(db, eventId),
     getLatestSnapshot(db, eventId),
@@ -530,7 +538,7 @@ export async function saveDraft(
   locale: Locale = "pl",
 ): Promise<SaveDraftResult> {
   const [guestList, venue, assignments] = await Promise.all([
-    getGuestList(db, eventId),
+    getGuestListOverSupabase(db, eventId),
     getVenueOverSupabase(db, eventId),
     getAssignments(db, eventId),
   ]);
@@ -553,7 +561,7 @@ export async function restoreSnapshot(
 ): Promise<RestoreSnapshotResult> {
   const [snapshot, guestList, venue, assignments] = await Promise.all([
     getSnapshot(db, eventId, snapshotId),
-    getGuestList(db, eventId),
+    getGuestListOverSupabase(db, eventId),
     getVenueOverSupabase(db, eventId),
     getAssignments(db, eventId),
   ]);

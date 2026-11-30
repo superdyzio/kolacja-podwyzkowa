@@ -27,6 +27,7 @@ import {
   hasLocalDb,
   localDb,
   localDbEnv,
+  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -143,7 +144,7 @@ describe.skipIf(!hasLocalDb)("draw: history, drafts and restore", () => {
     );
     const [t1, t2] = s.tableIds;
     const [g1, g2, g3, g4, g5, g6] = s.guestIds;
-    expect((await createGroup(db, event.id, [g1, g2])).status).toBe("created");
+    expect((await createGroup(localPg(), event.id, [g1, g2])).status).toBe("created");
     await seatGuest(db, event.id, g3, t1, 1);
     await setPinned(db, event.id, g3, true);
     await seatGuest(db, event.id, g4, t2, 2);
@@ -185,7 +186,7 @@ describe.skipIf(!hasLocalDb)("draw: history, drafts and restore", () => {
     const [t1, t2] = s.tableIds;
     const [g1, g2, g3] = s.guestIds;
     const [n1, n2, n3] = s.guestNames;
-    expect((await createGroup(db, event.id, [g1, g2])).status).toBe("created");
+    expect((await createGroup(localPg(), event.id, [g1, g2])).status).toBe("created");
     await seatGuest(db, event.id, g3, t1, 1);
     await setPinned(db, event.id, g3, true);
     const before = rows(await getAssignments(db, event.id));

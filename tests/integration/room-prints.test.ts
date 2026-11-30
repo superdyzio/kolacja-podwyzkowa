@@ -63,11 +63,11 @@ describe.skipIf(!hasLocalDb)("room prints against the local DB", () => {
     const table = seating.tableIds[0];
     expect(await seatGuest(db, eventA.id, ania, table, 1)).toMatchObject({ status: "seated" });
     expect(await seatGuest(db, eventA.id, bartek, table, 2)).toMatchObject({ status: "seated" });
-    expect(await updateGuest(db, eventA.id, ania, { diets: ["nut-allergy"], dietNote: NOTE })).toMatchObject({
+    expect(await updateGuest(localPg(), eventA.id, ania, { diets: ["nut-allergy"], dietNote: NOTE })).toMatchObject({
       status: "updated",
     });
     // A diet of a guest without a seat: the staff list's „with a diet but no seat”.
-    expect(await updateGuest(db, eventA.id, celina, { diets: ["vegan"] })).toMatchObject({ status: "updated" });
+    expect(await updateGuest(localPg(), eventA.id, celina, { diets: ["vegan"] })).toMatchObject({ status: "updated" });
     expect(await publishSeating(db, eventA.id)).toMatchObject({ status: "published" });
     await setEventBrandName(localPg(), eventA.id, `Acme ${tag}`);
 
@@ -93,13 +93,13 @@ describe.skipIf(!hasLocalDb)("room prints against the local DB", () => {
 
   it("keeps printing the published version while the working arrangement differs", async () => {
     const [ania] = seating.guestIds;
-    expect(await updateGuest(db, eventA.id, ania, { isAbsent: true })).toMatchObject({ status: "updated" });
+    expect(await updateGuest(localPg(), eventA.id, ania, { isAbsent: true })).toMatchObject({ status: "updated" });
     const source = await getRoomPrintSource(db, localPg(), eventA.id, { diets: true });
     expect(source?.upToDate).toBe(false);
     // The name stays as published (as on the TV), the diet goes: the kitchen cooks for who is here.
     const list = staffList(source?.published ?? null, source?.diets ?? EMPTY_DIET_BOARD);
     expect(list.tables[0].seats[0]).toMatchObject({ name: seating.guestNames[0], diets: [], note: null });
-    expect(await updateGuest(db, eventA.id, ania, { isAbsent: false })).toMatchObject({ status: "updated" });
+    expect(await updateGuest(localPg(), eventA.id, ania, { isAbsent: false })).toMatchObject({ status: "updated" });
     expect((await getRoomPrintSource(db, localPg(), eventA.id, { diets: false }))?.upToDate).toBe(true);
   });
 

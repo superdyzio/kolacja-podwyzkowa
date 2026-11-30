@@ -5,7 +5,7 @@ import { addOrderItem } from "@/lib/orders";
 import { moveRsvpToOrders, previewRsvpOrders } from "@/lib/rsvp/orders-service";
 import { saveRsvpByOrganizer, updateRsvpSettings } from "@/lib/rsvp/service";
 import type { DbClient } from "@/lib/supabase-client";
-import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
 
 // „Przenieś wybory do zamówień” (the PR #4 review's RSVP extras): one order line per coming guest with a dish, like
 // POST /orders (menu gate, the venue's price, course and catalog item), skipping who already has the dish — idempotent,
@@ -46,7 +46,7 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
     db = localDb();
     a = await createTestEvent(db, "rsvp orders A");
     b = await createTestEvent(db, "rsvp orders B");
-    const added = await addGuests(db, a.id, [
+    const added = await addGuests(localPg(), a.id, [
       "Ania Zamówienie",
       "Bartek Zamówienie",
       "Celina Zamówienie",
@@ -60,7 +60,7 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
     for (const row of added.added) {
       guest[row.displayName.split(" ")[0]] = row.id;
     }
-    const other = await addGuests(db, b.id, ["Obcy Zamówienie"]);
+    const other = await addGuests(localPg(), b.id, ["Obcy Zamówienie"]);
     if (other.status !== "added") {
       throw new Error(other.status);
     }
@@ -78,8 +78,8 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
     }
     const now = new Date();
     const options = ["Schab Zamówienie", "Tatar Zamówienie"];
-    expect((await updateRsvpSettings(db, a.id, { options }, now)).status).toBe("updated");
-    expect((await updateRsvpSettings(db, b.id, { options: ["Schab Zamówienie"] }, now)).status).toBe("updated");
+    expect((await updateRsvpSettings(localPg(), a.id, { options }, now)).status).toBe("updated");
+    expect((await updateRsvpSettings(localPg(), b.id, { options: ["Schab Zamówienie"] }, now)).status).toBe("updated");
     for (const [name, attending, dish] of [
       ["Ania", true, "schab zamówienie"],
       ["Bartek", true, "Tatar Zamówienie"],
@@ -87,9 +87,9 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
       ["Darek", false, null],
       ["Franek", true, "Schab Zamówienie"],
     ] as const) {
-      expect((await saveRsvpByOrganizer(db, a.id, guest[name], attending, dish)).status).toBe("saved");
+      expect((await saveRsvpByOrganizer(localPg(), a.id, guest[name], attending, dish)).status).toBe("saved");
     }
-    expect((await saveRsvpByOrganizer(db, b.id, foreignGuest, true, "Schab Zamówienie")).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localPg(), b.id, foreignGuest, true, "Schab Zamówienie")).status).toBe("saved");
   });
 
   afterAll(async () => {
@@ -122,10 +122,10 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
       ).status,
     ).toBe("added");
 
-    expect(await previewRsvpOrders(db, a.id)).toEqual({ added: 2, skipped: 1, notOnMenu: [] });
+    expect(await previewRsvpOrders(localPg(), a.id)).toEqual({ added: 2, skipped: 1, notOnMenu: [] });
     expect(await lines(a.id)).toHaveLength(2);
 
-    const moved = await moveRsvpToOrders(db, a.id);
+    const moved = await moveRsvpToOrders(localPg(), a.id);
     expect(moved).toEqual({ status: "moved", summary: { added: 2, skipped: 1, notOnMenu: [] } });
     const after = await lines(a.id);
     expect(after.slice(2)).toEqual([
@@ -153,8 +153,8 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
   });
 
   it("is idempotent: a second run adds nothing", async () => {
-    expect(await previewRsvpOrders(db, a.id)).toEqual({ added: 0, skipped: 3, notOnMenu: [] });
-    expect(await moveRsvpToOrders(db, a.id)).toEqual({
+    expect(await previewRsvpOrders(localPg(), a.id)).toEqual({ added: 0, skipped: 3, notOnMenu: [] });
+    expect(await moveRsvpToOrders(localPg(), a.id)).toEqual({
       status: "moved",
       summary: { added: 0, skipped: 3, notOnMenu: [] },
     });
@@ -166,8 +166,8 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
     expect((await updateMenuItem(db, a.restaurantId, item.schab, { name: "Kotlet Zamówienie" })).status).toBe(
       "updated",
     );
-    expect(await previewRsvpOrders(db, a.id)).toEqual({ added: 0, skipped: 3, notOnMenu: [] });
-    expect(await moveRsvpToOrders(db, a.id)).toEqual({
+    expect(await previewRsvpOrders(localPg(), a.id)).toEqual({ added: 0, skipped: 3, notOnMenu: [] });
+    expect(await moveRsvpToOrders(localPg(), a.id)).toEqual({
       status: "moved",
       summary: { added: 0, skipped: 3, notOnMenu: [] },
     });
@@ -181,16 +181,16 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
   });
 
   it("refuses the whole move while a chosen dish is not on the active menu, then adds it when it is", async () => {
-    expect((await saveRsvpByOrganizer(db, a.id, guest.Ewa, true, "Tatar Zamówienie")).status).toBe("saved");
-    expect((await saveRsvpByOrganizer(db, a.id, guest.Celina, true, "Schab Zamówienie")).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localPg(), a.id, guest.Ewa, true, "Tatar Zamówienie")).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localPg(), a.id, guest.Celina, true, "Schab Zamówienie")).status).toBe("saved");
     // The venue reduces the event's menu to the tatar: Celina's schab is off the menu.
     expect((await setEventMenu(db, a.id, "reduced", [item.tatar])).status).toBe("updated");
-    expect(await previewRsvpOrders(db, a.id)).toEqual({ added: 1, skipped: 3, notOnMenu: ["Schab Zamówienie"] });
-    expect(await moveRsvpToOrders(db, a.id)).toEqual({ status: "not-on-menu", names: ["Schab Zamówienie"] });
+    expect(await previewRsvpOrders(localPg(), a.id)).toEqual({ added: 1, skipped: 3, notOnMenu: ["Schab Zamówienie"] });
+    expect(await moveRsvpToOrders(localPg(), a.id)).toEqual({ status: "not-on-menu", names: ["Schab Zamówienie"] });
     expect(await lines(a.id)).toHaveLength(4);
 
     expect((await setEventMenu(db, a.id, "full", [])).status).toBe("updated");
-    expect(await moveRsvpToOrders(db, a.id)).toEqual({
+    expect(await moveRsvpToOrders(localPg(), a.id)).toEqual({
       status: "moved",
       summary: { added: 2, skipped: 3, notOnMenu: [] },
     });
@@ -202,14 +202,16 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
   });
 
   it("without an active menu makes free-text lines (no course or item), like POST /orders", async () => {
-    expect((await deleteGuest(db, a.id, guest.Ania)).status).toBe("deleted");
-    const added = await addGuests(db, a.id, ["Gosia Zamówienie"]);
+    expect((await deleteGuest(localPg(), a.id, guest.Ania)).status).toBe("deleted");
+    const added = await addGuests(localPg(), a.id, ["Gosia Zamówienie"]);
     if (added.status !== "added") {
       throw new Error(added.status);
     }
-    expect((await saveRsvpByOrganizer(db, a.id, added.added[0].id, true, "Tatar Zamówienie")).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localPg(), a.id, added.added[0].id, true, "Tatar Zamówienie")).status).toBe(
+      "saved",
+    );
     expect((await setEventMenu(db, a.id, "off", [])).status).toBe("updated");
-    expect(await moveRsvpToOrders(db, a.id)).toMatchObject({ status: "moved", summary: { added: 1 } });
+    expect(await moveRsvpToOrders(localPg(), a.id)).toMatchObject({ status: "moved", summary: { added: 1 } });
     const last = (await lines(a.id)).at(-1);
     expect(last).toMatchObject({
       name: "Tatar Zamówienie",
@@ -222,12 +224,12 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
 
   it("never touches another event", async () => {
     expect(await lines(b.id)).toEqual([]);
-    expect(await previewRsvpOrders(db, b.id)).toEqual({ added: 1, skipped: 0, notOnMenu: [] });
-    expect(await moveRsvpToOrders(db, b.id)).toMatchObject({ status: "moved", summary: { added: 1 } });
+    expect(await previewRsvpOrders(localPg(), b.id)).toEqual({ added: 1, skipped: 0, notOnMenu: [] });
+    expect(await moveRsvpToOrders(localPg(), b.id)).toMatchObject({ status: "moved", summary: { added: 1 } });
     const foreign = await lines(b.id);
     expect(foreign).toHaveLength(1);
     expect(foreign[0]).toMatchObject({ guest_id: foreignGuest, unit_price_grosze: 9_900, menu_item_id: item.foreign });
     // A's lines are unchanged by B's move.
-    expect((await previewRsvpOrders(db, a.id)).added).toBe(0);
+    expect((await previewRsvpOrders(localPg(), a.id)).added).toBe(0);
   });
 });

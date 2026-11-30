@@ -118,7 +118,7 @@ describe.skipIf(!hasLocalDb || !hasLocalPg)("postgres.js driver (own-postgres)",
     event = await createTestEvent(db, "pg-driver");
 
     // Rows with non-null dates, timestamps (with and without fractions), bigints and arrays, through the services.
-    const added = await addGuests(db, event.id, [
+    const added = await addGuests(localPg(), event.id, [
       { name: `Ala ${tag}`, diets: ["vegetarian", "nut-allergy"], dietNote: "bez orzechów" },
       { name: `Ola ${tag}` },
       { name: `Ela ${tag}`, diets: ["vegan"] },
@@ -127,7 +127,7 @@ describe.skipIf(!hasLocalDb || !hasLocalPg)("postgres.js driver (own-postgres)",
       throw new Error(`Nie udało się dodać gości: ${added.status}`);
     }
     guestIds = added.added.map((guest) => guest.id);
-    const group = await createGroup(db, event.id, guestIds.slice(0, 2));
+    const group = await createGroup(localPg(), event.id, guestIds.slice(0, 2));
     if (group.status !== "created") {
       throw new Error(`Nie udało się utworzyć grupy: ${group.status}`);
     }
@@ -144,7 +144,7 @@ describe.skipIf(!hasLocalDb || !hasLocalPg)("postgres.js driver (own-postgres)",
       }
     }
     await updateEvent(localPg(), event.restaurantId, event.id, { archived: true, expectedGuests: 3 });
-    await updateRsvpSettings(db, event.id, { deadline: "2026-12-24T18:30:00.000Z" }, new Date());
+    await updateRsvpSettings(localPg(), event.id, { deadline: "2026-12-24T18:30:00.000Z" }, new Date());
     seating = await createTestSeating(db, event.id, tag, [{ seatCount: 4, shape: "round" }], 2);
   });
 

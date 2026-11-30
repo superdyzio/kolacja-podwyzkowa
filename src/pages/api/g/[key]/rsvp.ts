@@ -25,7 +25,7 @@ export const PUT: APIRoute = async ({ locals, request }) => {
   }
   const { guest } = api.access;
   const t = rsvpMessages(locals.locale);
-  const result = await submitGuestRsvp(api.db, api.access.event.id, guest.id, body.data.attending, body.data.dish);
+  const result = await submitGuestRsvp(api.pg, api.access.event.id, guest.id, body.data.attending, body.data.dish);
   switch (result.status) {
     case "closed":
       return jsonError(409, t.closed, { code: RSVP_CODES.closed });
@@ -35,7 +35,7 @@ export const PUT: APIRoute = async ({ locals, request }) => {
       return jsonError(404, noAccessMessages(locals.locale).title);
     case "saved":
       return jsonResponse(
-        await getGuestState(api.db, api.access.event.id, guest, guestModulesOf(api.access.event.modules)),
+        await getGuestState(api.db, api.pg, api.access.event.id, guest, guestModulesOf(api.access.event.modules)),
       );
   }
 };

@@ -34,7 +34,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
   // client-restaurant-split (FR-027): the price is the venue's — the newest of that name in the event, else 0.
   // menu-catalog-courses (S-16): a drink on the event's menu seeds the price of a name the bill does not have yet.
   const menuDrink = findMenuItem(
-    (await getAvailableMenu(api.db, api.access.event.id)).filter((item) => item.course === "drinks"),
+    (await getAvailableMenu(api.pg, api.access.event.id)).filter((item) => item.course === "drinks"),
     input.value.name,
   );
   const unitPriceGrosze = await priceForNewLine(

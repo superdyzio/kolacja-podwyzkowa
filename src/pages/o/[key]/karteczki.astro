@@ -3,7 +3,7 @@ import NoAccess from "@/components/NoAccess.astro";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, organizerPath } from "@/lib/access";
 import { brandingMessages, getEventBranding, logoUrl } from "@/lib/branding";
-import { getDb, getPg } from "@/lib/db";
+import { getPg } from "@/lib/db";
 import { getGuestLinks, guestLinksMessages, guestUrl, isLocalOrigin } from "@/lib/guest-links";
 import { parseId } from "@/lib/http";
 
@@ -18,9 +18,8 @@ const locale = Astro.locals.locale;
 const t = guestLinksMessages(locale);
 const tb = brandingMessages(locale);
 const access = accessFor(Astro.locals, "organizer");
-const db = access ? getDb() : null;
 const pg = access ? getPg() : null;
-if (!access || !db || !pg) {
+if (!access || !pg) {
   Astro.response.status = 404;
 }
 
@@ -28,10 +27,10 @@ const guestParam = Astro.url.searchParams.get("guest");
 const onlyGuestId = guestParam === null ? null : parseId(guestParam);
 
 const view =
-  access && db && pg
+  access && pg
     ? await (async () => {
         const [links, branding] = await Promise.all([
-          getGuestLinks(db, access.event.id),
+          getGuestLinks(pg, access.event.id),
           // event-branding (S-18): the restaurant's and the client's logos and name on every card, the brand colour as
           // a stripe along the card's top edge.
           getEventBranding(pg, access.event.id),

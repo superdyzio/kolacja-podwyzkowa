@@ -58,7 +58,7 @@ const [
   access && db && pg
     ? await Promise.all([
         getSeatingBoard(db, access.event.id),
-        getGuestAccessEnabled(db, access.event.id),
+        getGuestAccessEnabled(pg, access.event.id),
         on?.guessing ? getGuessBoard(db, access.event.id) : null,
         on?.questions ? getQuestionList(db, access.event.id) : null,
         on?.aiTopics ? getAiTopicUsage(db, access.event.id, locale) : null,
@@ -67,9 +67,9 @@ const [
         // event-branding (S-18): the brand header and „Marka wydarzenia”.
         getEventBranding(pg, access.event.id),
         // guest-rsvp-menu (S-25): the RSVP card's summary.
-        getRsvpBoard(db, access.event.id, new Date()),
+        getRsvpBoard(pg, access.event.id, new Date()),
         // privacy-retention (S-26): when the guests' data goes (the key lookup has applied the retention already).
-        getEventRetention(db, access.event.id),
+        getEventRetention(pg, access.event.id),
         // pub-quiz (S-28): the quiz card's summary, only while the module is on.
         on?.pubQuiz ? getQuizBoard(db, access.event.id) : null,
       ])

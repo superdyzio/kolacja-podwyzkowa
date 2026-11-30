@@ -19,7 +19,7 @@ export const GET: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  const board = await getRsvpBoard(api.db, api.access.event.id, new Date());
+  const board = await getRsvpBoard(api.pg, api.access.event.id, new Date());
   return board ? jsonResponse(board) : jsonError(404, noAccessMessages(locals.locale).title);
 };
 
@@ -56,7 +56,7 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
   }
   const now = new Date();
   const result = await updateRsvpSettings(
-    api.db,
+    api.pg,
     api.access.event.id,
     { deadline: instant, close: close === true, options: names },
     now,
@@ -67,7 +67,7 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
     case "not-found":
       return jsonError(404, noAccessMessages(locals.locale).title);
     case "updated": {
-      const board = await getRsvpBoard(api.db, api.access.event.id, now);
+      const board = await getRsvpBoard(api.pg, api.access.event.id, now);
       return board ? jsonResponse(board) : jsonError(404, noAccessMessages(locals.locale).title);
     }
   }

@@ -47,7 +47,7 @@ const view =
     ? {
         eventName: access.event.name,
         apiBase: `/api${guestPath(Astro.params.key ?? "")}`,
-        initial: await getGuestState(db, access.event.id, access.guest, guestModulesOf(access.event.modules)),
+        initial: await getGuestState(db, pg, access.event.id, access.guest, guestModulesOf(access.event.modules)),
         initialQuota: await getGuestAiQuota(db, access.event.id, access.guest.id),
         // event-branding (S-18): the restaurant's and the client's brand, read at page load (logo URLs carry the
         // upload's version; the phone's poll is unchanged).

@@ -116,7 +116,7 @@ vi.mock("@/lib/db", () => ({ getDb: () => dbModule.raw, getPg: () => dbModule.co
 // area here (localDb → localPg): the fixture writes and the reads of an area all go through its client.
 const openCore = localPg; // a. event.ts, access, waiter-api, auth, team
 const openEvents = localPg; // b. events, branding, venue
-const openGuests = localDb; // c. guests, guest links, RSVP, privacy, export
+const openGuests = localPg; // c. guests, guest links, RSVP, privacy, export
 const openSeating = localDb; // d. seating, event waiters
 const openOrders = localDb; // e. orders, drinks, menu
 const openGames = localDb; // f. guesses, questions, quiz, AI topics
@@ -763,9 +763,9 @@ describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
     const phones: Record<string, unknown> = {};
     for (const name of ["Anna Nowak", "Filip Żak"]) {
       const { id, displayName } = guest(name);
-      const state = await getGuestState(guestsDb, eventId, { id, displayName });
+      const state = await getGuestState(gamesDb, guestsDb, eventId, { id, displayName });
       // The 204 path builds the same token from the same reads.
-      expect(state.version).toBe(await getGuestStateVersion(guestsDb, eventId, { id, displayName }));
+      expect(state.version).toBe(await getGuestStateVersion(gamesDb, guestsDb, eventId, { id, displayName }));
       expect(state.version.startsWith(`${published.version}.`)).toBe(true);
       const [, ...tail] = state.version.slice(published.version.length + 1).split(".");
       phones[name] = { ...state, version: ["<seating>", "<hash>", ...tail].join(".") };
@@ -831,7 +831,9 @@ describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
   });
 
   it("c. privacy: the event export (its restaurant embed and every service it composes)", async () => {
-    expect(normalise({ export: await getEventExport(guestsDb, restaurantId, eventId, NOW) })).toMatchSnapshot();
+    expect(
+      normalise({ export: await getEventExport(gamesDb, guestsDb, restaurantId, eventId, NOW) }),
+    ).toMatchSnapshot();
   });
 
   it("d. seating: the board, the latest snapshot and the published versions", async () => {

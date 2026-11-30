@@ -118,7 +118,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
     expect(tv.tables.find((table) => table.name === s.tableNames[1])?.rotation).toBe(270);
     expect(tv.rooms.map((room) => room.name)).toContain(`Sala ${s.tableNames[0].split(" ")[1]}`);
 
-    const state = await getGuestState(db, event.id, { id: s.guestIds[0], displayName: s.guestNames[0] });
+    const state = await getGuestState(db, localPg(), event.id, { id: s.guestIds[0], displayName: s.guestNames[0] });
     expect(state.status).toBe("seated");
     expect(state.drawing?.tables.find((table) => table.name === s.tableNames[1])).toMatchObject({
       shape: "rectangular",

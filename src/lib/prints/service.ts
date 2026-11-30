@@ -15,8 +15,8 @@ import type { RoomPrintSourceDto } from "@/types";
 // the seating board) and — only with `diets` (the staff list) — the diets at the published seats (S-23's diet board).
 // Null for an unknown id or a venue template.
 //
-// own-postgres (phases 2–3): `pg` for the event row, the brand and the venue (ported); `db` (supabase-js) only for the
-// guest list, the working arrangement and the latest snapshot (guests, seating), until those areas are ported.
+// own-postgres (phases 2–3): `pg` for the event row, the brand, the guest list and the venue (ported); `db`
+// (supabase-js) only for the working arrangement and the latest snapshot (seating), until area d.
 
 function fail(action: string, message: string): never {
   throw new Error(`Nie udało się ${action}: ${message}`);
@@ -35,7 +35,7 @@ export async function getRoomPrintSource(
       .then(maybeOne)
       .catch((error: unknown) => fail("odczytać wydarzenia do wydruku", errorMessage(error))),
     getEventBranding(pg, eventId),
-    getGuestList(db, eventId),
+    getGuestList(pg, eventId),
     getVenue(pg, eventId),
     getAssignments(db, eventId),
     getLatestSnapshot(db, eventId),

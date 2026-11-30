@@ -47,8 +47,8 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
   }
 
   async function phoneTokensAgree(name: string): Promise<string> {
-    const state = await getGuestState(db, a.id, guest[name], ALL_GUEST_MODULES);
-    expect(await getGuestStateVersion(db, a.id, guest[name], ALL_GUEST_MODULES)).toBe(state.version);
+    const state = await getGuestState(db, localPg(), a.id, guest[name], ALL_GUEST_MODULES);
+    expect(await getGuestStateVersion(db, localPg(), a.id, guest[name], ALL_GUEST_MODULES)).toBe(state.version);
     return state.version;
   }
 
@@ -62,14 +62,14 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
     db = localDb();
     a = await createTestEvent(db, "quiz A");
     b = await createTestEvent(db, "quiz B");
-    const added = await addGuests(db, a.id, ["Ania Quiz", "Bartek Quiz", "Celina Quiz", "Darek Quiz"]);
+    const added = await addGuests(localPg(), a.id, ["Ania Quiz", "Bartek Quiz", "Celina Quiz", "Darek Quiz"]);
     if (added.status !== "added") {
       throw new Error(added.status);
     }
     for (const row of added.added) {
       guest[row.displayName.split(" ")[0]] = { id: row.id, displayName: row.displayName };
     }
-    const other = await addGuests(db, b.id, ["Obcy Quiz"]);
+    const other = await addGuests(localPg(), b.id, ["Obcy Quiz"]);
     if (other.status !== "added") {
       throw new Error(other.status);
     }
@@ -93,7 +93,7 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
     expect(on).toBe(off);
     expect(on.split(".")).toHaveLength(3);
     expect((await getTvScreen(db, a.id, true, false)).quiz).toBeNull();
-    const quizOff = await getGuestState(db, a.id, guest.Ania, { ...ALL_GUEST_MODULES, pubQuiz: false });
+    const quizOff = await getGuestState(db, localPg(), a.id, guest.Ania, { ...ALL_GUEST_MODULES, pubQuiz: false });
     expect(quizOff.quiz).toBeNull();
   });
 
@@ -237,7 +237,7 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
   });
 
   it("takes a deleted guest's answers and score with them", async () => {
-    expect((await deleteGuest(db, a.id, guest.Darek.id)).status).toBe("deleted");
+    expect((await deleteGuest(localPg(), a.id, guest.Darek.id)).status).toBe("deleted");
     const tv = await getTvQuiz(db, a.id);
     expect(tv?.quiz.results?.players).toBe(3);
     expect(JSON.stringify(tv)).not.toContain("Darek");
@@ -309,7 +309,7 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
       for (const phase of ["question", "results"] as const) {
         const event = await createTestEvent(db, `quiz delete ${phase}`);
         events.push(event);
-        const added = await addGuests(db, event.id, ["Ola Usuń", "Piotr Usuń"]);
+        const added = await addGuests(localPg(), event.id, ["Ola Usuń", "Piotr Usuń"]);
         if (added.status !== "added") {
           throw new Error(added.status);
         }

@@ -24,11 +24,11 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
   it("holds 150 guests, 60 tables with 30-seat ones, publishes them and stores place 150", async () => {
     const eventId = event?.id ?? 0;
     const names = Array.from({ length: MAX_GUESTS }, (_, index) => `Skala ${String(index + 1)}`);
-    const added = await addGuests(db, eventId, names);
+    const added = await addGuests(localPg(), eventId, names);
     expect(added.status).toBe("added");
     const guests = added.status === "added" ? added.added : [];
     expect(guests).toHaveLength(150);
-    expect(await addGuests(db, eventId, ["Skala nadmiarowy"])).toEqual({
+    expect(await addGuests(localPg(), eventId, ["Skala nadmiarowy"])).toEqual({
       status: "too-many",
       limit: 150,
       existing: 150,

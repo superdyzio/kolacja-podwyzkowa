@@ -1,6 +1,6 @@
 import { generateAccessKey } from "@/lib/access/keys";
 import { dietBoard } from "@/lib/diets/board";
-import { getGuestList } from "@/lib/guests/service";
+import { getGuestListOverSupabase } from "@/lib/guests/legacy-supabase";
 import { toTvSeating } from "@/lib/seating/published";
 import { getLatestSnapshot, getPlanVersion } from "@/lib/seating/service";
 import type { DbClient } from "@/lib/supabase-client";
@@ -25,9 +25,9 @@ import { placeOrders, type PlacementSource } from "./placement";
 import { organizerPrepList } from "./prep";
 import { toRestaurantView } from "./restaurant";
 import { MAX_ORDER_ITEMS, orderTotals } from "./rules";
-import { getAvailableMenu } from "@/lib/menu/service";
+import { getAvailableMenuOverSupabase } from "@/lib/menu/legacy-supabase";
 import { kitchenRsvpOf } from "@/lib/rsvp/rules";
-import { readKitchenRsvp } from "@/lib/rsvp/service";
+import { readKitchenRsvpOverSupabase } from "@/lib/rsvp/legacy-supabase";
 import { isMenuCourse, orderMenu } from "@/lib/menu/rules";
 import { eventPriceOf } from "./prices";
 
@@ -143,11 +143,11 @@ export function toOrderBoard(
 export async function getOrderBoard(db: DbClient, eventId: number): Promise<OrderBoardDto> {
   const [items, guestList, venue, snapshot, drinks, available] = await Promise.all([
     getOrderItems(db, eventId),
-    getGuestList(db, eventId),
+    getGuestListOverSupabase(db, eventId),
     getVenueOverSupabase(db, eventId),
     getLatestSnapshot(db, eventId),
     getDrinkItems(db, eventId),
-    getAvailableMenu(db, eventId),
+    getAvailableMenuOverSupabase(db, eventId),
   ]);
   return toOrderBoard(items, guestList, venue, snapshot, drinks, available);
 }
@@ -157,11 +157,11 @@ export async function getOrderBoard(db: DbClient, eventId: number): Promise<Orde
 export async function getRestaurantView(db: DbClient, eventId: number): Promise<RestaurantViewDto> {
   const [items, guestList, venue, snapshot, planVersion, rsvpRows] = await Promise.all([
     getOrderItems(db, eventId),
-    getGuestList(db, eventId),
+    getGuestListOverSupabase(db, eventId),
     getVenueOverSupabase(db, eventId),
     getLatestSnapshot(db, eventId),
     getPlanVersion(db, eventId),
-    readKitchenRsvp(db, eventId),
+    readKitchenRsvpOverSupabase(db, eventId),
   ]);
   return toRestaurantView(
     items,

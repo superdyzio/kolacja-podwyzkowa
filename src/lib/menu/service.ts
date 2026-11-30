@@ -1,3 +1,5 @@
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage, maybeOne } from "@/lib/sql";
 import type { DbClient } from "@/lib/supabase-client";
 import type { EventMenuDto, EventMenuMode, MenuCatalogDto, MenuItemDto } from "@/types";
 import {
@@ -13,15 +15,17 @@ import {
 // catalog query is filtered by the restaurant id the guard opened and every event query by the event id (and its
 // restaurant), so another restaurant's item is exactly an unknown one. Supabase errors always throw; expected outcomes
 // come back as status unions. Inputs are already validated (rules.ts).
+//
+// own-postgres (phases 2–3): the reads (catalog, the event's menu, what it offers) run on postgres.js, ported with the
+// RSVP (area c) that calls them; the writes stay on supabase-js until area e.
 
 const UNIQUE_VIOLATION = "23505";
-const ITEM_COLUMNS = "id, name, course, price_grosze";
 
 function fail(action: string, message: string): never {
   throw new Error(`Nie udało się ${action}: ${message}`);
 }
 
-interface ItemRow {
+export interface ItemRow {
   id: number;
   name: string;
   course: string;
@@ -37,15 +41,19 @@ function toItem(row: ItemRow): MenuItemDto {
   };
 }
 
-async function catalogItems(db: DbClient, restaurantId: number): Promise<MenuItemDto[]> {
-  const { data, error } = await db.from("menu_item").select(ITEM_COLUMNS).eq("restaurant_id", restaurantId);
-  if (error) {
-    fail("odczytać menu lokalu", error.message);
-  }
-  return data.map(toItem).sort((a, b) => compareMenuItems(a, b) || a.id - b.id);
+// The catalog rows → items in menu order (shared with the temporary supabase reader, legacy-supabase.ts).
+export function toCatalogItems(rows: readonly ItemRow[]): MenuItemDto[] {
+  return rows.map(toItem).sort((a, b) => compareMenuItems(a, b) || a.id - b.id);
 }
 
-export async function getMenuCatalog(db: DbClient, restaurantId: number): Promise<MenuCatalogDto> {
+async function catalogItems(db: PgClient, restaurantId: number): Promise<MenuItemDto[]> {
+  const data = await db<ItemRow[]>`
+    select id, name, course, price_grosze from public.menu_item where restaurant_id = ${restaurantId}
+  `.catch((error: unknown) => fail("odczytać menu lokalu", errorMessage(error)));
+  return toCatalogItems(data);
+}
+
+export async function getMenuCatalog(db: PgClient, restaurantId: number): Promise<MenuCatalogDto> {
   return { restaurantId, items: await catalogItems(db, restaurantId) };
 }
 
@@ -133,16 +141,12 @@ interface EventMenuSource {
 }
 
 // The event's mode, its restaurant's catalog and the reduced menu's items; null for an unknown event or a template.
-async function eventMenuSource(db: DbClient, eventId: number): Promise<EventMenuSource | null> {
-  const { data: event, error } = await db
-    .from("event")
-    .select("restaurant_id, menu_mode")
-    .eq("id", eventId)
-    .eq("is_template", false)
-    .maybeSingle();
-  if (error) {
-    fail("odczytać menu wydarzenia", error.message);
-  }
+async function eventMenuSource(db: PgClient, eventId: number): Promise<EventMenuSource | null> {
+  const event = await db<{ restaurant_id: number; menu_mode: string }[]>`
+    select restaurant_id, menu_mode from public.event where id = ${eventId} and is_template = false
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczytać menu wydarzenia", errorMessage(error)));
   if (!event) {
     return null;
   }
@@ -157,32 +161,28 @@ async function eventMenuSource(db: DbClient, eventId: number): Promise<EventMenu
   return { restaurantId: event.restaurant_id, mode, catalog, chosen };
 }
 
-async function chosenItems(db: DbClient, eventId: number): Promise<Set<number>> {
-  const { data, error } = await db.from("event_menu_item").select("menu_item_id").eq("event_id", eventId);
-  if (error) {
-    fail("odczytać menu wydarzenia", error.message);
-  }
+async function chosenItems(db: PgClient, eventId: number): Promise<Set<number>> {
+  const data = await db<{ menu_item_id: number }[]>`
+    select menu_item_id from public.event_menu_item where event_id = ${eventId}
+  `.catch((error: unknown) => fail("odczytać menu wydarzenia", errorMessage(error)));
   return new Set(data.map((row) => row.menu_item_id));
 }
 
 // What the event offers right now (empty = free text): the order routes' gate and the order board's menu.
-export async function getAvailableMenu(db: DbClient, eventId: number): Promise<MenuItemDto[]> {
+export async function getAvailableMenu(db: PgClient, eventId: number): Promise<MenuItemDto[]> {
   const source = await eventMenuSource(db, eventId);
   return source ? availableItems(source.mode, source.catalog, source.chosen) : [];
 }
 
 // „Menu wydarzenia” in the panel: the mode and every catalog item with whether the event offers it.
-export async function getEventMenu(db: DbClient, restaurantId: number, eventId: number): Promise<EventMenuDto | null> {
-  const { data: event, error } = await db
-    .from("event")
-    .select("menu_mode")
-    .eq("id", eventId)
-    .eq("restaurant_id", restaurantId)
-    .eq("is_template", false)
-    .maybeSingle();
-  if (error) {
-    fail("odczytać menu wydarzenia", error.message);
-  }
+export async function getEventMenu(db: PgClient, restaurantId: number, eventId: number): Promise<EventMenuDto | null> {
+  const event = await db<{ menu_mode: string }[]>`
+    select menu_mode
+      from public.event
+      where id = ${eventId} and restaurant_id = ${restaurantId} and is_template = false
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczytać menu wydarzenia", errorMessage(error)));
   if (!event) {
     return null;
   }

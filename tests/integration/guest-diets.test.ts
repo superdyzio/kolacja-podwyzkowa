@@ -43,7 +43,7 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
   });
 
   it("gives existing guests no diet and refuses unknown tags and long notes in the DB", async () => {
-    const list = await getGuestList(db, eventA.id);
+    const list = await getGuestList(localPg(), eventA.id);
     expect(list.guests.every((guest) => guest.diets.length === 0 && guest.dietNote === null)).toBe(true);
     const unknown = await db
       .from("guest")
@@ -58,20 +58,20 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
   });
 
   it("adds guests with diets all-or-nothing", async () => {
-    const before = (await getGuestList(db, eventA.id)).guests.length;
-    const refused = await addGuests(db, eventA.id, [
+    const before = (await getGuestList(localPg(), eventA.id)).guests.length;
+    const refused = await addGuests(localPg(), eventA.id, [
       { name: `Nowa ${tag}`, diets: ["vegan"] },
       { name: `G1 ${tag}`, diets: [] },
     ]);
     expect(refused.status).toBe("duplicates");
-    expect((await getGuestList(db, eventA.id)).guests).toHaveLength(before);
+    expect((await getGuestList(localPg(), eventA.id)).guests).toHaveLength(before);
 
-    const added = await addGuests(db, eventA.id, [
+    const added = await addGuests(localPg(), eventA.id, [
       { name: `Wega ${tag}`, diets: ["no-pork", "vegan", "vegan"], dietNote: "  bez  cebuli " },
       `Zwykły ${tag}`,
     ]);
     expect(added.status).toBe("added");
-    const list = await getGuestList(db, eventA.id);
+    const list = await getGuestList(localPg(), eventA.id);
     const wega = list.guests.find((guest) => guest.displayName === `Wega ${tag}`);
     expect(wega).toMatchObject({ diets: ["vegan", "no-pork"], dietNote: "bez cebuli" });
     expect(list.guests.find((guest) => guest.displayName === `Zwykły ${tag}`)).toMatchObject({
@@ -82,17 +82,20 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
 
   it("edits a diet; another event's id is unknown; a long note is refused", async () => {
     const [g1] = seating.guestIds;
-    const updated = await updateGuest(db, eventA.id, g1, { diets: ["nut-allergy", "vegetarian"], dietNote: NOTE });
+    const updated = await updateGuest(localPg(), eventA.id, g1, {
+      diets: ["nut-allergy", "vegetarian"],
+      dietNote: NOTE,
+    });
     expect(updated).toMatchObject({
       status: "updated",
       guest: { diets: ["vegetarian", "nut-allergy"], dietNote: NOTE },
     });
-    expect(await updateGuest(db, eventB.id, g1, { diets: ["vegan"] })).toEqual({ status: "not-found" });
-    expect(await updateGuest(db, eventA.id, g1, { dietNote: "x".repeat(121) })).toEqual({
+    expect(await updateGuest(localPg(), eventB.id, g1, { diets: ["vegan"] })).toEqual({ status: "not-found" });
+    expect(await updateGuest(localPg(), eventA.id, g1, { dietNote: "x".repeat(121) })).toEqual({
       status: "invalid",
       reason: "note-too-long",
     });
-    const cleared = await updateGuest(db, eventA.id, seating.guestIds[2], { diets: [], dietNote: "   " });
+    const cleared = await updateGuest(localPg(), eventA.id, seating.guestIds[2], { diets: [], dietNote: "   " });
     expect(cleared).toMatchObject({ status: "updated", guest: { diets: [], dietNote: null } });
   });
 
@@ -122,7 +125,7 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
     expect(board.diets).toEqual(view.diets);
 
     // A diet-only change is a new tablet version (the 204 path must notice it).
-    await updateGuest(db, eventA.id, g2, { diets: ["halal"] });
+    await updateGuest(localPg(), eventA.id, g2, { diets: ["halal"] });
     const after = await getRestaurantView(db, eventA.id);
     expect(after.version).not.toBe(view.version);
     expect(after.diets.tables[0]?.seats.map((seat) => seat.guestName)).toEqual([`G1 ${tag}`, `G2 ${tag}`]);
@@ -132,7 +135,7 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
       [g1, `G1 ${tag}`],
       [g2, `G2 ${tag}`],
     ] as const) {
-      const state = JSON.stringify(await getGuestState(db, eventA.id, { id, displayName: name }));
+      const state = JSON.stringify(await getGuestState(db, localPg(), eventA.id, { id, displayName: name }));
       expect(state).toContain(`T1 ${tag}`);
       expect(state).not.toMatch(/vegetarian|nut-allergy|halal|diet/);
       expect(state).not.toContain(NOTE);
@@ -145,11 +148,11 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
 
   it("keeps an absent guest out of the counts", async () => {
     const [g1] = seating.guestIds;
-    await updateGuest(db, eventA.id, g1, { isAbsent: true });
+    await updateGuest(localPg(), eventA.id, g1, { isAbsent: true });
     const view = await getRestaurantView(db, eventA.id);
     expect(view.diets.counts.find((count) => count.tag === "nut-allergy")).toBeUndefined();
     expect(view.diets.tables[0]?.seats.map((seat) => seat.guestName)).toEqual([`G2 ${tag}`]);
-    await updateGuest(db, eventA.id, g1, { isAbsent: false });
+    await updateGuest(localPg(), eventA.id, g1, { isAbsent: false });
   });
 
   it("loses the diets with the guests in the reset", async () => {

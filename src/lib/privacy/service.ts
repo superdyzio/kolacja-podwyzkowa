@@ -1,6 +1,5 @@
 import type { PgClient } from "@/lib/postgres-client";
-import { errorMessage, rpcRows, rpcValue } from "@/lib/sql";
-import type { DbClient } from "@/lib/supabase-client";
+import { errorMessage, maybeOne, rpcRows, rpcValue } from "@/lib/sql";
 import type {
   EventRetentionDto,
   PurgeResultDto,
@@ -153,15 +152,12 @@ export async function sweepGuestRetention(db: PgClient, now: Date): Promise<Purg
 }
 
 // The restaurant's term (null = unknown restaurant).
-export async function getRestaurantRetention(db: DbClient, restaurantId: number): Promise<RetentionSettingsDto | null> {
-  const { data, error } = await db
-    .from("restaurant")
-    .select("id, guest_retention_days")
-    .eq("id", restaurantId)
-    .maybeSingle();
-  if (error) {
-    fail("odczytać czasu przechowywania danych gości", error.message);
-  }
+export async function getRestaurantRetention(db: PgClient, restaurantId: number): Promise<RetentionSettingsDto | null> {
+  const data = await db<{ id: number; guest_retention_days: number }[]>`
+    select id, guest_retention_days from public.restaurant where id = ${restaurantId}
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczytać czasu przechowywania danych gości", errorMessage(error)));
   if (!data) {
     return null;
   }
@@ -174,18 +170,13 @@ export async function getRestaurantRetention(db: DbClient, restaurantId: number)
 }
 
 export async function setRestaurantRetention(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   days: number,
 ): Promise<"updated" | "not-found"> {
-  const { data, error } = await db
-    .from("restaurant")
-    .update({ guest_retention_days: days })
-    .eq("id", restaurantId)
-    .select("id");
-  if (error) {
-    fail("zapisać czasu przechowywania danych gości", error.message);
-  }
+  const data = await db`
+    update public.restaurant set guest_retention_days = ${days} where id = ${restaurantId} returning id
+  `.catch((error: unknown) => fail("zapisać czasu przechowywania danych gości", errorMessage(error)));
   return data.length > 0 ? "updated" : "not-found";
 }
 
@@ -193,7 +184,7 @@ export async function setRestaurantRetention(
 // — the events (no templates) still holding guest data that `days` puts past their term while the current term keeps
 // them (DB retention_change_preview, the purge's own rule). null = unknown restaurant. Reads only.
 export async function previewRetentionChange(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   days: number,
   now: Date,
@@ -202,15 +193,12 @@ export async function previewRetentionChange(
   if (!settings) {
     return null;
   }
-  const { data, error } = await db.rpc("retention_change_preview", {
+  const data = await rpcRows<{ events: number; latest_event_date: string | null }>(db, "retention_change_preview", {
     p_restaurant_id: restaurantId,
     p_days: days,
     p_now: now.toISOString(),
-  });
-  if (error) {
-    fail("sprawdzić skutków nowego terminu", error.message);
-  }
-  const row = data[0] as { events: number; latest_event_date: string | null } | undefined;
+  }).catch((error: unknown) => fail("sprawdzić skutków nowego terminu", errorMessage(error)));
+  const row = data.at(0);
   const events = row?.events ?? 0;
   return {
     restaurantId,
@@ -222,20 +210,19 @@ export async function previewRetentionChange(
 }
 
 // One event's term as its pages show it (null = unknown id or a venue template).
-export async function getEventRetention(db: DbClient, eventId: number): Promise<EventRetentionDto | null> {
-  const { data, error } = await db
-    .from("event")
-    .select("event_date, guest_data_purged_at, restaurant(guest_retention_days)")
-    .eq("id", eventId)
-    .eq("is_template", false)
-    .maybeSingle();
-  if (error) {
-    fail("odczytać terminu usunięcia danych gości", error.message);
-  }
+export async function getEventRetention(db: PgClient, eventId: number): Promise<EventRetentionDto | null> {
+  const data = await db<{ event_date: string; guest_data_purged_at: string | null; guest_retention_days: number }[]>`
+    select e.event_date, e.guest_data_purged_at, r.guest_retention_days
+      from public.event e
+      join public.restaurant r on r.id = e.restaurant_id
+      where e.id = ${eventId} and e.is_template = false
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczytać terminu usunięcia danych gości", errorMessage(error)));
   if (!data) {
     return null;
   }
-  const retentionDays = data.restaurant.guest_retention_days;
+  const retentionDays = data.guest_retention_days;
   return {
     eventDate: data.event_date,
     retentionDays,
@@ -256,7 +243,7 @@ export interface DatePurgeWarning {
 // term and the event still holds guest data; null otherwise (also for an unknown id or a template). Creating events
 // with old dates, adding guests to old events and the term setting are not affected.
 export async function dateChangePurgesGuestData(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   date: string,
   now: Date,
@@ -265,10 +252,9 @@ export async function dateChangePurgesGuestData(
   if (!retention || retention.eventDate === date || !isGuestDataExpired(date, retention.retentionDays, now)) {
     return null;
   }
-  const { data, error } = await db.rpc("event_has_guest_data", { p_event_id: eventId });
-  if (error) {
-    fail("sprawdzić danych gości", error.message);
-  }
+  const data = await rpcValue<boolean | null>(db, "event_has_guest_data", { p_event_id: eventId }).catch(
+    (error: unknown) => fail("sprawdzić danych gości", errorMessage(error)),
+  );
   return data
     ? { deleteAfter: guestDataDeleteAfter(date, retention.retentionDays), retentionDays: retention.retentionDays }
     : null;

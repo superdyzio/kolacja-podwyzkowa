@@ -23,7 +23,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  return jsonResponse(await getMenuCatalog(api.db, api.restaurant.id));
+  return jsonResponse(await getMenuCatalog(api.pg, api.restaurant.id));
 };
 
 export const POST: APIRoute = async ({ request, locals, params }) => {
@@ -47,6 +47,6 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
     case "too-many":
       return jsonError(409, t.tooMany(MAX_MENU_ITEMS));
     case "added":
-      return jsonResponse(await getMenuCatalog(api.db, api.restaurant.id), 201);
+      return jsonResponse(await getMenuCatalog(api.pg, api.restaurant.id), 201);
   }
 };

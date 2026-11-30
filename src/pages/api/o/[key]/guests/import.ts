@@ -39,7 +39,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
   const messages = guestsMessages(locals.locale);
   const eventId = api.access.event.id;
 
-  const list = await getGuestList(api.db, eventId);
+  const list = await getGuestList(api.pg, eventId);
   const checked = checkImportAgainstList(
     parseGuestImport(body.data.text),
     list.guests.map((guest) => guest.displayName),
@@ -53,7 +53,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
   }
 
   const result = await addGuests(
-    api.db,
+    api.pg,
     eventId,
     checked.rows.map((row) => ({ name: row.name, diets: row.diets, dietNote: row.note })),
   );
@@ -65,6 +65,6 @@ export const POST: APIRoute = async ({ locals, request }) => {
     case "too-many":
       return jsonError(400, messages.tooMany(MAX_GUESTS, result.existing));
     case "added":
-      return jsonResponse({ added: result.added.length, ...(await getGuestList(api.db, eventId)) }, 201);
+      return jsonResponse({ added: result.added.length, ...(await getGuestList(api.pg, eventId)) }, 201);
   }
 };

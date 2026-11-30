@@ -68,7 +68,7 @@ export const PATCH: APIRoute = async ({ request, locals, params }) => {
     return jsonError(400, eventInputProblemText(input.problem, locals.locale));
   }
   if (input.value.date !== undefined) {
-    const warning = await dateChangePurgesGuestData(api.db, api.event.id, input.value.date, new Date());
+    const warning = await dateChangePurgesGuestData(api.pg, api.event.id, input.value.date, new Date());
     if (warning) {
       const text = privacyMessages(locals.locale).dateWouldPurge(
         formatEventDate(warning.deleteAfter, locals.locale),

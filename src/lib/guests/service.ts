@@ -1,6 +1,7 @@
 import type { Database } from "@/db/database.types";
 import { normalizeDiets, parseDietNote, type DietTag } from "@/lib/diets/rules";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage, maybeOne, rpcValue, sqlState } from "@/lib/sql";
 import type { GuestDto, GuestGroupDto, GuestListDto, GuestRow } from "@/types";
 import {
   displayNameKey,
@@ -12,17 +13,16 @@ import {
 
 // Guest list, inseparable groups and absences (PRD FR-001..FR-003) of one event. Functions take the client and the
 // event id as parameters (no `astro:*`), so they are tested against the local DB; every read and write is limited to
-// that event, so another event's ids behave like unknown ones (multi-tenant-events). Supabase errors always throw;
-// expected outcomes (not found, duplicate name, group rules) come back as status unions.
+// that event, so another event's ids behave like unknown ones (multi-tenant-events). DB errors always throw; expected
+// outcomes (not found, duplicate name, group rules) come back as status unions.
 //
 // Group rules live in the database: create_guest_group() creates a group of 2–5 ungrouped guests atomically, and a
 // trigger dissolves any group that drops below 2 members (e.g. when a member is deleted).
 
 const UNIQUE_VIOLATION = "23505";
 // guest-import-diets (S-23): the diet columns are health data — read here for the organizer's list only (never logged).
-const GUEST_COLUMNS = "id, display_name, is_absent, group_id, diets, diet_note";
 
-type GuestColumns = Pick<GuestRow, "id" | "display_name" | "is_absent" | "group_id" | "diets" | "diet_note">;
+export type GuestColumns = Pick<GuestRow, "id" | "display_name" | "is_absent" | "group_id" | "diets" | "diet_note">;
 type GuestUpdate = Database["public"]["Tables"]["guest"]["Update"];
 
 const polishCollator = new Intl.Collator("pl");
@@ -83,12 +83,16 @@ function fail(action: string, message: string): never {
 }
 
 // Guests in Polish alphabetical order; groups derived from the members' group_id, ordered by their first member.
-export async function getGuestList(db: DbClient, eventId: number): Promise<GuestListDto> {
-  const { data, error } = await db.from("guest").select(GUEST_COLUMNS).eq("event_id", eventId);
-  if (error) {
-    fail("odczytać listy gości", error.message);
-  }
-  const guests = data.map(toGuestDto).sort(compareGuests);
+export async function getGuestList(db: PgClient, eventId: number): Promise<GuestListDto> {
+  const data = await db<GuestColumns[]>`
+    select id, display_name, is_absent, group_id, diets, diet_note from public.guest where event_id = ${eventId}
+  `.catch((error: unknown) => fail("odczytać listy gości", errorMessage(error)));
+  return toGuestList(data);
+}
+
+// The guest rows of one event → the list (shared with the temporary supabase reader, legacy-supabase.ts).
+export function toGuestList(rows: readonly GuestColumns[]): GuestListDto {
+  const guests = rows.map(toGuestDto).sort(compareGuests);
 
   const membersByGroup = new Map<number, number[]>();
   for (const guest of guests) {
@@ -118,18 +122,17 @@ function findDuplicates(names: readonly string[], existingNames: readonly string
   return duplicates;
 }
 
-async function readAllNames(db: DbClient, eventId: number): Promise<string[]> {
-  const { data, error } = await db.from("guest").select("display_name").eq("event_id", eventId);
-  if (error) {
-    fail("odczytać listy gości", error.message);
-  }
+async function readAllNames(db: PgClient, eventId: number): Promise<string[]> {
+  const data = await db<{ display_name: string }[]>`
+    select display_name from public.guest where event_id = ${eventId}
+  `.catch((error: unknown) => fail("odczytać listy gości", errorMessage(error)));
   return data.map((row) => row.display_name);
 }
 
 // Adds guests all-or-nothing (one insert). Expects names already parsed (parseGuestList / parseGuestImport); an invalid
 // name or note is a caller bug.
 export async function addGuests(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   guests: readonly (string | NewGuestInput)[],
 ): Promise<AddGuestsResult> {
@@ -156,34 +159,35 @@ export async function addGuests(
     return { status: "too-many", limit: MAX_GUESTS, existing: existingNames.length };
   }
 
-  const { data, error } = await db
-    .from("guest")
-    .insert(
-      normalized.map((display_name, index) => {
-        const note = notes[index];
-        return {
-          event_id: eventId,
-          display_name,
-          diets: normalizeDiets(inputs[index].diets ?? []),
-          diet_note: note.ok ? note.note : null,
-        };
-      }),
-    )
-    .select(GUEST_COLUMNS);
-  if (error) {
+  const rows = normalized.map((display_name, index) => {
+    const note = notes[index];
+    return {
+      event_id: eventId,
+      display_name,
+      diets: normalizeDiets(inputs[index].diets ?? []),
+      diet_note: note.ok ? note.note : null,
+    };
+  });
+  const data = await db<GuestColumns[]>`
+    insert into public.guest ${db(rows, "event_id", "display_name", "diets", "diet_note")}
+    returning id, display_name, is_absent, group_id, diets, diet_note
+  `.catch((error: unknown) => {
     // Someone added the same name in the meantime: the unique index is the backstop.
-    if (error.code === UNIQUE_VIOLATION) {
-      const raced = findDuplicates(normalized, await readAllNames(db, eventId));
-      return { status: "duplicates", names: raced.length > 0 ? raced : normalized };
+    if (sqlState(error) === UNIQUE_VIOLATION) {
+      return { status: "raced" } as const;
     }
-    fail("dodać gości", error.message);
+    fail("dodać gości", errorMessage(error));
+  });
+  if ("status" in data) {
+    const raced = findDuplicates(normalized, await readAllNames(db, eventId));
+    return { status: "duplicates", names: raced.length > 0 ? raced : normalized };
   }
   return { status: "added", added: data.map(toGuestDto).sort(compareGuests) };
 }
 
 // Renames, marks a guest absent/present and/or sets their diet (S-23). Group membership is never changed here.
 export async function updateGuest(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   id: number,
   patch: GuestPatch,
@@ -213,14 +217,24 @@ export async function updateGuest(
 
   const query =
     Object.keys(update).length > 0
-      ? db.from("guest").update(update).eq("id", id).eq("event_id", eventId).select(GUEST_COLUMNS).maybeSingle()
-      : db.from("guest").select(GUEST_COLUMNS).eq("id", id).eq("event_id", eventId).maybeSingle();
-  const { data, error } = await query;
-  if (error) {
-    if (error.code === UNIQUE_VIOLATION) {
-      return { status: "duplicate" };
+      ? db<GuestColumns[]>`
+          update public.guest set ${db(update)}
+            where id = ${id} and event_id = ${eventId}
+            returning id, display_name, is_absent, group_id, diets, diet_note
+        `
+      : db<GuestColumns[]>`
+          select id, display_name, is_absent, group_id, diets, diet_note
+            from public.guest
+            where id = ${id} and event_id = ${eventId}
+        `;
+  const data = await query.then(maybeOne).catch((error: unknown) => {
+    if (sqlState(error) === UNIQUE_VIOLATION) {
+      return { status: "duplicate" } as const;
     }
-    fail("zmienić gościa", error.message);
+    fail("zmienić gościa", errorMessage(error));
+  });
+  if (data && "status" in data) {
+    return data;
   }
   return data ? { status: "updated", guest: toGuestDto(data) } : { status: "not-found" };
 }
@@ -229,11 +243,10 @@ export async function updateGuest(
 // every published snapshot and the TV (guest-erasure). Through the DB function delete_guest, which takes the event's
 // seating lock (3003, event) before the guest row — the order of the reset and the retention purge, so a delete during
 // a reset queues instead of deadlocking (review2-fixes). Another event's guest or an unknown id → not-found.
-export async function deleteGuest(db: DbClient, eventId: number, id: number): Promise<DeleteGuestResult> {
-  const { data, error } = await db.rpc("delete_guest", { p_event_id: eventId, p_guest_id: id });
-  if (error) {
-    fail("usunąć gościa", error.message);
-  }
+export async function deleteGuest(db: PgClient, eventId: number, id: number): Promise<DeleteGuestResult> {
+  const data = await rpcValue<boolean | null>(db, "delete_guest", { p_event_id: eventId, p_guest_id: id }).catch(
+    (error: unknown) => fail("usunąć gościa", errorMessage(error)),
+  );
   return data ? { status: "deleted" } : { status: "not-found" };
 }
 
@@ -245,26 +258,28 @@ const GROUP_ERRORS: Record<string, CreateGroupResult> = {
 
 // Creates an inseparable group of 2–5 existing guests who are not in a group yet (repeated ids count once).
 export async function createGroup(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   guestIds: readonly number[],
 ): Promise<CreateGroupResult> {
-  const { data, error } = await db.rpc("create_guest_group", { p_event_id: eventId, p_guest_ids: [...guestIds] });
-  if (error) {
-    const known = Object.hasOwn(GROUP_ERRORS, error.message) ? GROUP_ERRORS[error.message] : undefined;
+  let data: number;
+  try {
+    data = await rpcValue<number>(db, "create_guest_group", { p_event_id: eventId, p_guest_ids: [...guestIds] });
+  } catch (error) {
+    const message = errorMessage(error);
+    const known = Object.hasOwn(GROUP_ERRORS, message) ? GROUP_ERRORS[message] : undefined;
     if (known) {
       return known;
     }
-    fail("utworzyć grupy", error.message);
+    fail("utworzyć grupy", message);
   }
   return { status: "created", groupId: data };
 }
 
 // Dissolves a group: its members stay on the list without a group.
-export async function dissolveGroup(db: DbClient, eventId: number, groupId: number): Promise<DissolveGroupResult> {
-  const { data, error } = await db.from("guest_group").delete().eq("id", groupId).eq("event_id", eventId).select("id");
-  if (error) {
-    fail("rozwiązać grupy", error.message);
-  }
+export async function dissolveGroup(db: PgClient, eventId: number, groupId: number): Promise<DissolveGroupResult> {
+  const data = await db`
+    delete from public.guest_group where id = ${groupId} and event_id = ${eventId} returning id
+  `.catch((error: unknown) => fail("rozwiązać grupy", errorMessage(error)));
   return data.length > 0 ? { status: "dissolved" } : { status: "not-found" };
 }

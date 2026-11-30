@@ -141,7 +141,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
     );
     const [a, b, c] = seating.guestIds;
     const [round] = seating.tableIds;
-    expect((await createGroup(db, event.id, [a, b])).status).toBe("created");
+    expect((await createGroup(localPg(), event.id, [a, b])).status).toBe("created");
     for (const [index, guestId] of [a, b, c].entries()) {
       expect((await seatGuest(db, event.id, guestId, round, index + 1)).status).toBe("seated");
     }
@@ -158,7 +158,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
     if (error) {
       throw new Error(error.message);
     }
-    await setGuestAccess(db, event.id, true);
+    await setGuestAccess(localPg(), event.id, true);
     const [, rectangular] = seating.tableIds;
     const orders = await db.from("order_item").insert([
       { event_id: event.id, name: `Schabowy ${tag}`, quantity: 1, unit_price_grosze: 4_900, guest_id: a },
@@ -175,13 +175,13 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
     }
     expect((await addQuestions(db, event.id, "generyczne", [`Czy reset ${tag} działa?`])).status).toBe("added");
     const deadline = new Date(Date.now() + 86_400_000).toISOString();
-    expect((await updateRsvpSettings(db, event.id, { options: [RSVP_DISH], deadline }, new Date())).status).toBe(
+    expect((await updateRsvpSettings(localPg(), event.id, { options: [RSVP_DISH], deadline }, new Date())).status).toBe(
       "updated",
     );
     // Guest a comes with the soup; guest f (not seated) says „no” and so is absent.
     const absentGuest = seating.guestIds[5];
-    expect((await saveRsvpByOrganizer(db, event.id, a, true, RSVP_DISH)).status).toBe("saved");
-    expect((await saveRsvpByOrganizer(db, event.id, absentGuest, false, null)).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localPg(), event.id, a, true, RSVP_DISH)).status).toBe("saved");
+    expect((await saveRsvpByOrganizer(localPg(), event.id, absentGuest, false, null)).status).toBe("saved");
     expect(await counts()).toEqual(SEEDED);
   }
 
@@ -279,7 +279,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
 
     it("rsvp: the answers, the dish options and the deadline go; attendance (absences) and everything else stay", async () => {
       await seed();
-      const absentBefore = (await getGuestList(db, event.id)).guests.filter((guest) => guest.isAbsent).length;
+      const absentBefore = (await getGuestList(localPg(), event.id)).guests.filter((guest) => guest.isAbsent).length;
       expect(absentBefore).toBe(1);
       const result = await reset(["rsvp"]);
       expect(result.parts).toEqual(["rsvp"]);
@@ -287,7 +287,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
         "Potwierdzenia: usunięto 2 odpowiedzi, 1 danie do wyboru i termin; potwierdzenia wyłączone, nieobecności zostają.",
       ]);
       expect(await counts()).toEqual({ ...SEEDED, rsvpAnswers: 0, rsvpOptions: 0, rsvpDeadlineSet: false });
-      const board = await getRsvpBoard(db, event.id, new Date());
+      const board = await getRsvpBoard(localPg(), event.id, new Date());
       expect(board?.deadline).toBeNull();
       expect(board?.open).toBe(false);
       expect(board?.options).toEqual([]);
@@ -295,7 +295,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
         expect.objectContaining({ attending: false, dish: null, byOrganizer: true, answeredAt: null }),
       ]);
       // The absent guest stays absent (now „not coming”, marked by the organizer); nobody else changed.
-      expect((await getGuestList(db, event.id)).guests.filter((guest) => guest.isAbsent).length).toBe(1);
+      expect((await getGuestList(localPg(), event.id)).guests.filter((guest) => guest.isAbsent).length).toBe(1);
       expect(board?.counts).toMatchObject({ coming: 0, notComing: 1, noAnswer: 5 });
     });
 

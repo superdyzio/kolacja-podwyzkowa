@@ -6,7 +6,7 @@ import { OfflineSync } from "@/components/offline/OfflineSync";
 import { GuestLinksManager } from "@/components/guest-links/GuestLinksManager";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, organizerPath } from "@/lib/access";
-import { getDb } from "@/lib/db";
+import { getPg } from "@/lib/db";
 import { getGuestLinks, guestLinksMessages } from "@/lib/guest-links";
 
 // Organizer guest links page (S-05, FR-011, FR-012): the guest-access switch and every guest's personal link (copy,
@@ -15,7 +15,7 @@ import { getGuestLinks, guestLinksMessages } from "@/lib/guest-links";
 const locale = Astro.locals.locale;
 const t = guestLinksMessages(locale);
 const access = accessFor(Astro.locals, "organizer");
-const db = access ? getDb() : null;
+const db = access ? getPg() : null;
 if (!access || !db) {
   Astro.response.status = 404;
 }

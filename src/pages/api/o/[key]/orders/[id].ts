@@ -40,7 +40,7 @@ export const PATCH: APIRoute = async ({ locals, params, request }) => {
   // every other change of a line (also a free-text line from before the menu) stay allowed.
   let rename = {};
   if (patch.value.name !== undefined) {
-    const menu = await getAvailableMenu(api.db, api.access.event.id);
+    const menu = await getAvailableMenu(api.pg, api.access.event.id);
     const item = findMenuItem(menu, patch.value.name);
     const name = item?.name ?? patch.value.name;
     const repriced = await priceForRenamedLine(api.db, api.access.event.id, "dish", id, name, item?.priceGrosze ?? 0);

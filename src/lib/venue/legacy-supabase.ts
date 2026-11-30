@@ -3,10 +3,10 @@ import type { VenueDto } from "@/types";
 import { toVenueDto } from "./service";
 
 // own-postgres (phase 2) — TEMPORARY. getVenue over supabase-js for the services that still run on it and call it with
-// their supabase client: seating (getSeatingBoard, publishSeating, saveDraft, restoreSnapshot), orders (getOrderBoard,
-// getRestaurantView) and the privacy export (getEventExport). The same three reads as getVenue had before the port and
-// the same assembly (toVenueDto). Each of those areas switches back to getVenue from ./service when it is ported; the
-// last one deletes this file (phase 2's grep for `.from(` / `.rpc(` in src/ finds it until then).
+// their supabase client: seating (getSeatingBoard, publishSeating, saveDraft, restoreSnapshot) and orders
+// (getOrderBoard, getRestaurantView). The same three reads as getVenue had before the port and the same assembly
+// (toVenueDto). Each of those areas switches back to getVenue from ./service when it is ported; the last one deletes
+// this file (phase 2's grep for `.from(` / `.rpc(` in src/ finds it until then).
 
 function fail(action: string, message: string): never {
   throw new Error(`Nie udało się ${action}: ${message}`);

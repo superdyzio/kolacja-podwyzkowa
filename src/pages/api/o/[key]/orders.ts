@@ -42,7 +42,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
   }
   // menu-catalog-courses (S-16): while the event has a menu, a line must be one of its items (its spelling, course
   // and catalog item); without one, free text as before.
-  const menu = await getAvailableMenu(api.db, api.access.event.id);
+  const menu = await getAvailableMenu(api.pg, api.access.event.id);
   const item = findMenuItem(menu, input.value.name);
   if (menu.length > 0 && !item) {
     return jsonError(400, menuMessages(locals.locale).notOnMenu);

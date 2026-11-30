@@ -61,8 +61,8 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
     const [tv, tvScreen, guestVersion, guestState, tablet] = await Promise.all([
       getTvScreenVersion(db, event.id),
       getTvScreen(db, event.id),
-      getGuestStateVersion(db, event.id, guest),
-      getGuestState(db, event.id, guest),
+      getGuestStateVersion(db, localPg(), event.id, guest),
+      getGuestState(db, localPg(), event.id, guest),
       getRestaurantView(db, event.id),
     ]);
     // The 204 and the 200 path build the same token from the same reads.
@@ -110,7 +110,7 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
     const [g1, , , g4] = seatingA.guestIds;
     const [n1] = seatingA.guestNames;
     const before = await everyToken(a, { id: g1, displayName: n1 });
-    expect(await deleteGuest(db, a.id, g4)).toEqual({ status: "deleted" });
+    expect(await deleteGuest(localPg(), a.id, g4)).toEqual({ status: "deleted" });
     const after = await everyToken(a, { id: g1, displayName: n1 });
     expect(after.tv).toBe(before.tv);
     // Only the last part moves: the highest place a guest may predict (one guest fewer).
@@ -140,7 +140,7 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
     expect(before.guestState.seat?.tablemates.map((mate) => mate.name)).toContain(n2);
     expect((await getSeatingBoard(db, a.id)).upToDate).toBe(true);
 
-    expect(await deleteGuest(db, a.id, g2)).toEqual({ status: "deleted" });
+    expect(await deleteGuest(localPg(), a.id, g2)).toEqual({ status: "deleted" });
 
     // The database: no seat row and no name of G2 in any snapshot, both snapshots counted once; the person row gone.
     const rows = await seatRows(snapshotsA);
@@ -195,7 +195,7 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
       ])
       .select("id, event_id, kind");
     expect(inserted.error).toBeNull();
-    expect(await deleteGuest(db, a.id, g1)).toEqual({ status: "deleted" });
+    expect(await deleteGuest(localPg(), a.id, g1)).toEqual({ status: "deleted" });
     const { data } = await db
       .from("tv_spotlight")
       .select("id, event_id, kind")
@@ -214,7 +214,7 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
   it("leaves the reset of the guests working (it deletes the snapshots first)", async () => {
     const result = await resetEvent(localPg(), a.id, ["guests"]);
     expect(result.status).toBe("reset");
-    expect((await getGuestList(db, a.id)).guests).toEqual([]);
+    expect((await getGuestList(localPg(), a.id)).guests).toEqual([]);
     expect(await seatRows(snapshotsA)).toEqual([]);
   });
 });

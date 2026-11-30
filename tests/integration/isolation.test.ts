@@ -103,7 +103,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     );
     const [g0, g1, g2] = seating.guestIds;
     const [round] = seating.tableIds;
-    const group = await createGroup(db, event.id, [g0, g1]);
+    const group = await createGroup(localPg(), event.id, [g0, g1]);
     if (group.status !== "created") {
       throw new Error(group.status);
     }
@@ -155,7 +155,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     const id = fixture.event.id;
     const [guests, venue, assignments, occupancy, latest, history, guesses, questions, orders, drinks, ai, tv, reset] =
       await Promise.all([
-        getGuestList(db, id),
+        getGuestList(localPg(), id),
         getVenue(localPg(), id),
         getAssignments(db, id),
         getSeatOccupancy(localPg(), id),
@@ -169,7 +169,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
         getTvSpotlight(db, id),
         getResetPreview(localPg(), id),
       ]);
-    const links = await getGuestLinks(db, id);
+    const links = await getGuestLinks(localPg(), id);
     const restaurant = await getRestaurantView(db, id);
     return {
       guests,
@@ -223,13 +223,15 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     const [tableA] = a.seating.tableIds;
 
     // Guests and groups.
-    expect(await updateGuest(db, id, guestB, { displayName: `Przejęty ${a.tag}` })).toEqual({ status: "not-found" });
-    expect(await updateGuest(db, id, guestB, { isAbsent: true })).toEqual({ status: "not-found" });
-    expect(await deleteGuest(db, id, guestB)).toEqual({ status: "not-found" });
-    expect(await createGroup(db, id, [b2, b3])).toEqual({ status: "not-found" });
-    expect(await createGroup(db, id, [a3, b3])).toEqual({ status: "not-found" });
-    expect(await dissolveGroup(db, id, b.groupId)).toEqual({ status: "not-found" });
-    expect(await revokeGuestKey(db, id, guestB)).toEqual({ status: "not-found" });
+    expect(await updateGuest(localPg(), id, guestB, { displayName: `Przejęty ${a.tag}` })).toEqual({
+      status: "not-found",
+    });
+    expect(await updateGuest(localPg(), id, guestB, { isAbsent: true })).toEqual({ status: "not-found" });
+    expect(await deleteGuest(localPg(), id, guestB)).toEqual({ status: "not-found" });
+    expect(await createGroup(localPg(), id, [b2, b3])).toEqual({ status: "not-found" });
+    expect(await createGroup(localPg(), id, [a3, b3])).toEqual({ status: "not-found" });
+    expect(await dissolveGroup(localPg(), id, b.groupId)).toEqual({ status: "not-found" });
+    expect(await revokeGuestKey(localPg(), id, guestB)).toEqual({ status: "not-found" });
 
     // Venue.
     expect(await renameRoom(localPg(), id, b.seating.roomId, `Sala ${a.tag} 2`)).toEqual({ status: "not-found" });
@@ -421,7 +423,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     const read = () =>
       Promise.all([
         getTvScreenVersion(db, a.event.id),
-        getGuestStateVersion(db, a.event.id, guestA),
+        getGuestStateVersion(db, localPg(), a.event.id, guestA),
         getRestaurantView(db, a.event.id).then((view) => view.version),
       ]);
     const before = await read();

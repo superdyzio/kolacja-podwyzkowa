@@ -102,15 +102,15 @@ const titles = {
 const loaded =
   access && db && pg && section
     ? section === "goscie"
-      ? { section, list: await getGuestList(db, eventId) }
+      ? { section, list: await getGuestList(pg, eventId) }
       : section === "sale"
         ? { section, venue: await getVenue(pg, eventId), occupancy: await getSeatOccupancy(pg, eventId) }
         : section === "rozsadzenie"
           ? { section, board: await getSeatingBoard(db, eventId), history: await getNeighbourHistory(db, eventId) }
           : section === "linki"
-            ? { section, links: await getGuestLinks(db, eventId) }
+            ? { section, links: await getGuestLinks(pg, eventId) }
             : section === "potwierdzenia"
-              ? { section, rsvp: await getRsvpBoard(db, eventId, new Date()) }
+              ? { section, rsvp: await getRsvpBoard(pg, eventId, new Date()) }
               : section === "strzaly"
                 ? { section, board: await getGuessBoard(db, eventId) }
                 : section === "pytania"

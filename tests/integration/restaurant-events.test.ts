@@ -229,7 +229,7 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
     const seating = await createTestSeating(db, doomed.id, tag, [{ seatCount: 4, shape: "round" }], 3);
     const [table] = seating.tableIds;
     const [first, second] = seating.guestIds;
-    expect((await createGroup(db, doomed.id, [first, second])).status).toBe("created");
+    expect((await createGroup(localPg(), doomed.id, [first, second])).status).toBe("created");
     expect((await seatGuest(db, doomed.id, first, table, 1)).status).toBe("seated");
     expect((await seatGuest(db, doomed.id, second, table, 2)).status).toBe("seated");
     const published = await publishSeating(db, doomed.id);

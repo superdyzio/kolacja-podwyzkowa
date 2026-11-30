@@ -105,7 +105,7 @@ describe.skipIf(!hasLocalDb)("TV spotlight", () => {
     const { ids, names } = await createTestGuests(db, event.id, testTag(), 2);
     guestIds.push(...ids);
     const [, absentId] = ids;
-    await updateGuest(db, event.id, absentId, { isAbsent: true });
+    await updateGuest(localPg(), event.id, absentId, { isAbsent: true });
     const { data: present, error } = await db
       .from("guest")
       .select("display_name")

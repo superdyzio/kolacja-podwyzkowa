@@ -18,6 +18,7 @@ import {
   deleteTestGuests,
   hasLocalDb,
   localDb,
+  localPg,
   readGuessSettings,
   releaseTestEvent,
   testTag,
@@ -177,22 +178,22 @@ describe.skipIf(!hasLocalDb)("guess services", () => {
       predictedPlace: null,
       maxPlace,
     });
-    const before = await getGuestState(db, event.id, me);
+    const before = await getGuestState(db, localPg(), event.id, me);
     expect(before.guess).toEqual({ intakeOpen: true, amountGrosze: null, predictedPlace: null, maxPlace });
-    expect(await getGuestStateVersion(db, event.id, me)).toBe(before.version);
+    expect(await getGuestStateVersion(db, localPg(), event.id, me)).toBe(before.version);
 
     await submitGuestGuess(db, event.id, g1, 777_777);
-    const afterSave = await getGuestState(db, event.id, me);
+    const afterSave = await getGuestState(db, localPg(), event.id, me);
     expect(afterSave.guess).toEqual({ intakeOpen: true, amountGrosze: 777_777, predictedPlace: null, maxPlace });
     expect(afterSave.version).not.toBe(before.version);
-    expect(await getGuestStateVersion(db, event.id, me)).toBe(afterSave.version);
+    expect(await getGuestStateVersion(db, localPg(), event.id, me)).toBe(afterSave.version);
 
     // Another guest's guess changes nothing for me; my guess never shows up in theirs.
-    const otherBefore = await getGuestStateVersion(db, event.id, other);
+    const otherBefore = await getGuestStateVersion(db, localPg(), event.id, other);
     await saveGuessByOrganizer(db, event.id, g2, 111_111);
-    expect(await getGuestStateVersion(db, event.id, me)).toBe(afterSave.version);
-    expect(await getGuestStateVersion(db, event.id, other)).not.toBe(otherBefore);
-    const otherState = JSON.stringify(await getGuestState(db, event.id, other));
+    expect(await getGuestStateVersion(db, localPg(), event.id, me)).toBe(afterSave.version);
+    expect(await getGuestStateVersion(db, localPg(), event.id, other)).not.toBe(otherBefore);
+    const otherState = JSON.stringify(await getGuestState(db, localPg(), event.id, other));
     expect(otherState).not.toContain("777777");
     expect(otherState).not.toContain("424242");
     expect(JSON.stringify(afterSave)).not.toContain("111111");
@@ -200,16 +201,16 @@ describe.skipIf(!hasLocalDb)("guess services", () => {
 
     // An organizer's proxy correction reaches my phone.
     await saveGuessByOrganizer(db, event.id, g1, 777_778);
-    const afterProxy = await getGuestState(db, event.id, me);
+    const afterProxy = await getGuestState(db, localPg(), event.id, me);
     expect(afterProxy.guess.amountGrosze).toBe(777_778);
     expect(afterProxy.version).not.toBe(afterSave.version);
 
     // So does closing intake.
     await setGuessIntakeOpen(db, event.id, false);
-    const afterClose = await getGuestState(db, event.id, me);
+    const afterClose = await getGuestState(db, localPg(), event.id, me);
     expect(afterClose.guess).toEqual({ intakeOpen: false, amountGrosze: 777_778, predictedPlace: null, maxPlace });
     expect(afterClose.version).not.toBe(afterProxy.version);
-    expect(await getGuestStateVersion(db, event.id, me)).toBe(afterClose.version);
+    expect(await getGuestStateVersion(db, localPg(), event.id, me)).toBe(afterClose.version);
   });
 
   // guess-place: the optional prediction of the own final place.
@@ -301,7 +302,7 @@ describe.skipIf(!hasLocalDb)("guess services", () => {
     await setGuessIntakeOpen(db, event.id, true);
     await submitGuestGuess(db, event.id, g1, 500_000, 3);
     await saveGuessByOrganizer(db, event.id, g2, 600_000, 7);
-    const mine = await getGuestState(db, event.id, me);
+    const mine = await getGuestState(db, localPg(), event.id, me);
     expect(mine.guess).toMatchObject({
       amountGrosze: 500_000,
       predictedPlace: 3,
@@ -310,7 +311,7 @@ describe.skipIf(!hasLocalDb)("guess services", () => {
     expect(JSON.stringify(mine)).not.toContain("600000");
 
     await saveGuessByOrganizer(db, event.id, g1, 500_000, 4);
-    expect(await getGuestStateVersion(db, event.id, me)).not.toBe(mine.version);
-    expect((await getGuestState(db, event.id, me)).guess.predictedPlace).toBe(4);
+    expect(await getGuestStateVersion(db, localPg(), event.id, me)).not.toBe(mine.version);
+    expect((await getGuestState(db, localPg(), event.id, me)).guess.predictedPlace).toBe(4);
   });
 });
