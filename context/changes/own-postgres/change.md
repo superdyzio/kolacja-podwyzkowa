@@ -3,7 +3,7 @@ change_id: own-postgres
 title: Move the platform off Supabase onto our own Postgres and launch it
 status: implementing
 created: 2026-11-29
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 ## Notes
