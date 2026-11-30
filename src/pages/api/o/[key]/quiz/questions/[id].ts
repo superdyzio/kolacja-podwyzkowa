@@ -11,8 +11,8 @@ import {
   quizProblemText,
   updateQuizQuestion,
 } from "@/lib/quiz";
-import type { DbClient } from "@/lib/supabase-client";
 import type { Locale } from "@/lib/i18n/locale";
+import type { PgClient } from "@/lib/postgres-client";
 
 export const prerender = false;
 
@@ -21,7 +21,7 @@ export const prerender = false;
 // question with its answers, never the one on the TV (409 `quiz-question-on-tv`). A malformed, unknown or another
 // event's id → 404 „Nie ma takiego pytania.”. Every answer is the whole board.
 
-async function boardAnswer(db: DbClient, eventId: number, locale: Locale): Promise<Response> {
+async function boardAnswer(db: PgClient, eventId: number, locale: Locale): Promise<Response> {
   const board = await getQuizBoard(db, eventId);
   return board ? jsonResponse(board) : jsonError(404, noAccessMessages(locale).title);
 }
@@ -40,7 +40,7 @@ export const PATCH: APIRoute = async ({ locals, params, request }) => {
   if (!body.ok) {
     return body.response;
   }
-  const result = await updateQuizQuestion(api.db, api.access.event.id, id, body.data);
+  const result = await updateQuizQuestion(api.pg, api.access.event.id, id, body.data);
   switch (result.status) {
     case "not-found":
       return jsonError(404, t.notFound);
@@ -49,7 +49,7 @@ export const PATCH: APIRoute = async ({ locals, params, request }) => {
     case "invalid":
       return jsonError(400, quizProblemText(result.problem, locals.locale));
     case "updated":
-      return boardAnswer(api.db, api.access.event.id, locals.locale);
+      return boardAnswer(api.pg, api.access.event.id, locals.locale);
   }
 };
 
@@ -63,13 +63,13 @@ export const DELETE: APIRoute = async ({ locals, params }) => {
   if (id === null) {
     return jsonError(404, t.notFound);
   }
-  const result = await deleteQuizQuestion(api.db, api.access.event.id, id);
+  const result = await deleteQuizQuestion(api.pg, api.access.event.id, id);
   switch (result.status) {
     case "not-found":
       return jsonError(404, t.notFound);
     case "on-tv":
       return jsonError(409, t.onTv, { code: QUIZ_CODES.onTv });
     case "deleted":
-      return boardAnswer(api.db, api.access.event.id, locals.locale);
+      return boardAnswer(api.pg, api.access.event.id, locals.locale);
   }
 };

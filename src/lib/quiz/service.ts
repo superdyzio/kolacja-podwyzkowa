@@ -1,7 +1,6 @@
 import type { z } from "astro/zod";
 import type { PgClient } from "@/lib/postgres-client";
-import { errorMessage, rpcValue } from "@/lib/sql";
-import type { DbClient } from "@/lib/supabase-client";
+import { errorMessage, maybeOne, one, rpcValue, rpcVoid } from "@/lib/sql";
 import type { GuestQuizDto, QuizBoardDto, TvQuizDto } from "@/types";
 import { GuestQuizRpcSchema, QuizBoardRpcSchema, TvQuizRpcSchema, type QuizRunRequest } from "./api";
 import {
@@ -14,7 +13,7 @@ import {
 } from "./rules";
 
 // The pub quiz of one event (pub-quiz, S-28; PRD v2 FR-049). Every function takes the client and the event id
-// (NFR-012); a question or guest of another event is an unknown one. Supabase errors always throw; expected outcomes
+// (NFR-012); a question or guest of another event is an unknown one. DB errors always throw; expected outcomes
 // come back as status unions. The run and the answers change only through the DB functions quiz_run_action and
 // save_quiz_answer (per-event lock 3013; an answer only to the OPEN question). The module gate (pubQuiz) is the
 // edge's (middleware, dispatcher, the guest and TV readers' callers), never checked here.
@@ -32,11 +31,10 @@ function parsed<T>(action: string, schema: z.ZodType<T>, value: unknown): T {
 }
 
 // The client's whole quiz (null for an unknown event or a template).
-export async function getQuizBoard(db: DbClient, eventId: number): Promise<QuizBoardDto | null> {
-  const { data, error } = await db.rpc("quiz_board", { p_event_id: eventId });
-  if (error) {
-    fail("odczytać quizu", error.message);
-  }
+export async function getQuizBoard(db: PgClient, eventId: number): Promise<QuizBoardDto | null> {
+  const data = await rpcValue(db, "quiz_board", { p_event_id: eventId }).catch((error: unknown) =>
+    fail("odczytać quizu", errorMessage(error)),
+  );
   if (data === null) {
     return null;
   }
@@ -70,45 +68,38 @@ interface QuestionRow {
   asked_at: string | null;
 }
 
-async function findQuestion(db: DbClient, eventId: number, questionId: number): Promise<QuestionRow | null> {
-  const { data, error } = await db
-    .from("quiz_question")
-    .select("id, text, options, correct_option, asked_at")
-    .eq("event_id", eventId)
-    .eq("id", questionId)
-    .maybeSingle();
-  if (error) {
-    fail("odczytać pytania quizu", error.message);
-  }
-  return data;
+async function findQuestion(db: PgClient, eventId: number, questionId: number): Promise<QuestionRow | null> {
+  return db<QuestionRow[]>`
+    select id, text, options, correct_option, asked_at from public.quiz_question
+      where event_id = ${eventId} and id = ${questionId}
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczytać pytania quizu", errorMessage(error)));
 }
 
 export type AddQuizQuestionResult = { status: "added"; id: number } | { status: "full" };
 
 // A new question at the end of the list (the input already checked by parseQuizQuestion).
 export async function addQuizQuestion(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   input: QuizQuestionInput,
 ): Promise<AddQuizQuestionResult> {
-  const { count, error: countError } = await db
-    .from("quiz_question")
-    .select("id", { count: "exact", head: true })
-    .eq("event_id", eventId);
-  if (countError) {
-    fail("policzyć pytań quizu", countError.message);
-  }
-  if ((count ?? 0) >= MAX_QUIZ_QUESTIONS) {
+  const counted = await db<{ count: number }[]>`
+    select count(*) as count from public.quiz_question where event_id = ${eventId}
+  `
+    .then(one)
+    .catch((error: unknown) => fail("policzyć pytań quizu", errorMessage(error)));
+  if (counted.count >= MAX_QUIZ_QUESTIONS) {
     return { status: "full" };
   }
-  const { data, error } = await db
-    .from("quiz_question")
-    .insert({ event_id: eventId, text: input.text, options: input.options, correct_option: input.correct })
-    .select("id")
-    .single();
-  if (error) {
-    fail("dodać pytania quizu", error.message);
-  }
+  const data = await db<{ id: number }[]>`
+    insert into public.quiz_question (event_id, text, options, correct_option)
+      values (${eventId}, ${input.text}, ${input.options}, ${input.correct})
+      returning id
+  `
+    .then(one)
+    .catch((error: unknown) => fail("dodać pytania quizu", errorMessage(error)));
   return { status: "added", id: data.id };
 }
 
@@ -127,7 +118,7 @@ export type UpdateQuizQuestionResult =
 // Edits a question never asked (an asked one is locked: its answers would change meaning). The patch is merged with
 // the stored question and the whole is checked again by the rule.
 export async function updateQuizQuestion(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   questionId: number,
   patch: QuizQuestionPatch,
@@ -148,16 +139,12 @@ export async function updateQuizQuestion(
     return { status: "invalid", problem: checked.problem };
   }
   // `asked_at is null` again in the write: a question asked in the meantime stays as it was.
-  const { data, error } = await db
-    .from("quiz_question")
-    .update({ text: checked.value.text, options: checked.value.options, correct_option: checked.value.correct })
-    .eq("event_id", eventId)
-    .eq("id", questionId)
-    .is("asked_at", null)
-    .select("id");
-  if (error) {
-    fail("zapisać pytania quizu", error.message);
-  }
+  const data = await db<{ id: number }[]>`
+    update public.quiz_question
+      set text = ${checked.value.text}, options = ${checked.value.options}, correct_option = ${checked.value.correct}
+      where event_id = ${eventId} and id = ${questionId} and asked_at is null
+      returning id
+  `.catch((error: unknown) => fail("zapisać pytania quizu", errorMessage(error)));
   return data.length > 0 ? { status: "updated" } : { status: "locked" };
 }
 
@@ -167,19 +154,21 @@ export type DeleteQuizQuestionResult = { status: "deleted" } | { status: "not-fo
 // function under the quiz lock (3013, event), so an `ask` of the same question at the same moment either waits for
 // the delete or makes it refuse (review-fixes; the check and the delete were two requests before).
 export async function deleteQuizQuestion(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   questionId: number,
 ): Promise<DeleteQuizQuestionResult> {
-  const { error } = await db.rpc("delete_quiz_question", { p_event_id: eventId, p_question_id: questionId });
-  if (error) {
-    if (error.message.includes("QUESTION_ON_TV")) {
+  try {
+    await rpcVoid(db, "delete_quiz_question", { p_event_id: eventId, p_question_id: questionId });
+  } catch (error) {
+    const message = errorMessage(error);
+    if (message.includes("QUESTION_ON_TV")) {
       return { status: "on-tv" };
     }
-    if (error.message.includes("QUESTION_NOT_FOUND")) {
+    if (message.includes("QUESTION_NOT_FOUND")) {
       return { status: "not-found" };
     }
-    fail("usunąć pytania quizu", error.message);
+    fail("usunąć pytania quizu", message);
   }
   return { status: "deleted" };
 }
@@ -193,26 +182,28 @@ export type QuizRunResult =
 
 // One step of the run (start, ask, close, results, end) under the quiz lock. An unknown question (or another
 // event's, or an unknown event) is `not-found`.
-export async function runQuizAction(db: DbClient, eventId: number, request: QuizRunRequest): Promise<QuizRunResult> {
-  const { error } = await db.rpc("quiz_run_action", {
-    p_event_id: eventId,
-    p_action: request.action,
-    p_question_id: request.action === "ask" ? request.questionId : null,
-  });
-  if (error) {
-    if (error.message.includes("QUESTION_OPEN")) {
+export async function runQuizAction(db: PgClient, eventId: number, request: QuizRunRequest): Promise<QuizRunResult> {
+  try {
+    await rpcVoid(db, "quiz_run_action", {
+      p_event_id: eventId,
+      p_action: request.action,
+      p_question_id: request.action === "ask" ? request.questionId : null,
+    });
+  } catch (error) {
+    const message = errorMessage(error);
+    if (message.includes("QUESTION_OPEN")) {
       return { status: "question-open" };
     }
-    if (error.message.includes("QUESTION_ASKED")) {
+    if (message.includes("QUESTION_ASKED")) {
       return { status: "question-asked" };
     }
-    if (error.message.includes("NO_OPEN_QUESTION")) {
+    if (message.includes("NO_OPEN_QUESTION")) {
       return { status: "no-open-question" };
     }
-    if (error.message.includes("QUESTION_NOT_FOUND") || error.message.includes("EVENT_NOT_FOUND")) {
+    if (message.includes("QUESTION_NOT_FOUND") || message.includes("EVENT_NOT_FOUND")) {
       return { status: "not-found" };
     }
-    fail("zmienić przebiegu quizu", error.message);
+    fail("zmienić przebiegu quizu", message);
   }
   return { status: "done" };
 }
@@ -223,39 +214,40 @@ export type AnswerQuizResult =
 // The guest's own answer: only to the event's OPEN question (any other id — unknown, another event's, not asked,
 // closed — is `closed`, one answer for all), an option of that question.
 export async function answerQuiz(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   guestId: number,
   questionId: number,
   option: number,
 ): Promise<AnswerQuizResult> {
-  const { error } = await db.rpc("save_quiz_answer", {
-    p_event_id: eventId,
-    p_guest_id: guestId,
-    p_question_id: questionId,
-    p_choice: option,
-  });
-  if (error) {
-    if (error.message.includes("QUIZ_CLOSED")) {
+  try {
+    await rpcVoid(db, "save_quiz_answer", {
+      p_event_id: eventId,
+      p_guest_id: guestId,
+      p_question_id: questionId,
+      p_choice: option,
+    });
+  } catch (error) {
+    const message = errorMessage(error);
+    if (message.includes("QUIZ_CLOSED")) {
       return { status: "closed" };
     }
-    if (error.message.includes("OPTION_OUT_OF_RANGE")) {
+    if (message.includes("OPTION_OUT_OF_RANGE")) {
       return { status: "out-of-range" };
     }
-    if (error.message.includes("GUEST_NOT_FOUND")) {
+    if (message.includes("GUEST_NOT_FOUND")) {
       return { status: "not-found" };
     }
-    fail("zapisać odpowiedzi w quizie", error.message);
+    fail("zapisać odpowiedzi w quizie", message);
   }
   return { status: "saved" };
 }
 
 // The guest's own quiz for the phone (null without a run): one RPC, on both poll paths.
-export async function getGuestQuiz(db: DbClient, eventId: number, guestId: number): Promise<GuestQuizDto | null> {
-  const { data, error } = await db.rpc("quiz_guest_state", { p_event_id: eventId, p_guest_id: guestId });
-  if (error) {
-    fail("odczytać quizu gościa", error.message);
-  }
+export async function getGuestQuiz(db: PgClient, eventId: number, guestId: number): Promise<GuestQuizDto | null> {
+  const data = await rpcValue(db, "quiz_guest_state", { p_event_id: eventId, p_guest_id: guestId }).catch(
+    (error: unknown) => fail("odczytać quizu gościa", errorMessage(error)),
+  );
   if (data === null) {
     return null;
   }
@@ -268,7 +260,6 @@ export interface TvQuizState {
 }
 
 // What the TV shows of the quiz with its token part (computed in the same statement), or null without a run.
-// own-postgres: ported with area d (the TV screen reads it).
 export async function getTvQuiz(db: PgClient, eventId: number): Promise<TvQuizState | null> {
   const data = await rpcValue(db, "quiz_tv_state", { p_event_id: eventId }).catch((error: unknown) =>
     fail("odczytać quizu na TV", errorMessage(error)),
@@ -289,8 +280,7 @@ export async function getTvQuiz(db: PgClient, eventId: number): Promise<TvQuizSt
   };
 }
 
-// The TV token's quiz part without reading the state (the 204 path), or null without a run. own-postgres: ported with
-// area d (the TV screen's token reads it).
+// The TV token's quiz part without reading the state (the 204 path), or null without a run.
 export async function getTvQuizVersion(db: PgClient, eventId: number): Promise<string | null> {
   const data = await rpcValue<string | null>(db, "quiz_tv_version", { p_event_id: eventId }).catch((error: unknown) =>
     fail("odczytać wersji quizu na TV", errorMessage(error)),

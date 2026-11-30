@@ -14,6 +14,6 @@ export const POST: APIRoute = async ({ locals }) => {
     return api;
   }
   const { added } = await loadStarterQuestions(api.pg, api.access.event.id);
-  const answer: StarterLoadResultDto = { added, ...(await getQuestionList(api.db, api.access.event.id)) };
+  const answer: StarterLoadResultDto = { added, ...(await getQuestionList(api.pg, api.access.event.id)) };
   return jsonResponse(answer);
 };

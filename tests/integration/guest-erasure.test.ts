@@ -61,8 +61,8 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
     const [tv, tvScreen, guestVersion, guestState, tablet] = await Promise.all([
       getTvScreenVersion(localPg(), event.id),
       getTvScreen(localPg(), event.id),
-      getGuestStateVersion(db, localPg(), event.id, guest),
-      getGuestState(db, localPg(), event.id, guest),
+      getGuestStateVersion(localPg(), event.id, guest),
+      getGuestState(localPg(), event.id, guest),
       getRestaurantView(localPg(), event.id),
     ]);
     // The 204 and the 200 path build the same token from the same reads.

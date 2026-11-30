@@ -135,7 +135,7 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
       [g1, `G1 ${tag}`],
       [g2, `G2 ${tag}`],
     ] as const) {
-      const state = JSON.stringify(await getGuestState(db, localPg(), eventA.id, { id, displayName: name }));
+      const state = JSON.stringify(await getGuestState(localPg(), eventA.id, { id, displayName: name }));
       expect(state).toContain(`T1 ${tag}`);
       expect(state).not.toMatch(/vegetarian|nut-allergy|halal|diet/);
       expect(state).not.toContain(NOTE);

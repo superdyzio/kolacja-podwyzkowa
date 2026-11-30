@@ -43,7 +43,7 @@ export const PUT: APIRoute = async ({ locals, request }) => {
       return jsonError(409, t.markedByOrganizer);
     case "marked":
       return jsonResponse(
-        await getGuestState(api.db, api.pg, api.access.event.id, guest, guestModulesOf(api.access.event.modules)),
+        await getGuestState(api.pg, api.access.event.id, guest, guestModulesOf(api.access.event.modules)),
       );
   }
 };

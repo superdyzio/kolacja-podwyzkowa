@@ -6,7 +6,7 @@ import { GuessManager } from "@/components/guesses/GuessManager";
 import ModuleOff from "@/components/modules/ModuleOff.astro";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, organizerPath } from "@/lib/access";
-import { getDb } from "@/lib/db";
+import { getPg } from "@/lib/db";
 import { getGuessBoard } from "@/lib/guesses";
 import { guessUiMessages } from "@/lib/guesses/messages";
 
@@ -16,7 +16,7 @@ import { guessUiMessages } from "@/lib/guesses/messages";
 const locale = Astro.locals.locale;
 const t = guessUiMessages(locale);
 const access = accessFor(Astro.locals, "organizer");
-const db = access ? getDb() : null;
+const db = access ? getPg() : null;
 if (!access || !db) {
   Astro.response.status = 404;
 }

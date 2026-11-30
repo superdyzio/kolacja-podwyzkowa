@@ -611,7 +611,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
       .insert({ event_id: eventId, name: "Kompot", quantity: 2, unit_price_grosze: 1200 })
       .throwOnError();
 
-    const data = await getEventExport(db, localPg(), r, eventId, NOW);
+    const data = await getEventExport(localPg(), r, eventId, NOW);
     expect(data).not.toBeNull();
     if (!data) return;
     const [n1, n2, n3] = seating.guestNames as [string, string, string];
@@ -660,15 +660,15 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     expect(json).not.toMatch(/"(id|\w+Id|\w*[Kk]ey|\w*[Tt]oken|\w*[Hh]ash|access_key)"\s*:/);
 
     // Another restaurant's id and a template open nothing.
-    expect(await getEventExport(db, localPg(), other, eventId, NOW)).toBeNull();
+    expect(await getEventExport(localPg(), other, eventId, NOW)).toBeNull();
     const template = await createVenueTemplate(localPg(), r, `Szablon eksport ${tag}`, null);
     if (template.status !== "created") throw new Error(template.status);
-    expect(await getEventExport(db, localPg(), r, template.template.id, NOW)).toBeNull();
+    expect(await getEventExport(localPg(), r, template.template.id, NOW)).toBeNull();
 
     // After the purge: no guests, no published names, no notes; the bill stays.
     const later = new Date("2026-12-06T12:00:00Z");
     expect((await purgeEventGuestData(localPg(), eventId, later)).status).toBe("purged");
-    const purged = await getEventExport(db, localPg(), r, eventId, later);
+    const purged = await getEventExport(localPg(), r, eventId, later);
     expect(purged?.guests).toEqual([]);
     expect(purged?.groups).toEqual([]);
     expect(purged?.seating).toBeNull();

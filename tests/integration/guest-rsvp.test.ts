@@ -177,26 +177,26 @@ describe.skipIf(!hasLocalDb)("guest RSVP (integration)", () => {
 
   it("keeps the token equal on both poll paths and changes it with the deadline and the answer", async () => {
     const celina = guest.Celina;
-    const closed = await getGuestState(db, localPg(), a.id, celina);
+    const closed = await getGuestState(localPg(), a.id, celina);
     expect(closed.rsvp?.open).toBe(false);
-    expect(await getGuestStateVersion(db, localPg(), a.id, celina)).toBe(closed.version);
+    expect(await getGuestStateVersion(localPg(), a.id, celina)).toBe(closed.version);
 
     expect((await updateRsvpSettings(localPg(), a.id, { deadline: future() }, new Date())).status).toBe("updated");
-    const reopened = await getGuestState(db, localPg(), a.id, celina);
+    const reopened = await getGuestState(localPg(), a.id, celina);
     expect(reopened.rsvp?.open).toBe(true);
     expect(reopened.version).not.toBe(closed.version);
-    expect(await getGuestStateVersion(db, localPg(), a.id, celina)).toBe(reopened.version);
+    expect(await getGuestStateVersion(localPg(), a.id, celina)).toBe(reopened.version);
 
     expect((await submitGuestRsvp(localPg(), a.id, celina.id, true, "Schab RSVP")).status).toBe("saved");
-    const answered = await getGuestState(db, localPg(), a.id, celina);
+    const answered = await getGuestState(localPg(), a.id, celina);
     expect(answered.version).not.toBe(reopened.version);
-    expect(await getGuestStateVersion(db, localPg(), a.id, celina)).toBe(answered.version);
+    expect(await getGuestStateVersion(localPg(), a.id, celina)).toBe(answered.version);
 
     // Off: nothing on the phone, the token back to the RSVP-less form.
     expect((await updateRsvpSettings(localPg(), a.id, { deadline: null }, new Date())).status).toBe("updated");
-    const off = await getGuestState(db, localPg(), a.id, celina);
+    const off = await getGuestState(localPg(), a.id, celina);
     expect(off.rsvp).toBeNull();
-    expect(await getGuestStateVersion(db, localPg(), a.id, celina)).toBe(off.version);
+    expect(await getGuestStateVersion(localPg(), a.id, celina)).toBe(off.version);
   });
 
   it("keeps an answer without a dish when the catalog item is deleted, and drops it with the guest", async () => {

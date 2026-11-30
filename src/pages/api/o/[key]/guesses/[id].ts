@@ -46,18 +46,18 @@ export const PUT: APIRoute = async ({ locals, params, request }) => {
   if (place === "invalid") {
     return jsonError(
       400,
-      placeMessages(locals.locale).range(placeLimit(await countGuests(api.db, api.access.event.id))),
+      placeMessages(locals.locale).range(placeLimit(await countGuests(api.pg, api.access.event.id))),
     );
   }
 
-  const result = await saveGuessByOrganizer(api.db, api.access.event.id, id, parsed.grosze, place);
+  const result = await saveGuessByOrganizer(api.pg, api.access.event.id, id, parsed.grosze, place);
   if (result.status === "not-found") {
     return jsonError(404, guessMessages(locals.locale).guestNotFound);
   }
   if (result.status === "place-out-of-range") {
     return jsonError(400, placeMessages(locals.locale).range(result.maxPlace));
   }
-  return jsonResponse(await getGuessBoard(api.db, api.access.event.id));
+  return jsonResponse(await getGuessBoard(api.pg, api.access.event.id));
 };
 
 export const DELETE: APIRoute = async ({ locals, params }) => {
@@ -70,9 +70,9 @@ export const DELETE: APIRoute = async ({ locals, params }) => {
     return jsonError(404, guessMessages(locals.locale).guestNotFound);
   }
 
-  const result = await deleteGuess(api.db, api.access.event.id, id);
+  const result = await deleteGuess(api.pg, api.access.event.id, id);
   if (result.status === "not-found") {
     return jsonError(404, guessMessages(locals.locale).guestNotFound);
   }
-  return jsonResponse(await getGuessBoard(api.db, api.access.event.id));
+  return jsonResponse(await getGuessBoard(api.pg, api.access.event.id));
 };

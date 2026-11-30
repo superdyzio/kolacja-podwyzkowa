@@ -972,10 +972,10 @@ drafts and bumps the date).
 
 #### Automated
 
-- [ ] 2.1 After each area: suite green, snapshot file unchanged
-- [ ] 2.2 Lint, types and build pass
-- [ ] 2.3 No supabase-js call left in the app
-- [ ] 2.4 Smoke green against the production preview
+- [x] 2.1 After each area: suite green, snapshot file unchanged
+- [x] 2.2 Lint, types and build pass
+- [x] 2.3 No supabase-js call left in the app
+- [x] 2.4 Smoke green against the production preview
 
 ### Phase 3: Port the tests and scripts
 

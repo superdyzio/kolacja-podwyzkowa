@@ -140,7 +140,7 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
     expect((await getGuestOrders(localPg(), guest(3).id)).map((one) => [one.lineId, one.kind])).toEqual([
       [line.Tort, "own"],
     ]);
-    expect((await getGuestState(db, localPg(), event.id, guest(0))).orders).toEqual(lines);
+    expect((await getGuestState(localPg(), event.id, guest(0))).orders).toEqual(lines);
   });
 
   it("marks single pieces, keeps who marked them and keeps the delivered column in step", async () => {
@@ -258,18 +258,18 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
 
   it("gives the same polling token on the 204 and the 200 path, and a new one when a tablemate marks a piece", async () => {
     for (const index of [0, 1, 2, 3]) {
-      expect(await getGuestStateVersion(db, localPg(), event.id, guest(index))).toBe(
-        (await getGuestState(db, localPg(), event.id, guest(index))).version,
+      expect(await getGuestStateVersion(localPg(), event.id, guest(index))).toBe(
+        (await getGuestState(localPg(), event.id, guest(index))).version,
       );
     }
-    const before = await getGuestStateVersion(db, localPg(), event.id, guest(0));
+    const before = await getGuestStateVersion(localPg(), event.id, guest(0));
     expect(await markGuestPiece(localPg(), event.id, guest(1).id, line.Woda, 1, true)).toEqual({ status: "marked" });
-    const after = await getGuestStateVersion(db, localPg(), event.id, guest(0));
+    const after = await getGuestStateVersion(localPg(), event.id, guest(0));
     expect(after).not.toBe(before);
-    expect(after).toBe((await getGuestState(db, localPg(), event.id, guest(0))).version);
+    expect(after).toBe((await getGuestState(localPg(), event.id, guest(0))).version);
     expect(after.length).toBeLessThanOrEqual(64);
     // A mark on another table's line does not touch this guest's token.
     expect(await markOrderPieces(localPg(), event.id, line.Wino, [1], false)).toEqual({ status: "marked" });
-    expect(await getGuestStateVersion(db, localPg(), event.id, guest(0))).toBe(after);
+    expect(await getGuestStateVersion(localPg(), event.id, guest(0))).toBe(after);
   });
 });

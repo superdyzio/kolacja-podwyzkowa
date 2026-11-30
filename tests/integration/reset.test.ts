@@ -151,10 +151,10 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
     }
     expect((await setPinned(localPg(), event.id, c, true)).status).toBe("updated");
     expect((await publishSeating(localPg(), event.id)).status).toBe("published");
-    expect((await saveGuessByOrganizer(db, event.id, a, 150_000)).status).toBe("saved");
-    expect((await saveGuessByOrganizer(db, event.id, b, 99_900)).status).toBe("saved");
-    await setCorrectAmount(db, event.id, 120_000);
-    await setGuessIntakeOpen(db, event.id, false);
+    expect((await saveGuessByOrganizer(localPg(), event.id, a, 150_000)).status).toBe("saved");
+    expect((await saveGuessByOrganizer(localPg(), event.id, b, 99_900)).status).toBe("saved");
+    await setCorrectAmount(localPg(), event.id, 120_000);
+    await setGuessIntakeOpen(localPg(), event.id, false);
     const { error } = await db.from("ai_topic").insert([
       { event_id: event.id, requester: "guest", guest_id: a, category: "generyczne", status: "succeeded" },
       { event_id: event.id, requester: "organizer", category: "refleksyjne", status: "failed" },
@@ -177,7 +177,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
     if (drinks.error) {
       throw new Error(drinks.error.message);
     }
-    expect((await addQuestions(db, event.id, "generyczne", [`Czy reset ${tag} działa?`])).status).toBe("added");
+    expect((await addQuestions(localPg(), event.id, "generyczne", [`Czy reset ${tag} działa?`])).status).toBe("added");
     const deadline = new Date(Date.now() + 86_400_000).toISOString();
     expect((await updateRsvpSettings(localPg(), event.id, { options: [RSVP_DISH], deadline }, new Date())).status).toBe(
       "updated",
@@ -361,7 +361,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
       await seed();
       const result = await reset(["questions"]);
       expect(result.questionsAdded).toBe(starterQuestionRows().length);
-      const list = await getQuestionList(db, event.id);
+      const list = await getQuestionList(localPg(), event.id);
       expect(list.questions.map(({ category, text }) => ({ category, text }))).toEqual(starterQuestionRows());
       expect(list.starterMissing).toBe(0);
       expect(await counts()).toEqual({ ...SEEDED, questions: starterQuestionRows().length });

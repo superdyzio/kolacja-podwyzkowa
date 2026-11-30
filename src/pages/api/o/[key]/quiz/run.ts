@@ -23,7 +23,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
     return body.response;
   }
   const t = quizMessages(locals.locale);
-  const result = await runQuizAction(api.db, api.access.event.id, body.data);
+  const result = await runQuizAction(api.pg, api.access.event.id, body.data);
   switch (result.status) {
     case "not-found":
       return jsonError(404, t.notFound);
@@ -34,7 +34,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
     case "no-open-question":
       return jsonError(409, t.noOpenQuestion, { code: QUIZ_CODES.noOpenQuestion });
     case "done": {
-      const board = await getQuizBoard(api.db, api.access.event.id);
+      const board = await getQuizBoard(api.pg, api.access.event.id);
       return board ? jsonResponse(board) : jsonError(404, noAccessMessages(locals.locale).title);
     }
   }

@@ -66,7 +66,6 @@ if (!panel || !section || !access) {
   Astro.response.status = 404;
 }
 
-const db = panel?.db;
 const pg = panel?.pg;
 const eventId = access?.event.id ?? 0;
 const mode = previewMode(access?.event.venueLeads ?? false, support !== null);
@@ -100,7 +99,7 @@ const titles = {
 
 // The same server reads as the client's page of that section (support mode: without the diets).
 const loaded =
-  access && db && pg && section
+  access && pg && section
     ? section === "goscie"
       ? { section, list: await getGuestList(pg, eventId) }
       : section === "sale"
@@ -112,17 +111,17 @@ const loaded =
             : section === "potwierdzenia"
               ? { section, rsvp: await getRsvpBoard(pg, eventId, new Date()) }
               : section === "strzaly"
-                ? { section, board: await getGuessBoard(db, eventId) }
+                ? { section, board: await getGuessBoard(pg, eventId) }
                 : section === "pytania"
                   ? {
                       section,
-                      list: await getQuestionList(db, eventId),
+                      list: await getQuestionList(pg, eventId),
                       // The island shows the counts only; the costs are on the event page („Koszty AI”).
-                      ai: clientAiUsage(await getAiTopicUsage(db, eventId, locale)),
+                      ai: clientAiUsage(await getAiTopicUsage(pg, eventId, locale)),
                       tv: await getTvSpotlight(pg, eventId),
                     }
                   : section === "quiz"
-                    ? { section, quiz: quizOn ? await getQuizBoard(db, eventId) : null }
+                    ? { section, quiz: quizOn ? await getQuizBoard(pg, eventId) : null }
                     : { section, board: await getOrderBoard(pg, eventId) }
     : null;
 const data = support && loaded ? withoutDiets(loaded) : loaded;

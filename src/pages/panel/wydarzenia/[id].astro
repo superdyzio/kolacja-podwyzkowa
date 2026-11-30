@@ -71,10 +71,10 @@ const loaded = panel
       getEventCard(panel.pg, panel.event.restaurantId, panel.event.id, new Date()),
       getSeatingBoard(panel.pg, panel.event.id),
       getGuestAccessEnabled(panel.pg, panel.event.id),
-      getGuessBoard(panel.db, panel.event.id),
-      getQuestionList(panel.db, panel.event.id),
+      getGuessBoard(panel.pg, panel.event.id),
+      getQuestionList(panel.pg, panel.event.id),
       getOrderItems(panel.pg, panel.event.id),
-      getAiTopicUsage(panel.db, panel.event.id, locale),
+      getAiTopicUsage(panel.pg, panel.event.id, locale),
       // venue-templates (S-15): „Zapisz salę jako szablon” / „Zaktualizuj z szablonu” (members only).
       panel.support ? Promise.resolve([]) : listVenueTemplates(panel.pg, panel.event.restaurantId),
       // menu-catalog-courses (S-16): „Menu wydarzenia”.
@@ -92,7 +92,7 @@ const loaded = panel
       // privacy-retention (S-26): „Dane gości i eksport” (the guard has applied the retention already).
       getEventRetention(panel.pg, panel.event.id),
       // pub-quiz (S-28): the quiz card's summary (the card shows only while the module works).
-      getQuizBoard(panel.db, panel.event.id),
+      getQuizBoard(panel.pg, panel.event.id),
     ])
   : null;
 const card = loaded?.[0] ?? null;

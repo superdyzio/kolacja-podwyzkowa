@@ -10,7 +10,6 @@ import { getRsvpBoard } from "@/lib/rsvp/service";
 import { toPublishedSeating } from "@/lib/seating/published";
 import { getLatestSnapshot } from "@/lib/seating/service";
 import { errorMessage, maybeOne } from "@/lib/sql";
-import type { DbClient } from "@/lib/supabase-client";
 import { getVenue } from "@/lib/venue/service";
 import type { EventExportDto, EventExportGuestDto, EventExportOrderLineDto } from "@/types";
 import { guestDataDeleteAfter } from "./rules";
@@ -19,10 +18,6 @@ import { guestDataDeleteAfter } from "./rules";
 // guests' data is deleted, composed from the services the client's pages read. Reached only through the members-only
 // guard (panelMemberEventApi), which applies the retention first — an expired event exports without guests. Never
 // an id, a link key, a token or a hash: guests, tables and rooms by name.
-//
-// own-postgres (phases 2–3): `pg` for the event row, the guests, the RSVP, the venue, the latest snapshot, the orders
-// and the drinks (ported); `db` (supabase-js) only for the guesses and the quiz (f). Area f folds the two
-// clients into one.
 
 function fail(message: string): never {
   throw new Error(`Nie udało się przygotować eksportu: ${message}`);
@@ -39,13 +34,12 @@ interface ExportEventRow {
 }
 
 export async function getEventExport(
-  db: DbClient,
-  pg: PgClient,
+  db: PgClient,
   restaurantId: number,
   eventId: number,
   now: Date,
 ): Promise<EventExportDto | null> {
-  const event = await pg<ExportEventRow[]>`
+  const event = await db<ExportEventRow[]>`
     select e.name, e.event_date, e.archived_at, e.guest_data_purged_at,
            r.name as restaurant_name, r.guest_retention_days
       from public.event e
@@ -58,12 +52,12 @@ export async function getEventExport(
     return null;
   }
   const [guestList, rsvp, venue, snapshot, orderItems, drinks, guesses, quiz] = await Promise.all([
-    getGuestList(pg, eventId),
-    getRsvpBoard(pg, eventId, now),
-    getVenue(pg, eventId),
-    getLatestSnapshot(pg, eventId),
-    getOrderItems(pg, eventId),
-    getDrinkItems(pg, eventId),
+    getGuestList(db, eventId),
+    getRsvpBoard(db, eventId, now),
+    getVenue(db, eventId),
+    getLatestSnapshot(db, eventId),
+    getOrderItems(db, eventId),
+    getDrinkItems(db, eventId),
     getGuessBoard(db, eventId),
     getQuizBoard(db, eventId),
   ]);

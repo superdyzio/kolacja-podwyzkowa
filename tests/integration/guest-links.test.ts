@@ -130,7 +130,7 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
     await seatGuest(localPg(), event.id, g1, t1, 2);
     await publish();
 
-    const seated = await getGuestState(db, localPg(), event.id, { id: g1, displayName: n1 });
+    const seated = await getGuestState(localPg(), event.id, { id: g1, displayName: n1 });
     expect(seated).toMatchObject({
       name: n1,
       status: "seated",
@@ -142,18 +142,18 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
         seatCount: 6,
       },
     });
-    expect(await getGuestState(db, localPg(), event.id, { id: g2, displayName: n2 })).toMatchObject({
+    expect(await getGuestState(localPg(), event.id, { id: g2, displayName: n2 })).toMatchObject({
       status: "unseated",
       seat: null,
     });
 
     // An unpublished move changes nothing for the guest.
     await seatGuest(localPg(), event.id, g1, t1, 5);
-    expect((await getGuestState(db, localPg(), event.id, { id: g1, displayName: n1 })).seat?.seat).toBe(2);
+    expect((await getGuestState(localPg(), event.id, { id: g1, displayName: n1 })).seat?.seat).toBe(2);
 
     // The next publish does.
     await publish();
-    expect((await getGuestState(db, localPg(), event.id, { id: g1, displayName: n1 })).seat?.seat).toBe(5);
+    expect((await getGuestState(localPg(), event.id, { id: g1, displayName: n1 })).seat?.seat).toBe(5);
   });
 
   it("lists who else sits at the guest's table in the same published snapshot, neighbours marked", async () => {
@@ -181,24 +181,20 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
       { seat: 1, name: n2, relation: "side" },
       { seat: 5, name: n3, relation: "opposite" },
     ];
-    expect((await getGuestState(db, localPg(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual(
-      expected,
-    );
-    expect((await getGuestState(db, localPg(), event.id, { id: g3, displayName: n3 })).seat?.tablemates).toEqual([
+    expect((await getGuestState(localPg(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual(expected);
+    expect((await getGuestState(localPg(), event.id, { id: g3, displayName: n3 })).seat?.tablemates).toEqual([
       { seat: 1, name: n2, relation: null },
       { seat: 2, name: n1, relation: "opposite" },
     ]);
     // Another table's guests never show up.
-    expect((await getGuestState(db, localPg(), event.id, { id: g4, displayName: n4 })).seat?.tablemates).toEqual([]);
+    expect((await getGuestState(localPg(), event.id, { id: g4, displayName: n4 })).seat?.tablemates).toEqual([]);
 
     // An unpublished move changes nothing.
     await seatGuest(localPg(), event.id, g3, t1, 6);
-    expect((await getGuestState(db, localPg(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual(
-      expected,
-    );
+    expect((await getGuestState(localPg(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual(expected);
     // guest-erasure: a guest deleted after the publish leaves it at once (their seat is empty, no republish).
     await deleteGuest(localPg(), event.id, g2);
-    expect((await getGuestState(db, localPg(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual([
+    expect((await getGuestState(localPg(), event.id, { id: g1, displayName: n1 })).seat?.tablemates).toEqual([
       { seat: 5, name: n3, relation: "opposite" },
     ]);
   });
@@ -208,7 +204,7 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
     await seatGuest(localPg(), event.id, g1, t1, 1);
     await updateGuest(localPg(), event.id, g1, { isAbsent: true });
     await publish();
-    expect(await getGuestState(db, localPg(), event.id, { id: g1, displayName: n1 })).toMatchObject({
+    expect(await getGuestState(localPg(), event.id, { id: g1, displayName: n1 })).toMatchObject({
       status: "unseated",
       seat: null,
     });
@@ -219,19 +215,19 @@ describe.skipIf(!hasLocalDb)("guest link services", () => {
     await seatGuest(localPg(), event.id, g1, t1, 3);
     await publish();
     const guest = { id: g1, displayName: n1 };
-    const state = await getGuestState(db, localPg(), event.id, guest);
-    expect(await getGuestStateVersion(db, localPg(), event.id, guest)).toBe(state.version);
+    const state = await getGuestState(localPg(), event.id, guest);
+    expect(await getGuestStateVersion(localPg(), event.id, guest)).toBe(state.version);
 
     await seatGuest(localPg(), event.id, g1, t1, 4);
-    expect(await getGuestStateVersion(db, localPg(), event.id, guest)).toBe(state.version);
-    expect(await getGuestStateVersion(db, localPg(), event.id, { ...guest, displayName: `${n1} K.` })).not.toBe(
+    expect(await getGuestStateVersion(localPg(), event.id, guest)).toBe(state.version);
+    expect(await getGuestStateVersion(localPg(), event.id, { ...guest, displayName: `${n1} K.` })).not.toBe(
       state.version,
     );
 
     await publish();
-    expect(await getGuestStateVersion(db, localPg(), event.id, guest)).not.toBe(state.version);
-    expect((await getGuestState(db, localPg(), event.id, guest)).version).toBe(
-      await getGuestStateVersion(db, localPg(), event.id, guest),
+    expect(await getGuestStateVersion(localPg(), event.id, guest)).not.toBe(state.version);
+    expect((await getGuestState(localPg(), event.id, guest)).version).toBe(
+      await getGuestStateVersion(localPg(), event.id, guest),
     );
   });
 });

@@ -13,7 +13,7 @@ import { accessFor, organizerPath, tvPath } from "@/lib/access";
 import { formatClientAiTopicSummary, MAX_EVENT_TOPICS, MAX_GUEST_TOPICS } from "@/lib/ai-topics/limits";
 import { getAiTopicUsage } from "@/lib/ai-topics/service";
 import { brandingMessages, getEventBranding } from "@/lib/branding";
-import { getDb, getPg } from "@/lib/db";
+import { getPg } from "@/lib/db";
 import { formatGuestLinksSummary, getGuestAccessEnabled } from "@/lib/guest-links";
 import { formatGuessSummary, getGuessBoard } from "@/lib/guesses";
 import { getEventModules, modulesMessages } from "@/lib/modules";
@@ -37,8 +37,7 @@ if (!access) {
   Astro.response.status = 404;
 }
 
-const db = access ? getDb() : null;
-const pg = access ? getPg() : null;
+const db = access ? getPg() : null;
 // One read of the seating board carries the guest list and the venue too.
 // event-modules (S-17): a switched-off module's card is gone and its data is not read.
 const on = access?.event.modules;
@@ -55,21 +54,21 @@ const [
   retention,
   quizBoard,
 ] =
-  access && db && pg
+  access && db
     ? await Promise.all([
-        getSeatingBoard(pg, access.event.id),
-        getGuestAccessEnabled(pg, access.event.id),
+        getSeatingBoard(db, access.event.id),
+        getGuestAccessEnabled(db, access.event.id),
         on?.guessing ? getGuessBoard(db, access.event.id) : null,
         on?.questions ? getQuestionList(db, access.event.id) : null,
         on?.aiTopics ? getAiTopicUsage(db, access.event.id, locale) : null,
-        getOrderItems(pg, access.event.id),
-        getEventModules(pg, access.event.id),
+        getOrderItems(db, access.event.id),
+        getEventModules(db, access.event.id),
         // event-branding (S-18): the brand header and „Marka wydarzenia”.
-        getEventBranding(pg, access.event.id),
+        getEventBranding(db, access.event.id),
         // guest-rsvp-menu (S-25): the RSVP card's summary.
-        getRsvpBoard(pg, access.event.id, new Date()),
+        getRsvpBoard(db, access.event.id, new Date()),
         // privacy-retention (S-26): when the guests' data goes (the key lookup has applied the retention already).
-        getEventRetention(pg, access.event.id),
+        getEventRetention(db, access.event.id),
         // pub-quiz (S-28): the quiz card's summary, only while the module is on.
         on?.pubQuiz ? getQuizBoard(db, access.event.id) : null,
       ])

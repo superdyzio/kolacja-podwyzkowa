@@ -75,11 +75,11 @@ describe.skipIf(!hasLocalDb)("event modules (integration)", () => {
 
   it("the client switches an available free module, never a locked or withdrawn one, and data stays", async () => {
     const { restaurantId, event } = await newEvent("klient");
-    const before = (await getQuestionList(db, event.id)).questions.length;
+    const before = (await getQuestionList(localPg(), event.id)).questions.length;
     expect((await setModuleEnabled(localPg(), event.id, "guessing", true)).status).toBe("updated");
     expect((await setModuleEnabled(localPg(), event.id, "aiTopics", true)).status).toBe("locked");
     expect((await setModuleEnabled(localPg(), event.id, "questions", false)).status).toBe("updated");
-    expect((await getQuestionList(db, event.id)).questions.length).toBe(before);
+    expect((await getQuestionList(localPg(), event.id)).questions.length).toBe(before);
     expect((await setModuleAvailable(localPg(), restaurantId, event.id, "questions", false)).status).toBe("updated");
     expect((await setModuleEnabled(localPg(), event.id, "questions", true)).status).toBe("unavailable");
     expect((await setModuleAvailable(localPg(), restaurantId + 1_000_000, event.id, "questions", true)).status).toBe(
@@ -88,7 +88,7 @@ describe.skipIf(!hasLocalDb)("event modules (integration)", () => {
     expect((await setModuleAvailable(localPg(), restaurantId, event.id, "questions", true)).status).toBe("updated");
     const back = await setModuleEnabled(localPg(), event.id, "questions", true);
     expect(back.status === "updated" && back.modules.modules.find((m) => m.key === "questions")?.active).toBe(true);
-    expect((await getQuestionList(db, event.id)).questions.length).toBe(before);
+    expect((await getQuestionList(localPg(), event.id)).questions.length).toBe(before);
   });
 
   it("the administrator unlocks a paid module only inside a support visit, and the owner's log says so", async () => {

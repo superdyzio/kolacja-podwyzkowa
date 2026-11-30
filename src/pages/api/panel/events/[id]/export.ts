@@ -29,7 +29,7 @@ export const GET: APIRoute = async ({ locals, params, url }) => {
   if (!format) {
     return jsonError(400, privacyMessages(locals.locale).exportFormatInvalid);
   }
-  const data = await getEventExport(api.db, api.pg, api.event.restaurantId, api.event.id, new Date());
+  const data = await getEventExport(api.pg, api.event.restaurantId, api.event.id, new Date());
   if (!data) {
     return denied(locals);
   }

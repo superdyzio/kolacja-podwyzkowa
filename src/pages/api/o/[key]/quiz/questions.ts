@@ -32,10 +32,10 @@ export const POST: APIRoute = async ({ locals, request }) => {
   if (!checked.ok) {
     return jsonError(400, quizProblemText(checked.problem, locals.locale));
   }
-  const result = await addQuizQuestion(api.db, api.access.event.id, checked.value);
+  const result = await addQuizQuestion(api.pg, api.access.event.id, checked.value);
   if (result.status === "full") {
     return jsonError(409, quizMessages(locals.locale).full(MAX_QUIZ_QUESTIONS), { code: QUIZ_CODES.full });
   }
-  const board = await getQuizBoard(api.db, api.access.event.id);
+  const board = await getQuizBoard(api.pg, api.access.event.id);
   return board ? jsonResponse(board, 201) : jsonError(404, noAccessMessages(locals.locale).title);
 };

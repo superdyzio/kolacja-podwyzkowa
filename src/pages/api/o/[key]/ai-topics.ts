@@ -39,13 +39,13 @@ export const POST: APIRoute = async ({ locals, request }) => {
   }
   const provider = getAiProvider();
   const result = await generateTopic(
-    api.db,
+    api.pg,
     api.access.event.id,
     provider,
     { guestId: null, category: body.data.category, locale: locals.locale },
     { simulateFailure: mockFailureRequested(provider, request.headers) },
   );
-  const usage = clientAiUsage(await getAiTopicUsage(api.db, api.access.event.id, locals.locale));
+  const usage = clientAiUsage(await getAiTopicUsage(api.pg, api.access.event.id, locals.locale));
   const messages = aiTopicLimitMessages(locals.locale);
   switch (result.status) {
     case "generated": {

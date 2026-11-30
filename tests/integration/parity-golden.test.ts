@@ -119,7 +119,7 @@ const openEvents = localPg; // b. events, branding, venue
 const openGuests = localPg; // c. guests, guest links, RSVP, privacy, export
 const openSeating = localPg; // d. seating, event waiters
 const openOrders = localPg; // e. orders, drinks, menu
-const openGames = localDb; // f. guesses, questions, quiz, AI topics
+const openGames = localPg; // f. guesses, questions, quiz, AI topics
 
 // 20:00 in Warsaw on the event's day: the floor is open, the RSVP deadline is past, the retention term far away.
 const NOW = new Date("2030-06-15T18:00:00.000Z");
@@ -505,8 +505,8 @@ describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
       "pytanie startowe",
     );
     want(await deleteQuestion(gamesDb, eventId, starter.id), "deleted");
-    questionResults.reloadAfterDelete = await loadStarterQuestions(localPg(), eventId);
-    questionResults.reloadAgain = await loadStarterQuestions(localPg(), eventId);
+    questionResults.reloadAfterDelete = await loadStarterQuestions(gamesDb, eventId);
+    questionResults.reloadAgain = await loadStarterQuestions(gamesDb, eventId);
 
     // f. The pub quiz: two questions, the first answered and closed, the second open with one answer.
     const q1 = want(
@@ -763,9 +763,9 @@ describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
     const phones: Record<string, unknown> = {};
     for (const name of ["Anna Nowak", "Filip Żak"]) {
       const { id, displayName } = guest(name);
-      const state = await getGuestState(gamesDb, guestsDb, eventId, { id, displayName });
+      const state = await getGuestState(guestsDb, eventId, { id, displayName });
       // The 204 path builds the same token from the same reads.
-      expect(state.version).toBe(await getGuestStateVersion(gamesDb, guestsDb, eventId, { id, displayName }));
+      expect(state.version).toBe(await getGuestStateVersion(guestsDb, eventId, { id, displayName }));
       expect(state.version.startsWith(`${published.version}.`)).toBe(true);
       const [, ...tail] = state.version.slice(published.version.length + 1).split(".");
       phones[name] = { ...state, version: ["<seating>", "<hash>", ...tail].join(".") };
@@ -831,9 +831,7 @@ describe.skipIf(!hasLocalDb)("parity golden snapshots (own-postgres)", () => {
   });
 
   it("c. privacy: the event export (its restaurant embed and every service it composes)", async () => {
-    expect(
-      normalise({ export: await getEventExport(gamesDb, guestsDb, restaurantId, eventId, NOW) }),
-    ).toMatchSnapshot();
+    expect(normalise({ export: await getEventExport(guestsDb, restaurantId, eventId, NOW) })).toMatchSnapshot();
   });
 
   it("d. seating: the board, the latest snapshot and the published versions", async () => {

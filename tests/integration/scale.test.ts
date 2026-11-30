@@ -102,7 +102,9 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
 
     // A place prediction of 150 (= MAX_GUESTS) is stored; 151 is refused by the DB CHECK.
     expect(MAX_PREDICTED_PLACE).toBe(MAX_GUESTS);
-    expect(await saveGuessByOrganizer(db, eventId, guests[0].id, 150_000, MAX_GUESTS)).toEqual({ status: "saved" });
+    expect(await saveGuessByOrganizer(localPg(), eventId, guests[0].id, 150_000, MAX_GUESTS)).toEqual({
+      status: "saved",
+    });
     const tooFar = await db
       .from("guess")
       .update({ predicted_place: MAX_GUESTS + 1 })

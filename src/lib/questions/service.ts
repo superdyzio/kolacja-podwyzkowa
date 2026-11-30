@@ -1,6 +1,5 @@
 import type { PgClient } from "@/lib/postgres-client";
-import { errorMessage } from "@/lib/sql";
-import type { DbClient } from "@/lib/supabase-client";
+import { errorMessage, maybeOne, sqlState } from "@/lib/sql";
 import type { QuestionCategory, QuestionDto, QuestionListDto, QuestionRow } from "@/types";
 import { isQuestionCategory, QUESTION_CATEGORIES } from "./categories";
 import { pickQuestion, secureRandom } from "./draw";
@@ -16,7 +15,7 @@ import {
 
 // The event's question base and the draw (S-07, PRD FR-014, FR-015). Functions take the client and the event id
 // (multi-tenant-events: every read and write is limited to that event) as parameters (no `astro:*`), so they are
-// tested against the local DB. Supabase errors always throw; expected outcomes (not found,
+// tested against the local DB. DB errors always throw; expected outcomes (not found,
 // duplicate, limits) come back as status unions.
 //
 // Every insert is one "on conflict (event_id, text_key) do nothing" upsert: text_key = lower(text) is unique per
@@ -28,8 +27,6 @@ export const QUESTION_NOT_FOUND_MESSAGE = questionMessages("pl").notFound;
 export const QUESTION_DUPLICATE_MESSAGE = questionMessages("pl").duplicate;
 
 const UNIQUE_VIOLATION = "23505";
-const COLUMNS = "id, category, text";
-const ON_CONFLICT = "event_id,text_key";
 
 type QuestionColumns = Pick<QuestionRow, "id" | "category" | "text">;
 
@@ -79,11 +76,10 @@ function countStarterMissing(questions: readonly QuestionDto[]): number {
 }
 
 // The whole base: category order, then by id (the starter base keeps its list order).
-export async function getQuestionList(db: DbClient, eventId: number): Promise<QuestionListDto> {
-  const { data, error } = await db.from("question").select(COLUMNS).eq("event_id", eventId);
-  if (error) {
-    fail("odczytać bazy pytań", error.message);
-  }
+export async function getQuestionList(db: PgClient, eventId: number): Promise<QuestionListDto> {
+  const data = await db<QuestionColumns[]>`
+    select id, category, text from public.question where event_id = ${eventId}
+  `.catch((error: unknown) => fail("odczytać bazy pytań", errorMessage(error)));
   const questions = data.map(toQuestionDto).sort(compareQuestions);
   return { questions, starterMissing: countStarterMissing(questions) };
 }
@@ -92,7 +88,7 @@ export async function getQuestionList(db: DbClient, eventId: number): Promise<Qu
 // Texts already in the base (any category, any letter case) are reported as duplicates. Refuses everything when the
 // base would grow past `limit` (a parameter only so tests can reach the boundary).
 export async function addQuestions(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   category: QuestionCategory,
   texts: readonly string[],
@@ -106,10 +102,9 @@ export async function addQuestions(
     return { status: "added", added: [], duplicates: [] };
   }
 
-  const { data: existing, error: readError } = await db.from("question").select("text").eq("event_id", eventId);
-  if (readError) {
-    fail("odczytać bazy pytań", readError.message);
-  }
+  const existing = await db<{ text: string }[]>`
+    select text from public.question where event_id = ${eventId}
+  `.catch((error: unknown) => fail("odczytać bazy pytań", errorMessage(error)));
   const taken = new Set(existing.map((row) => questionKey(row.text)));
   const duplicates: string[] = [];
   const fresh: string[] = [];
@@ -129,16 +124,13 @@ export async function addQuestions(
     return { status: "added", added: [], duplicates };
   }
 
-  const { data, error } = await db
-    .from("question")
-    .upsert(
-      fresh.map((text) => ({ event_id: eventId, category, text })),
-      { onConflict: ON_CONFLICT, ignoreDuplicates: true },
-    )
-    .select(COLUMNS);
-  if (error) {
-    fail("dodać pytań", error.message);
-  }
+  const rows = fresh.map((text) => ({ event_id: eventId, category, text }));
+  // `do nothing … returning` gives only the rows it inserted (what the ignoreDuplicates upsert returned).
+  const data = await db<QuestionColumns[]>`
+    insert into public.question ${db(rows, "event_id", "category", "text")}
+    on conflict (event_id, text_key) do nothing
+    returning id, category, text
+  `.catch((error: unknown) => fail("dodać pytań", errorMessage(error)));
   const added = data.map(toQuestionDto).sort((a, b) => a.id - b.id);
   // Someone added the same text in the meantime: the insert skipped it.
   const addedKeys = new Set(added.map((question) => questionKey(question.text)));
@@ -148,7 +140,7 @@ export async function addQuestions(
 
 // Changes a question's text and/or category.
 export async function updateQuestion(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   id: number,
   patch: QuestionPatch,
@@ -168,23 +160,30 @@ export async function updateQuestion(
 
   const query =
     Object.keys(update).length > 0
-      ? db.from("question").update(update).eq("id", id).eq("event_id", eventId).select(COLUMNS).maybeSingle()
-      : db.from("question").select(COLUMNS).eq("id", id).eq("event_id", eventId).maybeSingle();
-  const { data, error } = await query;
-  if (error) {
-    if (error.code === UNIQUE_VIOLATION) {
-      return { status: "duplicate" };
+      ? db<QuestionColumns[]>`
+          update public.question set ${db(update)}
+            where id = ${id} and event_id = ${eventId}
+            returning id, category, text
+        `
+      : db<QuestionColumns[]>`
+          select id, category, text from public.question where id = ${id} and event_id = ${eventId}
+        `;
+  const data = await query.then(maybeOne).catch((error: unknown) => {
+    if (sqlState(error) === UNIQUE_VIOLATION) {
+      return { status: "duplicate" } as const;
     }
-    fail("zmienić pytania", error.message);
+    fail("zmienić pytania", errorMessage(error));
+  });
+  if (data && "status" in data) {
+    return data;
   }
   return data ? { status: "updated", question: toQuestionDto(data) } : { status: "not-found" };
 }
 
-export async function deleteQuestion(db: DbClient, eventId: number, id: number): Promise<DeleteQuestionResult> {
-  const { data, error } = await db.from("question").delete().eq("id", id).eq("event_id", eventId).select("id");
-  if (error) {
-    fail("usunąć pytania", error.message);
-  }
+export async function deleteQuestion(db: PgClient, eventId: number, id: number): Promise<DeleteQuestionResult> {
+  const data = await db<{ id: number }[]>`
+    delete from public.question where id = ${id} and event_id = ${eventId} returning id
+  `.catch((error: unknown) => fail("usunąć pytania", errorMessage(error)));
   return data.length > 0 ? { status: "deleted" } : { status: "not-found" };
 }
 
@@ -204,15 +203,14 @@ export async function loadStarterQuestions(db: PgClient, eventId: number): Promi
 // Draws one question of the category (or of all), avoiding the drawer's recent ones; null when there is none.
 // The result goes only to whoever asked: nothing is stored.
 export async function drawQuestion(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   { category, recent }: DrawRequest,
   random: () => number = secureRandom,
 ): Promise<QuestionDto | null> {
-  const query = db.from("question").select(COLUMNS).eq("event_id", eventId);
-  const { data, error } = await (category ? query.eq("category", category) : query);
-  if (error) {
-    fail("wylosować pytania", error.message);
-  }
+  const data = await db<QuestionColumns[]>`
+    select id, category, text from public.question
+      where event_id = ${eventId} ${category ? db`and category = ${category}` : db``}
+  `.catch((error: unknown) => fail("wylosować pytania", errorMessage(error)));
   return pickQuestion(data.map(toQuestionDto), recent, random);
 }
