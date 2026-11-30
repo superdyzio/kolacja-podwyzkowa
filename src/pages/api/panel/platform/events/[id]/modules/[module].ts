@@ -30,6 +30,6 @@ export const PUT: APIRoute = async ({ locals, params, request }) => {
   if (!isPaidModule(module)) {
     return jsonError(400, modulesMessages(locals.locale).notPaid);
   }
-  const result = await unlockEventModule(api.db, api.staff.sessionId, eventId, module, body.data.unlocked);
+  const result = await unlockEventModule(api.pg, api.staff.sessionId, eventId, module, body.data.unlocked);
   return result.status === "not-found" ? denied(locals) : jsonResponse(result.modules);
 };

@@ -12,6 +12,7 @@ import {
   createTestSeating,
   hasLocalDb,
   localDb,
+  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -211,7 +212,7 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
   });
 
   it("leaves the reset of the guests working (it deletes the snapshots first)", async () => {
-    const result = await resetEvent(db, a.id, ["guests"]);
+    const result = await resetEvent(localPg(), a.id, ["guests"]);
     expect(result.status).toBe("reset");
     expect((await getGuestList(db, a.id)).guests).toEqual([]);
     expect(await seatRows(snapshotsA)).toEqual([]);

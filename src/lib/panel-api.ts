@@ -245,15 +245,15 @@ export async function findPanelTemplate(
   idParam: string | undefined,
   roles: readonly StaffRole[] = STAFF_ROLES,
 ): Promise<PanelTemplate | null> {
-  const db = getDb();
-  if (!locals.staff || !db || !getPg()) {
+  const pg = getPg();
+  if (!locals.staff || !getDb() || !pg) {
     return null;
   }
   const id = parseIntId(idParam);
   if (id === null) {
     return null;
   }
-  const row = await findTemplateRow(db, id);
+  const row = await findTemplateRow(pg, id);
   if (!row) {
     return null;
   }

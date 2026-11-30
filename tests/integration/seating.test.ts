@@ -20,6 +20,7 @@ import {
   deleteTestSnapshots,
   hasLocalDb,
   localDb,
+  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -262,7 +263,7 @@ describe.skipIf(!hasLocalDb)("seating service", () => {
     const { s, t1, t2, g1, g4 } = await setup();
     await seatGuest(db, event.id, g1, t1, 7);
     await seatGuest(db, event.id, g4, t2, 6);
-    const occupancy = (await getSeatOccupancy(db, event.id)).filter((occupant) =>
+    const occupancy = (await getSeatOccupancy(localPg(), event.id)).filter((occupant) =>
       s.tableIds.includes(occupant.tableId),
     );
     expect(occupancy).toEqual([

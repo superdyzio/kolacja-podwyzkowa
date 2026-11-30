@@ -18,7 +18,7 @@ import {
 import { getResetPreview, resetEvent } from "@/lib/reset/service";
 import type { DbClient } from "@/lib/supabase-client";
 import { getTvScreen, getTvScreenVersion } from "@/lib/tv-spotlight/service";
-import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
 
 // pub-quiz (S-28; FR-049): questions locked once asked, answers only to the OPEN question (a late one after the close
 // is refused under the lock), points from closed questions only, competition places at the results, the phone's and
@@ -245,9 +245,9 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
   });
 
   it("resets the quiz part: answers, scores and the run go, the questions stay and can be asked again", async () => {
-    const preview = await getResetPreview(db, a.id);
+    const preview = await getResetPreview(localPg(), a.id);
     expect(preview?.counts).toMatchObject({ quizAnswers: 4, quizAsked: 2 });
-    const result = await resetEvent(db, a.id, ["quiz"]);
+    const result = await resetEvent(localPg(), a.id, ["quiz"]);
     expect(result.status).toBe("reset");
     const board = await getQuizBoard(db, a.id);
     expect(board?.run).toBeNull();
@@ -257,7 +257,7 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
       [null, null, 0],
       [null, null, 0],
     ]);
-    expect((await getResetPreview(db, a.id))?.counts).toMatchObject({ quizAnswers: 0, quizAsked: 0 });
+    expect((await getResetPreview(localPg(), a.id))?.counts).toMatchObject({ quizAnswers: 0, quizAsked: 0 });
     expect((await runQuizAction(db, a.id, { action: "ask", questionId: question[0] })).status).toBe("done");
     expect((await runQuizAction(db, a.id, { action: "end" })).status).toBe("done");
     // Event B's quiz is untouched by A's reset.
@@ -338,7 +338,7 @@ describe.skipIf(!hasLocalDb)("pub quiz (integration)", () => {
           phase === "question" ? { phase: "question", question_id: ids[1] } : { phase: "results", question_id: null },
         );
 
-        expect(await deleteEvent(db, event.restaurantId, event.id)).toBe("deleted");
+        expect(await deleteEvent(localPg(), event.restaurantId, event.id)).toBe("deleted");
         const head = { count: "exact", head: true } as const;
         const left = await Promise.all([
           db.from("event").select("id", head).eq("id", event.id),

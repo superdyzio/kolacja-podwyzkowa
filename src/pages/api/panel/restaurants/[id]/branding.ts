@@ -23,7 +23,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  const branding = await getRestaurantBranding(api.db, api.restaurant.id);
+  const branding = await getRestaurantBranding(api.pg, api.restaurant.id);
   return branding ? jsonResponse(branding) : denied(locals);
 };
 
@@ -51,7 +51,7 @@ export const PATCH: APIRoute = async ({ locals, params, request }) => {
     }
     change.color = color.color;
   }
-  await updateRestaurantBranding(api.db, api.restaurant.id, change);
-  const branding = await getRestaurantBranding(api.db, api.restaurant.id);
+  await updateRestaurantBranding(api.pg, api.restaurant.id, change);
+  const branding = await getRestaurantBranding(api.pg, api.restaurant.id);
   return branding ? jsonResponse(branding) : denied(locals);
 };

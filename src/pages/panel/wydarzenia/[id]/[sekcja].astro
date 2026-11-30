@@ -67,6 +67,7 @@ if (!panel || !section || !access) {
 }
 
 const db = panel?.db;
+const pg = panel?.pg;
 const eventId = access?.event.id ?? 0;
 const mode = previewMode(access?.event.venueLeads ?? false, support !== null);
 const readOnly = mode !== "staff-leads";
@@ -99,11 +100,11 @@ const titles = {
 
 // The same server reads as the client's page of that section (support mode: without the diets).
 const loaded =
-  access && db && section
+  access && db && pg && section
     ? section === "goscie"
       ? { section, list: await getGuestList(db, eventId) }
       : section === "sale"
-        ? { section, venue: await getVenue(db, eventId), occupancy: await getSeatOccupancy(db, eventId) }
+        ? { section, venue: await getVenue(pg, eventId), occupancy: await getSeatOccupancy(pg, eventId) }
         : section === "rozsadzenie"
           ? { section, board: await getSeatingBoard(db, eventId), history: await getNeighbourHistory(db, eventId) }
           : section === "linki"

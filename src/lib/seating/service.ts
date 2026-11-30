@@ -1,8 +1,10 @@
 import { getGuestList } from "@/lib/guests/service";
 import type { Locale } from "@/lib/i18n/locale";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage } from "@/lib/sql";
 import type { DbClient } from "@/lib/supabase-client";
 import { DEFAULT_CHAIR_PITCH, compareTableNames, isTableShape } from "@/lib/venue/rules";
-import { getVenue } from "@/lib/venue/service";
+import { getVenueOverSupabase } from "@/lib/venue/legacy-supabase";
 import type {
   DraftSeatDto,
   DrawingRoomDto,
@@ -319,7 +321,7 @@ function toPublication(row: { id: number; published_at: string } | null): Public
 export async function getSeatingBoard(db: DbClient, eventId: number): Promise<SeatingBoardDto> {
   const [guestList, venue, assignments, latest, previous] = await Promise.all([
     getGuestList(db, eventId),
-    getVenue(db, eventId),
+    getVenueOverSupabase(db, eventId),
     getAssignments(db, eventId),
     getLatestSnapshot(db, eventId),
     previousSnapshotRow(db, eventId),
@@ -338,7 +340,7 @@ export async function getSeatingBoard(db: DbClient, eventId: number): Promise<Se
 export async function publishSeating(db: DbClient, eventId: number): Promise<PublishSeatingResult> {
   const [guestList, venue, assignments, latest] = await Promise.all([
     getGuestList(db, eventId),
-    getVenue(db, eventId),
+    getVenueOverSupabase(db, eventId),
     getAssignments(db, eventId),
     getLatestSnapshot(db, eventId),
   ]);
@@ -400,21 +402,17 @@ export async function getPublishedSeating(db: DbClient, eventId: number): Promis
   return toPublishedSeating(await getLatestSnapshot(db, eventId));
 }
 
-// Who sits where in the working arrangement (venue page confirmations).
-export async function getSeatOccupancy(db: DbClient, eventId: number): Promise<SeatOccupantDto[]> {
-  const [assignments, guests] = await Promise.all([
-    getAssignments(db, eventId),
-    db.from("guest").select("id, display_name").eq("event_id", eventId),
-  ]);
-  if (guests.error) {
-    fail("odczytać listy gości", guests.error.message);
-  }
-  const nameById = new Map(guests.data.map((guest) => [guest.id, guest.display_name]));
-  return assignments.map((assignment) => ({
-    tableId: assignment.tableId,
-    seat: assignment.seat,
-    guestName: nameById.get(assignment.guestId) ?? "?",
-  }));
+// Who sits where in the working arrangement (venue page confirmations), by table and seat. own-postgres: ported with
+// area b (its venue and template callers); one read, the guest's name joined within the event ("?" without one).
+export async function getSeatOccupancy(db: PgClient, eventId: number): Promise<SeatOccupantDto[]> {
+  const rows = await db<{ table_id: number; seat: number; display_name: string | null }[]>`
+    select a.table_id, a.seat, g.display_name
+      from public.seat_assignment a
+      left join public.guest g on g.id = a.guest_id and g.event_id = a.event_id
+      where a.event_id = ${eventId}
+      order by a.table_id, a.seat
+  `.catch((error: unknown) => fail("odczytać rozsadzenia", errorMessage(error)));
+  return rows.map((row) => ({ tableId: row.table_id, seat: row.seat, guestName: row.display_name ?? "?" }));
 }
 
 // Supabase error codes of constraint violations: unique (a guest or seat twice, a pinned collision), foreign key
@@ -533,7 +531,7 @@ export async function saveDraft(
 ): Promise<SaveDraftResult> {
   const [guestList, venue, assignments] = await Promise.all([
     getGuestList(db, eventId),
-    getVenue(db, eventId),
+    getVenueOverSupabase(db, eventId),
     getAssignments(db, eventId),
   ]);
   const problems = validateDraft({ guestList, venue, assignments }, seats);
@@ -556,7 +554,7 @@ export async function restoreSnapshot(
   const [snapshot, guestList, venue, assignments] = await Promise.all([
     getSnapshot(db, eventId, snapshotId),
     getGuestList(db, eventId),
-    getVenue(db, eventId),
+    getVenueOverSupabase(db, eventId),
     getAssignments(db, eventId),
   ]);
   if (!snapshot) {

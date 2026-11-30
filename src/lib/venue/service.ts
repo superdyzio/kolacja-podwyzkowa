@@ -1,5 +1,6 @@
 import type { Database } from "@/db/database.types";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage, json, maybeOne, one, rpcVoid, sqlState } from "@/lib/sql";
 import type {
   PlanImageType,
   RoomDto,
@@ -34,7 +35,7 @@ import {
 
 // Venue plan image, rooms and tables (PRD FR-005, FR-006) of one event. Functions take the client and the event id
 // as parameters (no `astro:*`), so they are tested against the local DB; every read and write is limited to that event
-// (multi-tenant-events), and a room of another event is „room not found” (composite foreign key). Supabase errors always throw; expected
+// (multi-tenant-events), and a room of another event is „room not found” (composite foreign key). DB errors always throw; expected
 // outcomes (not found, duplicate name, limits, invalid fields) come back as status unions.
 //
 // The image (base64) is read only by getPlanImage(); every other query selects plan metadata only.
@@ -43,17 +44,15 @@ const UNIQUE_VIOLATION = "23505";
 const FOREIGN_KEY_VIOLATION = "23503";
 const ROOM_FOREIGN_KEY = "venue_table_room_id_fkey";
 
-const PLAN_METADATA_COLUMNS = "mime_type, byte_size, updated_at, chair_pitch";
-const ROOM_COLUMNS = "id, name, outline_x, outline_y, outline_w, outline_h";
-const TABLE_COLUMNS = "id, room_id, name, seat_count, shape, pos_x, pos_y, rotation";
-
 type PlanMetadata = Pick<VenuePlanRow, "mime_type" | "byte_size" | "updated_at">;
-type RoomColumns = Pick<VenueRoomRow, "id" | "name" | "outline_x" | "outline_y" | "outline_w" | "outline_h">;
-type TableColumns = Pick<
+export type PlanColumns = Pick<VenuePlanRow, "mime_type" | "byte_size" | "updated_at" | "chair_pitch">;
+export type RoomColumns = Pick<VenueRoomRow, "id" | "name" | "outline_x" | "outline_y" | "outline_w" | "outline_h">;
+export type TableColumns = Pick<
   VenueTableRow,
   "id" | "room_id" | "name" | "seat_count" | "shape" | "pos_x" | "pos_y" | "rotation"
 >;
 type TableUpdate = Database["public"]["Tables"]["venue_table"]["Update"];
+type RoomUpdate = Database["public"]["Tables"]["venue_room"]["Update"];
 
 export type SavePlanResult =
   { status: "saved"; plan: VenuePlanDto } | { status: "too-large"; limit: number } | { status: "unsupported-type" };
@@ -162,25 +161,15 @@ function toTableDto(row: TableColumns): TableDto {
   };
 }
 
-// Plan metadata, rooms in creation order, tables ordered by their room and then by name („Stolik 2” < „Stolik 10”).
-export async function getVenue(db: DbClient, eventId: number): Promise<VenueDto> {
-  const [plan, rooms, tables] = await Promise.all([
-    db.from("venue_plan").select(PLAN_METADATA_COLUMNS).eq("event_id", eventId).maybeSingle(),
-    db.from("venue_room").select(ROOM_COLUMNS).eq("event_id", eventId).order("id"),
-    db.from("venue_table").select(TABLE_COLUMNS).eq("event_id", eventId),
-  ]);
-  if (plan.error) {
-    fail("odczytać planu", plan.error.message);
-  }
-  if (rooms.error) {
-    fail("odczytać sal", rooms.error.message);
-  }
-  if (tables.error) {
-    fail("odczytać stolików", tables.error.message);
-  }
-
-  const roomOrder = new Map(rooms.data.map((room, index) => [room.id, index]));
-  const sortedTables = tables.data
+// The venue from its three reads: rooms in the order given (creation order), tables ordered by their room and then by
+// name („Stolik 2” < „Stolik 10”). Pure; also used by the temporary supabase-js reader (legacy-supabase.ts).
+export function toVenueDto(
+  plan: PlanColumns | null,
+  rooms: readonly RoomColumns[],
+  tables: readonly TableColumns[],
+): VenueDto {
+  const roomOrder = new Map(rooms.map((room, index) => [room.id, index]));
+  const sortedTables = tables
     .map(toTableDto)
     .sort(
       (a, b) =>
@@ -190,23 +179,43 @@ export async function getVenue(db: DbClient, eventId: number): Promise<VenueDto>
     );
 
   return {
-    plan: plan.data ? toPlanDto(plan.data) : null,
-    rooms: rooms.data.map(toRoomDto),
+    plan: plan ? toPlanDto(plan) : null,
+    rooms: rooms.map(toRoomDto),
     tables: sortedTables,
-    chairPitch: plan.data?.chair_pitch ?? DEFAULT_CHAIR_PITCH,
+    chairPitch: plan?.chair_pitch ?? DEFAULT_CHAIR_PITCH,
   };
 }
 
+// Plan metadata, rooms in creation order, tables ordered by their room and then by name („Stolik 2” < „Stolik 10”).
+export async function getVenue(db: PgClient, eventId: number): Promise<VenueDto> {
+  const [plan, rooms, tables] = await Promise.all([
+    db<PlanColumns[]>`
+      select mime_type, byte_size, updated_at, chair_pitch from public.venue_plan where event_id = ${eventId}
+    `
+      .then(maybeOne)
+      .catch((error: unknown) => fail("odczytać planu", errorMessage(error))),
+    db<RoomColumns[]>`
+      select id, name, outline_x, outline_y, outline_w, outline_h
+        from public.venue_room
+        where event_id = ${eventId}
+        order by id
+    `.catch((error: unknown) => fail("odczytać sal", errorMessage(error))),
+    db<TableColumns[]>`
+      select id, room_id, name, seat_count, shape, pos_x, pos_y, rotation
+        from public.venue_table
+        where event_id = ${eventId}
+    `.catch((error: unknown) => fail("odczytać stolików", errorMessage(error))),
+  ]);
+  return toVenueDto(plan, rooms, tables);
+}
+
 // The stored image with its sniffed type, or null before the first upload.
-export async function getPlanImage(db: DbClient, eventId: number): Promise<PlanImage | null> {
-  const { data, error } = await db
-    .from("venue_plan")
-    .select("mime_type, image_base64, updated_at")
-    .eq("event_id", eventId)
-    .maybeSingle();
-  if (error) {
-    fail("odczytać planu", error.message);
-  }
+export async function getPlanImage(db: PgClient, eventId: number): Promise<PlanImage | null> {
+  const data = await db<{ mime_type: string; image_base64: string; updated_at: string }[]>`
+    select mime_type, image_base64, updated_at from public.venue_plan where event_id = ${eventId}
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczytać planu", errorMessage(error)));
   if (!data) {
     return null;
   }
@@ -217,7 +226,7 @@ export async function getPlanImage(db: DbClient, eventId: number): Promise<PlanI
 }
 
 // Uploads or replaces the plan. The type comes from the magic bytes; tables and their pins are untouched.
-export async function savePlanImage(db: DbClient, eventId: number, bytes: Uint8Array): Promise<SavePlanResult> {
+export async function savePlanImage(db: PgClient, eventId: number, bytes: Uint8Array): Promise<SavePlanResult> {
   if (bytes.length > MAX_PLAN_BYTES) {
     return { status: "too-large", limit: MAX_PLAN_BYTES };
   }
@@ -225,40 +234,43 @@ export async function savePlanImage(db: DbClient, eventId: number, bytes: Uint8A
   if (!mimeType) {
     return { status: "unsupported-type" };
   }
-  const { data, error } = await db
-    .from("venue_plan")
-    .upsert(
-      {
-        event_id: eventId,
-        mime_type: mimeType,
-        byte_size: bytes.length,
-        image_base64: bytesToBase64(bytes),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "event_id" },
-    )
-    .select(PLAN_METADATA_COLUMNS)
-    .single();
-  if (error) {
-    fail("zapisać planu", error.message);
-  }
+  const row = {
+    event_id: eventId,
+    mime_type: mimeType,
+    byte_size: bytes.length,
+    image_base64: bytesToBase64(bytes),
+    updated_at: new Date().toISOString(),
+  };
+  // Only the sent columns change on a replace: the chair pitch stays.
+  const data = await db<PlanColumns[]>`
+    insert into public.venue_plan ${db(row)}
+      on conflict (event_id) do update set
+        mime_type = excluded.mime_type,
+        byte_size = excluded.byte_size,
+        image_base64 = excluded.image_base64,
+        updated_at = excluded.updated_at
+      returning mime_type, byte_size, updated_at, chair_pitch
+  `
+    .then(one)
+    .catch((error: unknown) => fail("zapisać planu", errorMessage(error)));
   return { status: "saved", plan: toPlanDto(data) };
 }
 
 async function countRows(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   table: "venue_room" | "venue_table",
   action: string,
 ): Promise<number> {
-  const { count, error } = await db.from(table).select("id", { count: "exact", head: true }).eq("event_id", eventId);
-  if (error) {
-    fail(action, error.message);
-  }
-  return count ?? 0;
+  const data = await db<{ count: number }[]>`
+    select count(*) as count from public.${db(table)} where event_id = ${eventId}
+  `
+    .then(one)
+    .catch((error: unknown) => fail(action, errorMessage(error)));
+  return data.count;
 }
 
-export async function addRoom(db: DbClient, eventId: number, rawName: string): Promise<AddRoomResult> {
+export async function addRoom(db: PgClient, eventId: number, rawName: string): Promise<AddRoomResult> {
   const name = normalizeVenueName(rawName);
   const reason = validateRoomName(name);
   if (reason) {
@@ -267,18 +279,25 @@ export async function addRoom(db: DbClient, eventId: number, rawName: string): P
   if ((await countRows(db, eventId, "venue_room", "policzyć sal")) >= MAX_ROOMS) {
     return { status: "too-many", limit: MAX_ROOMS };
   }
-  const { data, error } = await db.from("venue_room").insert({ event_id: eventId, name }).select(ROOM_COLUMNS).single();
-  if (error) {
-    if (error.code === UNIQUE_VIOLATION) {
-      return { status: "duplicate" };
-    }
-    fail("dodać sali", error.message);
+  const data = await db<RoomColumns[]>`
+    insert into public.venue_room (event_id, name) values (${eventId}, ${name})
+      returning id, name, outline_x, outline_y, outline_w, outline_h
+  `
+    .then(one)
+    .catch((error: unknown) => {
+      if (sqlState(error) === UNIQUE_VIOLATION) {
+        return { status: "duplicate" } as const;
+      }
+      fail("dodać sali", errorMessage(error));
+    });
+  if ("status" in data) {
+    return data;
   }
   return { status: "added", room: toRoomDto(data) };
 }
 
 export async function renameRoom(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   id: number,
   rawName: string,
@@ -291,7 +310,7 @@ export async function renameRoom(
       : result;
 }
 
-function outlineColumns(outline: RoomOutline | null) {
+function outlineColumns(outline: RoomOutline | null): RoomUpdate {
   if (outline === null) {
     return { outline_x: null, outline_y: null, outline_w: null, outline_h: null };
   }
@@ -301,12 +320,12 @@ function outlineColumns(outline: RoomOutline | null) {
 
 // Renames a room and/or sets its outline (null clears it). Neither touches its tables or anyone's seat.
 export async function updateRoom(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   id: number,
   patch: RoomPatch,
 ): Promise<UpdateRoomResult> {
-  const update: Database["public"]["Tables"]["venue_room"]["Update"] = {};
+  const update: RoomUpdate = {};
   if (patch.name !== undefined) {
     const name = normalizeVenueName(patch.name);
     const reason = validateRoomName(name);
@@ -323,49 +342,50 @@ export async function updateRoom(
   }
   const query =
     Object.keys(update).length > 0
-      ? db.from("venue_room").update(update).eq("id", id).eq("event_id", eventId).select(ROOM_COLUMNS).maybeSingle()
-      : db.from("venue_room").select(ROOM_COLUMNS).eq("id", id).eq("event_id", eventId).maybeSingle();
-  const { data, error } = await query;
-  if (error) {
-    if (error.code === UNIQUE_VIOLATION) {
-      return { status: "duplicate" };
+      ? db<RoomColumns[]>`
+          update public.venue_room set ${db(update)}
+            where id = ${id} and event_id = ${eventId}
+            returning id, name, outline_x, outline_y, outline_w, outline_h
+        `
+      : db<RoomColumns[]>`
+          select id, name, outline_x, outline_y, outline_w, outline_h
+            from public.venue_room
+            where id = ${id} and event_id = ${eventId}
+        `;
+  const data = await query.then(maybeOne).catch((error: unknown) => {
+    if (sqlState(error) === UNIQUE_VIOLATION) {
+      return { status: "duplicate" } as const;
     }
-    fail("zmienić sali", error.message);
+    fail("zmienić sali", errorMessage(error));
+  });
+  if (data && "status" in data) {
+    return data;
   }
   return data ? { status: "updated", room: toRoomDto(data) } : { status: "not-found" };
 }
 
 // The venue-wide chair pitch; it lives with the plan, so there must be one.
-export async function setChairPitch(db: DbClient, eventId: number, pitch: number): Promise<SetChairPitchResult> {
+export async function setChairPitch(db: PgClient, eventId: number, pitch: number): Promise<SetChairPitchResult> {
   if (!isValidChairPitch(pitch)) {
     return { status: "invalid" };
   }
-  const { data, error } = await db
-    .from("venue_plan")
-    .update({ chair_pitch: roundChairPitch(pitch) })
-    .eq("event_id", eventId)
-    .select("event_id");
-  if (error) {
-    fail("zmienić skali", error.message);
-  }
+  const data = await db`
+    update public.venue_plan set chair_pitch = ${roundChairPitch(pitch)} where event_id = ${eventId} returning event_id
+  `.catch((error: unknown) => fail("zmienić skali", errorMessage(error)));
   return data.length > 0 ? { status: "updated" } : { status: "no-plan" };
 }
 
 // Deletes a room together with its tables (FK on delete cascade); S-03 seat assignments at them go too.
-export async function deleteRoom(db: DbClient, eventId: number, id: number): Promise<DeleteRoomResult> {
-  const { count, error: countError } = await db
-    .from("venue_table")
-    .select("id", { count: "exact", head: true })
-    .eq("room_id", id)
-    .eq("event_id", eventId);
-  if (countError) {
-    fail("policzyć stolików", countError.message);
-  }
-  const { data, error } = await db.from("venue_room").delete().eq("id", id).eq("event_id", eventId).select("id");
-  if (error) {
-    fail("usunąć sali", error.message);
-  }
-  return data.length > 0 ? { status: "deleted", tablesDeleted: count ?? 0 } : { status: "not-found" };
+export async function deleteRoom(db: PgClient, eventId: number, id: number): Promise<DeleteRoomResult> {
+  const counted = await db<{ count: number }[]>`
+    select count(*) as count from public.venue_table where room_id = ${id} and event_id = ${eventId}
+  `
+    .then(one)
+    .catch((error: unknown) => fail("policzyć stolików", errorMessage(error)));
+  const data = await db`
+    delete from public.venue_room where id = ${id} and event_id = ${eventId} returning id
+  `.catch((error: unknown) => fail("usunąć sali", errorMessage(error)));
+  return data.length > 0 ? { status: "deleted", tablesDeleted: counted.count } : { status: "not-found" };
 }
 
 // Names normalized; positions rounded to 4 decimals (after validation).
@@ -399,17 +419,18 @@ function normalizeName<T extends TablePatch>(fields: T): T {
 
 type TableWriteError = { status: "duplicate" } | { status: "room-not-found" };
 
-function tableWriteError(error: { code: string; message: string }, action: string): TableWriteError {
-  if (error.code === UNIQUE_VIOLATION) {
+function tableWriteError(error: unknown, action: string): TableWriteError {
+  const code = sqlState(error);
+  if (code === UNIQUE_VIOLATION) {
     return { status: "duplicate" };
   }
-  if (error.code === FOREIGN_KEY_VIOLATION && error.message.includes(ROOM_FOREIGN_KEY)) {
+  if (code === FOREIGN_KEY_VIOLATION && errorMessage(error).includes(ROOM_FOREIGN_KEY)) {
     return { status: "room-not-found" };
   }
-  fail(action, error.message);
+  fail(action, errorMessage(error));
 }
 
-export async function addTable(db: DbClient, eventId: number, input: TableFields): Promise<AddTableResult> {
+export async function addTable(db: PgClient, eventId: number, input: TableFields): Promise<AddTableResult> {
   const fields = normalizeName(input);
   const problem = validateTableFields(fields);
   if (problem) {
@@ -418,22 +439,24 @@ export async function addTable(db: DbClient, eventId: number, input: TableFields
   if ((await countRows(db, eventId, "venue_table", "policzyć stolików")) >= MAX_TABLES) {
     return { status: "too-many", limit: MAX_TABLES };
   }
-  const { data, error } = await db
-    .from("venue_table")
-    .insert({
-      event_id: eventId,
-      room_id: fields.roomId,
-      name: fields.name,
-      seat_count: fields.seatCount,
-      shape: fields.shape,
-      pos_x: roundFraction(fields.x),
-      pos_y: roundFraction(fields.y),
-      rotation: normalizeRotation(fields.rotation ?? 0),
-    })
-    .select(TABLE_COLUMNS)
-    .single();
-  if (error) {
-    return tableWriteError(error, "dodać stolika");
+  const row = {
+    event_id: eventId,
+    room_id: fields.roomId,
+    name: fields.name,
+    seat_count: fields.seatCount,
+    shape: fields.shape,
+    pos_x: roundFraction(fields.x),
+    pos_y: roundFraction(fields.y),
+    rotation: normalizeRotation(fields.rotation ?? 0),
+  };
+  const data = await db<TableColumns[]>`
+    insert into public.venue_table ${db(row)}
+      returning id, room_id, name, seat_count, shape, pos_x, pos_y, rotation
+  `
+    .then(one)
+    .catch((error: unknown) => tableWriteError(error, "dodać stolika"));
+  if ("status" in data) {
+    return data;
   }
   return { status: "added", table: toTableDto(data) };
 }
@@ -441,7 +464,7 @@ export async function addTable(db: DbClient, eventId: number, input: TableFields
 // Changes any of a table's fields (the pin needs x and y together). Seating rules for seat-count changes and
 // deletions belong to S-03 (see the venue migration).
 export async function updateTable(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   id: number,
   patch: TablePatch,
@@ -454,20 +477,27 @@ export async function updateTable(
   const update = toTableUpdate(fields);
   const query =
     Object.keys(update).length > 0
-      ? db.from("venue_table").update(update).eq("id", id).eq("event_id", eventId).select(TABLE_COLUMNS).maybeSingle()
-      : db.from("venue_table").select(TABLE_COLUMNS).eq("id", id).eq("event_id", eventId).maybeSingle();
-  const { data, error } = await query;
-  if (error) {
-    return tableWriteError(error, "zmienić stolika");
+      ? db<TableColumns[]>`
+          update public.venue_table set ${db(update)}
+            where id = ${id} and event_id = ${eventId}
+            returning id, room_id, name, seat_count, shape, pos_x, pos_y, rotation
+        `
+      : db<TableColumns[]>`
+          select id, room_id, name, seat_count, shape, pos_x, pos_y, rotation
+            from public.venue_table
+            where id = ${id} and event_id = ${eventId}
+        `;
+  const data = await query.then(maybeOne).catch((error: unknown) => tableWriteError(error, "zmienić stolika"));
+  if (data && "status" in data) {
+    return data;
   }
   return data ? { status: "updated", table: toTableDto(data) } : { status: "not-found" };
 }
 
-export async function deleteTable(db: DbClient, eventId: number, id: number): Promise<DeleteTableResult> {
-  const { data, error } = await db.from("venue_table").delete().eq("id", id).eq("event_id", eventId).select("id");
-  if (error) {
-    fail("usunąć stolika", error.message);
-  }
+export async function deleteTable(db: PgClient, eventId: number, id: number): Promise<DeleteTableResult> {
+  const data = await db`
+    delete from public.venue_table where id = ${id} and event_id = ${eventId} returning id
+  `.catch((error: unknown) => fail("usunąć stolika", errorMessage(error)));
   return data.length > 0 ? { status: "deleted" } : { status: "not-found" };
 }
 
@@ -482,7 +512,7 @@ const LAYOUT_ERRORS: Record<string, ApplyVenueLayoutResult> = {
 // Writes an accepted drawing proposal in one transaction (DB function apply_venue_layout): existing tables only move
 // and turn, so their seat assignments and pins stay; nothing is deleted. Any problem → nothing is written.
 export async function applyVenueLayout(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   layout: VenueLayout,
 ): Promise<ApplyVenueLayoutResult> {
@@ -524,20 +554,21 @@ export async function applyVenueLayout(
     }),
     chairPitch: layout.chairPitch === null ? null : roundChairPitch(layout.chairPitch),
   };
-  const { error } = await db.rpc("apply_venue_layout", {
-    p_event_id: eventId,
-    p_layout: payload,
-    p_max_tables: MAX_TABLES,
-  });
-  if (!error) {
-    return { status: "applied" };
+  try {
+    await rpcVoid(db, "apply_venue_layout", {
+      p_event_id: eventId,
+      p_layout: json(payload),
+      p_max_tables: MAX_TABLES,
+    });
+  } catch (error) {
+    const known = LAYOUT_ERRORS[errorMessage(error)] as ApplyVenueLayoutResult | undefined;
+    if (known) {
+      return known;
+    }
+    if (sqlState(error) === UNIQUE_VIOLATION) {
+      return { status: "duplicate" };
+    }
+    fail("zapisać układu sali", errorMessage(error));
   }
-  const known = LAYOUT_ERRORS[error.message] as ApplyVenueLayoutResult | undefined;
-  if (known) {
-    return known;
-  }
-  if (error.code === UNIQUE_VIOLATION) {
-    return { status: "duplicate" };
-  }
-  fail("zapisać układu sali", error.message);
+  return { status: "applied" };
 }

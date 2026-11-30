@@ -1,7 +1,7 @@
 import type { PgClient } from "@/lib/postgres-client";
 import { loadStarterQuestions } from "@/lib/questions/service";
 import { getSeatOccupancy } from "@/lib/seating/service";
-import type { DbClient } from "@/lib/supabase-client";
+import { errorMessage, maybeOne, rpcValue } from "@/lib/sql";
 import { getVenue } from "@/lib/venue/service";
 import type { TemplateUpdatePreviewDto, TemplateUpdateResultDto, VenueTemplateSummaryDto } from "@/types";
 import { templateUpdatePreview } from "./preview";
@@ -9,7 +9,7 @@ import { templateUpdatePreview } from "./preview";
 // A restaurant's venue templates in the panel (venue-templates, S-15; FR-030). A template is an event row with
 // is_template = true; every query here is filtered by the restaurant the central guard opened AND by is_template, so
 // a template of another restaurant, an event id and an unknown id all behave alike ("not-found" / null). Copies and
-// the update are database functions (one transaction each). Supabase errors throw.
+// the update are database functions (one transaction each). DB errors throw.
 
 function fail(action: string, message: string): never {
   throw new Error(`Nie udało się ${action}: ${message}`);
@@ -22,28 +22,24 @@ function raised(message: string, code: string): boolean {
 // The template row behind an id, or null (an event, unknown): the first step of the template guard
 // (findPanelTemplate in src/lib/panel-api.ts), which then opens its restaurant.
 export async function findTemplateRow(
-  db: DbClient,
+  db: PgClient,
   templateId: number,
 ): Promise<{ id: number; name: string; restaurantId: number } | null> {
-  const { data, error } = await db
-    .from("event")
-    .select("id, name, restaurant_id")
-    .eq("id", templateId)
-    .eq("is_template", true)
-    .maybeSingle();
-  if (error) {
-    fail("odczytać szablonu sali", error.message);
-  }
+  const data = await db<{ id: number; name: string; restaurant_id: number }[]>`
+    select id, name, restaurant_id from public.event where id = ${templateId} and is_template = true
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczytać szablonu sali", errorMessage(error)));
   return data ? { id: data.id, name: data.name, restaurantId: data.restaurant_id } : null;
 }
 
 // Every template of the restaurant with its counters, by name (Polish order) then id.
-export async function listVenueTemplates(db: DbClient, restaurantId: number): Promise<VenueTemplateSummaryDto[]> {
+export async function listVenueTemplates(db: PgClient, restaurantId: number): Promise<VenueTemplateSummaryDto[]> {
   return readSummaries(db, restaurantId, null);
 }
 
 export async function getVenueTemplate(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   templateId: number,
 ): Promise<VenueTemplateSummaryDto | null> {
@@ -51,42 +47,39 @@ export async function getVenueTemplate(
 }
 
 async function readSummaries(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   templateId: number | null,
 ): Promise<VenueTemplateSummaryDto[]> {
-  let query = db.from("event").select("id, name").eq("restaurant_id", restaurantId).eq("is_template", true);
-  if (templateId !== null) {
-    query = query.eq("id", templateId);
-  }
-  const { data: rows, error } = await query;
-  if (error) {
-    fail("odczytać szablonów sal", error.message);
-  }
+  const rows = await db<{ id: number; name: string }[]>`
+    select id, name
+      from public.event
+      where restaurant_id = ${restaurantId}
+        and is_template = true
+        ${templateId === null ? db`` : db`and id = ${templateId}`}
+  `.catch((error: unknown) => fail("odczytać szablonów sal", errorMessage(error)));
   if (rows.length === 0) {
     return [];
   }
   const ids = rows.map((row) => row.id);
+  const counted = (error: unknown) => fail("policzyć sal szablonów", errorMessage(error));
   const [rooms, tables, plans] = await Promise.all([
-    db.from("venue_room").select("event_id").in("event_id", ids),
-    db.from("venue_table").select("event_id, seat_count").in("event_id", ids),
-    db.from("venue_plan").select("event_id").in("event_id", ids),
+    db<{ event_id: number }[]>`select event_id from public.venue_room where event_id = any(${ids})`.catch(counted),
+    db<{ event_id: number; seat_count: number }[]>`
+      select event_id, seat_count from public.venue_table where event_id = any(${ids})
+    `.catch(counted),
+    db<{ event_id: number }[]>`select event_id from public.venue_plan where event_id = any(${ids})`.catch(counted),
   ]);
-  for (const result of [rooms, tables, plans]) {
-    if (result.error) {
-      fail("policzyć sal szablonów", result.error.message);
-    }
-  }
   return rows
     .map((row) => {
-      const own = (tables.data ?? []).filter((table) => table.event_id === row.id);
+      const own = tables.filter((table) => table.event_id === row.id);
       return {
         id: row.id,
         name: row.name,
-        roomCount: (rooms.data ?? []).filter((room) => room.event_id === row.id).length,
+        roomCount: rooms.filter((room) => room.event_id === row.id).length,
         tableCount: own.length,
         seatCount: own.reduce((sum, table) => sum + table.seat_count, 0),
-        hasPlan: (plans.data ?? []).some((plan) => plan.event_id === row.id),
+        hasPlan: plans.some((plan) => plan.event_id === row.id),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name, "pl", { numeric: true }) || a.id - b.id);
@@ -97,89 +90,84 @@ export type CreateTemplateResult = { status: "created"; template: VenueTemplateS
 // A new template: empty (sourceEventId null) or a copy of the venue of an event of the SAME restaurant (another
 // restaurant's or an unknown event → "not-found", like an unknown id). The name is validated.
 export async function createVenueTemplate(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   name: string,
   sourceEventId: number | null,
 ): Promise<CreateTemplateResult> {
-  const { data, error } = await db.rpc("create_venue_template", {
-    p_restaurant_id: restaurantId,
-    p_name: name,
-    p_source_event_id: sourceEventId,
-  });
-  if (error) {
-    if (raised(error.message, "SOURCE_NOT_FOUND") || raised(error.message, "RESTAURANT_NOT_FOUND")) {
+  let data: number;
+  try {
+    data = await rpcValue<number>(db, "create_venue_template", {
+      p_restaurant_id: restaurantId,
+      p_name: name,
+      p_source_event_id: sourceEventId,
+    });
+  } catch (error) {
+    const message = errorMessage(error);
+    if (raised(message, "SOURCE_NOT_FOUND") || raised(message, "RESTAURANT_NOT_FOUND")) {
       return { status: "not-found" };
     }
-    fail("utworzyć szablonu sali", error.message);
+    fail("utworzyć szablonu sali", message);
   }
   const template = await getVenueTemplate(db, restaurantId, data);
   return template ? { status: "created", template } : { status: "not-found" };
 }
 
 export async function renameVenueTemplate(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   templateId: number,
   name: string,
 ): Promise<"updated" | "not-found"> {
-  const { data, error } = await db
-    .from("event")
-    .update({ name })
-    .eq("id", templateId)
-    .eq("restaurant_id", restaurantId)
-    .eq("is_template", true)
-    .select("id");
-  if (error) {
-    fail("zapisać nazwy szablonu", error.message);
-  }
+  const data = await db`
+    update public.event
+      set name = ${name}
+      where id = ${templateId} and restaurant_id = ${restaurantId} and is_template = true
+      returning id
+  `.catch((error: unknown) => fail("zapisać nazwy szablonu", errorMessage(error)));
   return data.length > 0 ? "updated" : "not-found";
 }
 
 // Deletes the template and its venue (ON DELETE CASCADE). Events created from it keep their own copies.
 export async function deleteVenueTemplate(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   templateId: number,
 ): Promise<"deleted" | "not-found"> {
-  const { data, error } = await db
-    .from("event")
-    .delete()
-    .eq("id", templateId)
-    .eq("restaurant_id", restaurantId)
-    .eq("is_template", true)
-    .select("id");
-  if (error) {
-    fail("usunąć szablonu sali", error.message);
-  }
+  const data = await db`
+    delete from public.event
+      where id = ${templateId} and restaurant_id = ${restaurantId} and is_template = true
+      returning id
+  `.catch((error: unknown) => fail("usunąć szablonu sali", errorMessage(error)));
   return data.length > 0 ? "deleted" : "not-found";
 }
 
 // A new event of the restaurant with a copy of the template's venue (one transaction), then — best effort, like every
-// new event (createEvent) — the starter questions. The input is validated. own-postgres (phases 2–3): `pg` only for
-// the already ported loadStarterQuestions, until this area is ported.
+// new event (createEvent) — the starter questions. The input is validated.
 export async function createEventFromTemplate(
-  db: DbClient,
-  pg: PgClient,
+  db: PgClient,
   restaurantId: number,
   templateId: number,
   input: { name: string; date: string; expectedGuests: number | null },
 ): Promise<{ status: "created"; eventId: number } | { status: "not-found" }> {
-  const { data, error } = await db.rpc("create_event_from_template", {
-    p_restaurant_id: restaurantId,
-    p_template_id: templateId,
-    p_name: input.name,
-    p_date: input.date,
-    p_expected_guests: input.expectedGuests,
-  });
-  if (error) {
-    if (raised(error.message, "TEMPLATE_NOT_FOUND")) {
+  let data: number;
+  try {
+    data = await rpcValue<number>(db, "create_event_from_template", {
+      p_restaurant_id: restaurantId,
+      p_template_id: templateId,
+      p_name: input.name,
+      p_date: input.date,
+      p_expected_guests: input.expectedGuests,
+    });
+  } catch (error) {
+    const message = errorMessage(error);
+    if (raised(message, "TEMPLATE_NOT_FOUND")) {
       return { status: "not-found" };
     }
-    fail("utworzyć wydarzenia z szablonu", error.message);
+    fail("utworzyć wydarzenia z szablonu", message);
   }
   try {
-    await loadStarterQuestions(pg, data);
+    await loadStarterQuestions(db, data);
   } catch (seedError) {
     // eslint-disable-next-line no-console -- the only trace of a failed seed (server logs); the event itself is fine
     console.error("Nie udało się wczytać bazy startowej pytań:", seedError);
@@ -190,7 +178,7 @@ export async function createEventFromTemplate(
 // What „Zaktualizuj z szablonu” would change in the event's venue, or null when the template is not one of the
 // restaurant's. The event was opened by the event guard (same restaurant).
 export async function previewTemplateUpdate(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   eventId: number,
   templateId: number,
@@ -212,7 +200,7 @@ export type ApplyTemplateResult = { status: "applied"; result: TemplateUpdateRes
 // „Zaktualizuj z szablonu”: one transaction (apply_venue_template). An event or template outside the restaurant (or a
 // swapped id) → "not-found".
 export async function applyVenueTemplate(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   eventId: number,
   templateId: number,
@@ -220,12 +208,15 @@ export async function applyVenueTemplate(
   if (!(await getVenueTemplate(db, restaurantId, templateId))) {
     return { status: "not-found" };
   }
-  const { data, error } = await db.rpc("apply_venue_template", { p_event_id: eventId, p_template_id: templateId });
-  if (error) {
-    if (raised(error.message, "EVENT_NOT_FOUND") || raised(error.message, "TEMPLATE_NOT_FOUND")) {
+  let data: unknown;
+  try {
+    data = await rpcValue(db, "apply_venue_template", { p_event_id: eventId, p_template_id: templateId });
+  } catch (error) {
+    const message = errorMessage(error);
+    if (raised(message, "EVENT_NOT_FOUND") || raised(message, "TEMPLATE_NOT_FOUND")) {
       return { status: "not-found" };
     }
-    fail("zaktualizować sali z szablonu", error.message);
+    fail("zaktualizować sali z szablonu", message);
   }
   const counts = data as Partial<Record<keyof TemplateUpdateResultDto, unknown>> | null;
   const number = (value: unknown) => (typeof value === "number" ? value : 0);

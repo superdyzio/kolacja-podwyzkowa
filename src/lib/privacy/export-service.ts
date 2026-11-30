@@ -9,7 +9,7 @@ import { getRsvpBoard } from "@/lib/rsvp/service";
 import { toPublishedSeating } from "@/lib/seating/published";
 import { getLatestSnapshot } from "@/lib/seating/service";
 import type { DbClient } from "@/lib/supabase-client";
-import { getVenue } from "@/lib/venue/service";
+import { getVenueOverSupabase } from "@/lib/venue/legacy-supabase";
 import type { EventExportDto, EventExportGuestDto, EventExportOrderLineDto } from "@/types";
 import { guestDataDeleteAfter } from "./rules";
 
@@ -45,7 +45,7 @@ export async function getEventExport(
   const [guestList, rsvp, venue, snapshot, orderItems, drinks, guesses, quiz] = await Promise.all([
     getGuestList(db, eventId),
     getRsvpBoard(db, eventId, now),
-    getVenue(db, eventId),
+    getVenueOverSupabase(db, eventId),
     getLatestSnapshot(db, eventId),
     getOrderItems(db, eventId),
     getDrinkItems(db, eventId),

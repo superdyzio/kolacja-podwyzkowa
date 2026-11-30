@@ -13,7 +13,7 @@ import { accessFor, organizerPath, tvPath } from "@/lib/access";
 import { formatClientAiTopicSummary, MAX_EVENT_TOPICS, MAX_GUEST_TOPICS } from "@/lib/ai-topics/limits";
 import { getAiTopicUsage } from "@/lib/ai-topics/service";
 import { brandingMessages, getEventBranding } from "@/lib/branding";
-import { getDb } from "@/lib/db";
+import { getDb, getPg } from "@/lib/db";
 import { formatGuestLinksSummary, getGuestAccessEnabled } from "@/lib/guest-links";
 import { formatGuessSummary, getGuessBoard } from "@/lib/guesses";
 import { getEventModules, modulesMessages } from "@/lib/modules";
@@ -38,6 +38,7 @@ if (!access) {
 }
 
 const db = access ? getDb() : null;
+const pg = access ? getPg() : null;
 // One read of the seating board carries the guest list and the venue too.
 // event-modules (S-17): a switched-off module's card is gone and its data is not read.
 const on = access?.event.modules;
@@ -54,7 +55,7 @@ const [
   retention,
   quizBoard,
 ] =
-  access && db
+  access && db && pg
     ? await Promise.all([
         getSeatingBoard(db, access.event.id),
         getGuestAccessEnabled(db, access.event.id),
@@ -62,9 +63,9 @@ const [
         on?.questions ? getQuestionList(db, access.event.id) : null,
         on?.aiTopics ? getAiTopicUsage(db, access.event.id, locale) : null,
         getOrderItems(db, access.event.id),
-        getEventModules(db, access.event.id),
+        getEventModules(pg, access.event.id),
         // event-branding (S-18): the brand header and „Marka wydarzenia”.
-        getEventBranding(db, access.event.id),
+        getEventBranding(pg, access.event.id),
         // guest-rsvp-menu (S-25): the RSVP card's summary.
         getRsvpBoard(db, access.event.id, new Date()),
         // privacy-retention (S-26): when the guests' data goes (the key lookup has applied the retention already).

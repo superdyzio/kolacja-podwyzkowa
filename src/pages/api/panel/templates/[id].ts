@@ -20,7 +20,7 @@ export const prerender = false;
 // DELETE → the template and its room (events created from it keep their own copies) → { deleted, restaurantId }.
 
 async function answer(api: Exclude<Awaited<ReturnType<typeof panelTemplateApi>>, Response>, locals: App.Locals) {
-  const template = await getVenueTemplate(api.db, api.restaurant.id, api.template.id);
+  const template = await getVenueTemplate(api.pg, api.restaurant.id, api.template.id);
   if (!template) {
     return denied(locals);
   }
@@ -49,7 +49,7 @@ export const PATCH: APIRoute = async ({ request, locals, params }) => {
   if (!name.ok) {
     return jsonError(400, templateNameProblemText(name.reason, locals.locale));
   }
-  if ((await renameVenueTemplate(api.db, api.restaurant.id, api.template.id, name.name)) !== "updated") {
+  if ((await renameVenueTemplate(api.pg, api.restaurant.id, api.template.id, name.name)) !== "updated") {
     return denied(locals);
   }
   return answer(api, locals);
@@ -60,7 +60,7 @@ export const DELETE: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  if ((await deleteVenueTemplate(api.db, api.restaurant.id, api.template.id)) !== "deleted") {
+  if ((await deleteVenueTemplate(api.pg, api.restaurant.id, api.template.id)) !== "deleted") {
     return denied(locals);
   }
   return jsonResponse({ deleted: true, restaurantId: api.restaurant.id });

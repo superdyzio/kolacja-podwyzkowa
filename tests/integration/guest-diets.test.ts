@@ -11,6 +11,7 @@ import {
   createTestSeating,
   hasLocalDb,
   localDb,
+  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -152,7 +153,7 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
   });
 
   it("loses the diets with the guests in the reset", async () => {
-    const result = await resetEvent(db, eventA.id, ["guests"]);
+    const result = await resetEvent(localPg(), eventA.id, ["guests"]);
     expect(result.status).toBe("reset");
     const { count } = await db
       .from("guest")

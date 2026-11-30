@@ -131,7 +131,7 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
   });
 
   it("copies an event's room into a new template that shares no rows with it", async () => {
-    const created = await createVenueTemplate(db, event.restaurantId, `Szablon ${tag}`, event.id);
+    const created = await createVenueTemplate(localPg(), event.restaurantId, `Szablon ${tag}`, event.id);
     if (created.status !== "created") throw new Error(created.status);
     templateId = created.template.id;
     expect(created.template).toEqual({
@@ -142,8 +142,8 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
       seatCount: 18,
       hasPlan: true,
     });
-    const source = await getVenue(db, event.id);
-    const copy = await getVenue(db, templateId);
+    const source = await getVenue(localPg(), event.id);
+    const copy = await getVenue(localPg(), templateId);
     expect(copy.chairPitch).toBe(0.05);
     expect(copy.plan?.byteSize).toBe(3);
     const strip = (venue: typeof source) => ({
@@ -167,11 +167,11 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
     const questions = await db.from("question").select("id", { count: "exact", head: true }).eq("event_id", templateId);
     expect(guests.count).toBe(0);
     expect(questions.count).toBe(0);
-    expect(await listVenueTemplates(db, event.restaurantId)).toEqual([created.template]);
+    expect(await listVenueTemplates(localPg(), event.restaurantId)).toEqual([created.template]);
   });
 
   it("never shows a template as an event: lists, counters, keys and the event guard leave it out", async () => {
-    const lists = await listRestaurantEvents(db, event.restaurantId, NOW);
+    const lists = await listRestaurantEvents(localPg(), event.restaurantId, NOW);
     const listed = [...lists.upcoming, ...lists.past, ...lists.archived].map((row) => row.id);
     expect(listed).toEqual([event.id]);
     const { data, error } = await db.rpc("platform_restaurant_list");
@@ -190,8 +190,11 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
     expect(switched.error?.message).toContain("event_template_no_guest_access");
 
     // The template guard's first step opens templates only.
-    expect(await findTemplateRow(db, event.id)).toBeNull();
-    expect(await findTemplateRow(db, templateId)).toMatchObject({ id: templateId, restaurantId: event.restaurantId });
+    expect(await findTemplateRow(localPg(), event.id)).toBeNull();
+    expect(await findTemplateRow(localPg(), templateId)).toMatchObject({
+      id: templateId,
+      restaurantId: event.restaurantId,
+    });
   });
 
   it("the admin's support path never opens a template as an event (and writes no log row for it)", async () => {
@@ -221,7 +224,7 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
   });
 
   it("previews and applies „Zaktualizuj z szablonu”: matched tables keep their rows, others lose their seats", async () => {
-    const template = await getVenue(db, templateId);
+    const template = await getVenue(localPg(), templateId);
     const byName = (name: string) => template.tables.find((table) => table.name === name)?.id ?? 0;
     const garden = template.rooms.find((room) => room.name === "Ogród")?.id ?? 0;
     // In the template: the garden (with Altana) goes, A shrinks to 6, B is renamed in other case, a terrace with a new
@@ -241,7 +244,7 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
       rotation: 0,
     });
 
-    const preview = await previewTemplateUpdate(db, event.restaurantId, event.id, templateId);
+    const preview = await previewTemplateUpdate(localPg(), event.restaurantId, event.id, templateId);
     expect(preview).toEqual({
       templateId,
       templateName: `Szablon ${tag}`,
@@ -257,7 +260,7 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
       planChange: "replaced",
     });
 
-    const applied = await applyVenueTemplate(db, event.restaurantId, event.id, templateId);
+    const applied = await applyVenueTemplate(localPg(), event.restaurantId, event.id, templateId);
     expect(applied).toEqual({
       status: "applied",
       result: {
@@ -277,7 +280,7 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
     expect(seats.data.find((row) => row.guest_id === guestIds.Celina)?.table_id).toBe(tableIds.B);
     const order = await db.from("order_item").select("table_id").eq("event_id", event.id).single();
     expect(order.data?.table_id).toBe(tableIds.B);
-    const venue = await getVenue(db, event.id);
+    const venue = await getVenue(localPg(), event.id);
     expect(venue.rooms.map((room) => room.name).sort()).toEqual(["Sala główna", "Taras"]);
     expect(venue.tables.map((table) => [table.name, table.seatCount])).toEqual(
       expect.arrayContaining([
@@ -288,18 +291,18 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
     );
     expect(venue.tables).toHaveLength(3);
     // The template keeps its own rows.
-    expect((await getVenue(db, templateId)).tables.some((table) => table.id === tableIds.B)).toBe(false);
+    expect((await getVenue(localPg(), templateId)).tables.some((table) => table.id === tableIds.B)).toBe(false);
   });
 
   it("creates an event from a template with a copy of its room and the starter questions", async () => {
-    const created = await createEventFromTemplate(db, localPg(), event.restaurantId, templateId, {
+    const created = await createEventFromTemplate(localPg(), event.restaurantId, templateId, {
       name: `Z szablonu ${tag}`,
       date: "2026-12-12",
       expectedGuests: 40,
     });
     if (created.status !== "created") throw new Error(created.status);
-    const copy = await getVenue(db, created.eventId);
-    const template = await getVenue(db, templateId);
+    const copy = await getVenue(localPg(), created.eventId);
+    const template = await getVenue(localPg(), templateId);
     expect(copy.tables.map((table) => table.name)).toEqual(template.tables.map((table) => table.name));
     expect(copy.tables.some((table) => template.tables.some((other) => other.id === table.id))).toBe(false);
     const questions = await db
@@ -308,7 +311,6 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
       .eq("event_id", created.eventId);
     expect(questions.count).toBeGreaterThan(0);
     const card = await createRestaurantEvent(
-      db,
       localPg(),
       event.restaurantId,
       { name: `Z szablonu przez panel ${tag}`, date: "2026-12-13", expectedGuests: null, templateId },
@@ -318,37 +320,41 @@ describe.skipIf(!hasLocalDb)("venue templates (integration)", () => {
   });
 
   it("refuses other restaurants, swapped ids and deleted templates alike", async () => {
-    expect(await createVenueTemplate(db, otherRestaurant, "Obcy", event.id)).toEqual({ status: "not-found" });
-    expect(await createVenueTemplate(db, event.restaurantId, "Z szablonu jako źródło", templateId)).toMatchObject({
+    expect(await createVenueTemplate(localPg(), otherRestaurant, "Obcy", event.id)).toEqual({ status: "not-found" });
+    expect(
+      await createVenueTemplate(localPg(), event.restaurantId, "Z szablonu jako źródło", templateId),
+    ).toMatchObject({
       status: "created",
     });
     expect(
-      await createEventFromTemplate(db, localPg(), otherRestaurant, templateId, {
+      await createEventFromTemplate(localPg(), otherRestaurant, templateId, {
         name: "x",
         date: "2026-12-12",
         expectedGuests: null,
       }),
     ).toEqual({ status: "not-found" });
     expect(
-      await createEventFromTemplate(db, localPg(), event.restaurantId, event.id, {
+      await createEventFromTemplate(localPg(), event.restaurantId, event.id, {
         name: "x",
         date: "2026-12-12",
         expectedGuests: null,
       }),
     ).toEqual({ status: "not-found" });
-    expect(await getVenueTemplate(db, otherRestaurant, templateId)).toBeNull();
-    expect(await getVenueTemplate(db, event.restaurantId, event.id)).toBeNull();
-    expect(await applyVenueTemplate(db, otherRestaurant, event.id, templateId)).toEqual({ status: "not-found" });
-    expect(await applyVenueTemplate(db, event.restaurantId, templateId, templateId)).toEqual({ status: "not-found" });
-    expect(await previewTemplateUpdate(db, event.restaurantId, event.id, event.id)).toBeNull();
-    expect(await renameVenueTemplate(db, otherRestaurant, templateId, "x")).toBe("not-found");
-    expect(await renameVenueTemplate(db, event.restaurantId, event.id, "x")).toBe("not-found");
-    expect(await renameVenueTemplate(db, event.restaurantId, templateId, `Nowa nazwa ${tag}`)).toBe("updated");
-    expect(await deleteVenueTemplate(db, otherRestaurant, templateId)).toBe("not-found");
-    expect(await deleteVenueTemplate(db, event.restaurantId, event.id)).toBe("not-found");
-    expect(await deleteVenueTemplate(db, event.restaurantId, templateId)).toBe("deleted");
-    expect(await findTemplateRow(db, templateId)).toBeNull();
+    expect(await getVenueTemplate(localPg(), otherRestaurant, templateId)).toBeNull();
+    expect(await getVenueTemplate(localPg(), event.restaurantId, event.id)).toBeNull();
+    expect(await applyVenueTemplate(localPg(), otherRestaurant, event.id, templateId)).toEqual({ status: "not-found" });
+    expect(await applyVenueTemplate(localPg(), event.restaurantId, templateId, templateId)).toEqual({
+      status: "not-found",
+    });
+    expect(await previewTemplateUpdate(localPg(), event.restaurantId, event.id, event.id)).toBeNull();
+    expect(await renameVenueTemplate(localPg(), otherRestaurant, templateId, "x")).toBe("not-found");
+    expect(await renameVenueTemplate(localPg(), event.restaurantId, event.id, "x")).toBe("not-found");
+    expect(await renameVenueTemplate(localPg(), event.restaurantId, templateId, `Nowa nazwa ${tag}`)).toBe("updated");
+    expect(await deleteVenueTemplate(localPg(), otherRestaurant, templateId)).toBe("not-found");
+    expect(await deleteVenueTemplate(localPg(), event.restaurantId, event.id)).toBe("not-found");
+    expect(await deleteVenueTemplate(localPg(), event.restaurantId, templateId)).toBe("deleted");
+    expect(await findTemplateRow(localPg(), templateId)).toBeNull();
     // The event updated from it keeps its own room.
-    expect((await getVenue(db, event.id)).tables).toHaveLength(3);
+    expect((await getVenue(localPg(), event.id)).tables).toHaveLength(3);
   });
 });

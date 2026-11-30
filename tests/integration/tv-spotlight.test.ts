@@ -16,6 +16,7 @@ import {
   hasLocalDb,
   localDb,
   localDbEnv,
+  localPg,
   releaseTestEvent,
   testTag,
   type TestEvent,
@@ -59,7 +60,7 @@ describe.skipIf(!hasLocalDb)("TV spotlight", () => {
   });
 
   it("shows a question, replaces it with a topic and hides it; every show is a new TV version", async () => {
-    await hideTvSpotlight(db, event.id);
+    await hideTvSpotlight(localPg(), event.id);
     const plan = await getTvScreen(db, event.id);
     expect(plan.spotlight).toBeNull();
     expect(plan.version.endsWith(".0")).toBe(true);
@@ -87,7 +88,7 @@ describe.skipIf(!hasLocalDb)("TV spotlight", () => {
     await showOnTv(db, event.id, "topic", "Najdziwniejsze jedzenie z podróży");
     expect(await getTvScreenVersion(db, event.id)).not.toBe(withTopic.version);
 
-    await hideTvSpotlight(db, event.id);
+    await hideTvSpotlight(localPg(), event.id);
     expect(await getTvSpotlight(db, event.id)).toBeNull();
     expect(await rowCount()).toBe(0);
     expect(await getTvScreenVersion(db, event.id)).toBe(plan.version);

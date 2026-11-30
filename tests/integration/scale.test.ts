@@ -4,7 +4,7 @@ import { MAX_PREDICTED_PLACE, saveGuessByOrganizer } from "@/lib/guesses";
 import { MAX_GUESTS, addGuests } from "@/lib/guests";
 import { getLatestSnapshot, publishSeating, seatGuest } from "@/lib/seating";
 import { MAX_SEATS, MAX_TABLES, addRoom, addTable } from "@/lib/venue";
-import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, type TestEvent } from "./helpers";
+import { createTestEvent, hasLocalDb, localDb, localPg, releaseTestEvent, type TestEvent } from "./helpers";
 
 // scale-150 (S-19, FR-033): one event at the new limits — 150 guests, a 30-seat table among 60 tables, a published
 // snapshot of it and a place prediction of 150 — and one more of each refused by the app or by the DB CHECK.
@@ -34,9 +34,9 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
       existing: 150,
     });
 
-    const room = await addRoom(db, eventId, "Sala skali");
+    const room = await addRoom(localPg(), eventId, "Sala skali");
     const roomId = room.status === "added" ? room.room.id : 0;
-    const big = await addTable(db, eventId, {
+    const big = await addTable(localPg(), eventId, {
       roomId,
       name: "Bankiet",
       seatCount: MAX_SEATS,
@@ -47,7 +47,7 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
     expect(big.status).toBe("added");
     const bigId = big.status === "added" ? big.table.id : 0;
     expect(big.status === "added" && big.table.seatCount).toBe(30);
-    const tooBig = await addTable(db, eventId, {
+    const tooBig = await addTable(localPg(), eventId, {
       roomId,
       name: "Za duży",
       seatCount: MAX_SEATS + 1,
@@ -80,7 +80,9 @@ describe.skipIf(!hasLocalDb)("scale-150 limits", () => {
     }));
     const inserted = await db.from("venue_table").insert(rows);
     expect(inserted.error).toBeNull();
-    expect(await addTable(db, eventId, { roomId, name: "S61", seatCount: 4, shape: "round", x: 0.3, y: 0.3 })).toEqual({
+    expect(
+      await addTable(localPg(), eventId, { roomId, name: "S61", seatCount: 4, shape: "round", x: 0.3, y: 0.3 }),
+    ).toEqual({
       status: "too-many",
       limit: 60,
     });

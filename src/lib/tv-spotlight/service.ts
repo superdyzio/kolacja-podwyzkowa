@@ -1,6 +1,8 @@
 import { secureRandom } from "@/lib/questions/draw";
 import { getTvQuiz, getTvQuizVersion } from "@/lib/quiz/service";
 import { getSeatingVersion, getTvSeating } from "@/lib/seating/service";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage } from "@/lib/sql";
 import type { DbClient } from "@/lib/supabase-client";
 import type { TvScreenDto, TvSpotlightDto } from "@/types";
 import { pickPerson } from "./draw";
@@ -127,12 +129,11 @@ export async function drawPersonOnTv(db: DbClient, eventId: number): Promise<Dra
   return { status: "shown", spotlight: await show(db, eventId, "person", name, guest.id) };
 }
 
-// Back to the plan.
-export async function hideTvSpotlight(db: DbClient, eventId: number): Promise<void> {
-  const { error } = await db.from("tv_spotlight").delete().eq("event_id", eventId);
-  if (error) {
-    fail("schować z TV", error.message);
-  }
+// Back to the plan. own-postgres: ported with area b (the reset calls it); the error carries the message only.
+export async function hideTvSpotlight(db: PgClient, eventId: number): Promise<void> {
+  await db`delete from public.tv_spotlight where event_id = ${eventId}`.catch((error: unknown) =>
+    fail("schować z TV", errorMessage(error)),
+  );
 }
 
 // Everything the TV shows (the TV page and its poll use this one function, so their versions match).

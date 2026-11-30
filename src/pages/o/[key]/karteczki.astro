@@ -3,7 +3,7 @@ import NoAccess from "@/components/NoAccess.astro";
 import Layout from "@/layouts/Layout.astro";
 import { accessFor, organizerPath } from "@/lib/access";
 import { brandingMessages, getEventBranding, logoUrl } from "@/lib/branding";
-import { getDb } from "@/lib/db";
+import { getDb, getPg } from "@/lib/db";
 import { getGuestLinks, guestLinksMessages, guestUrl, isLocalOrigin } from "@/lib/guest-links";
 import { parseId } from "@/lib/http";
 
@@ -19,7 +19,8 @@ const t = guestLinksMessages(locale);
 const tb = brandingMessages(locale);
 const access = accessFor(Astro.locals, "organizer");
 const db = access ? getDb() : null;
-if (!access || !db) {
+const pg = access ? getPg() : null;
+if (!access || !db || !pg) {
   Astro.response.status = 404;
 }
 
@@ -27,13 +28,13 @@ const guestParam = Astro.url.searchParams.get("guest");
 const onlyGuestId = guestParam === null ? null : parseId(guestParam);
 
 const view =
-  access && db
+  access && db && pg
     ? await (async () => {
         const [links, branding] = await Promise.all([
           getGuestLinks(db, access.event.id),
           // event-branding (S-18): the restaurant's and the client's logos and name on every card, the brand colour as
           // a stripe along the card's top edge.
-          getEventBranding(db, access.event.id),
+          getEventBranding(pg, access.event.id),
         ]);
         const brandingBase = `/api${organizerPath(access.event.organizerKey)}/branding`;
         const cards = links.guests

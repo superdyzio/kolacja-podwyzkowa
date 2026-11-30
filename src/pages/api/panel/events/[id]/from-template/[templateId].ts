@@ -22,7 +22,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
   }
   const templateId = parseIntId(params.templateId);
   const preview =
-    templateId === null ? null : await previewTemplateUpdate(api.db, api.event.restaurantId, api.event.id, templateId);
+    templateId === null ? null : await previewTemplateUpdate(api.pg, api.event.restaurantId, api.event.id, templateId);
   if (!preview) {
     return denied(locals);
   }
@@ -39,10 +39,10 @@ export const POST: APIRoute = async ({ locals, params }) => {
   if (templateId === null) {
     return denied(locals);
   }
-  const applied = await applyVenueTemplate(api.db, api.event.restaurantId, api.event.id, templateId);
+  const applied = await applyVenueTemplate(api.pg, api.event.restaurantId, api.event.id, templateId);
   const preview =
     applied.status === "applied"
-      ? await previewTemplateUpdate(api.db, api.event.restaurantId, api.event.id, templateId)
+      ? await previewTemplateUpdate(api.pg, api.event.restaurantId, api.event.id, templateId)
       : null;
   if (applied.status !== "applied" || !preview) {
     return denied(locals);

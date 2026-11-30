@@ -4,7 +4,7 @@ import { getGuestList } from "@/lib/guests/service";
 import { toTvSeating } from "@/lib/seating/published";
 import { getLatestSnapshot, getPlanVersion } from "@/lib/seating/service";
 import type { DbClient } from "@/lib/supabase-client";
-import { getVenue } from "@/lib/venue/service";
+import { getVenueOverSupabase } from "@/lib/venue/legacy-supabase";
 import type {
   DrinkItemDto,
   GuestListDto,
@@ -144,7 +144,7 @@ export async function getOrderBoard(db: DbClient, eventId: number): Promise<Orde
   const [items, guestList, venue, snapshot, drinks, available] = await Promise.all([
     getOrderItems(db, eventId),
     getGuestList(db, eventId),
-    getVenue(db, eventId),
+    getVenueOverSupabase(db, eventId),
     getLatestSnapshot(db, eventId),
     getDrinkItems(db, eventId),
     getAvailableMenu(db, eventId),
@@ -158,7 +158,7 @@ export async function getRestaurantView(db: DbClient, eventId: number): Promise<
   const [items, guestList, venue, snapshot, planVersion, rsvpRows] = await Promise.all([
     getOrderItems(db, eventId),
     getGuestList(db, eventId),
-    getVenue(db, eventId),
+    getVenueOverSupabase(db, eventId),
     getLatestSnapshot(db, eventId),
     getPlanVersion(db, eventId),
     readKitchenRsvp(db, eventId),

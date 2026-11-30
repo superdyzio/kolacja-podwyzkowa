@@ -41,7 +41,7 @@ export const DELETE: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  await hideTvSpotlight(api.db, api.access.event.id);
+  await hideTvSpotlight(api.pg, api.access.event.id);
   const answer: TvSpotlightAnswerDto = { spotlight: null };
   return jsonResponse(answer);
 };

@@ -31,6 +31,7 @@ import {
   deleteTestSnapshots,
   hasLocalDb,
   localDb,
+  localPg,
   planExists,
   releaseTestEvent,
   testTag,
@@ -98,12 +99,12 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
   it("publishes rotations, the pitch and outlined rooms, and shows them on the TV and the guest's drawing", async () => {
     const { s } = await setup();
     const [t1, t2] = s.tableIds;
-    expect((await updateTable(db, event.id, t2, { rotation: -90 })).status).toBe("updated");
-    expect((await updateRoom(db, event.id, s.roomId, { outline: OUTLINE })).status).toBe("updated");
+    expect((await updateTable(localPg(), event.id, t2, { rotation: -90 })).status).toBe("updated");
+    expect((await updateRoom(localPg(), event.id, s.roomId, { outline: OUTLINE })).status).toBe("updated");
     await seatGuest(db, event.id, s.guestIds[0], t1, 1);
     await seatGuest(db, event.id, s.guestIds[1], t1, 2);
 
-    const venue = await getVenue(db, event.id);
+    const venue = await getVenue(localPg(), event.id);
     expect(venue.tables.find((table) => table.id === t2)?.rotation).toBe(270);
     expect(venue.rooms.find((room) => room.id === s.roomId)?.outline).toEqual(OUTLINE);
 
@@ -137,16 +138,16 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
     expect(json).not.toMatch(/guestId|tableId|access_key|key|"id"/);
 
     // Any drawing change is an unpublished change.
-    await updateTable(db, event.id, t2, { rotation: 0 });
+    await updateTable(localPg(), event.id, t2, { rotation: 0 });
     expect((await getSeatingBoard(db, event.id)).upToDate).toBe(false);
     await publish();
-    await updateRoom(db, event.id, s.roomId, { outline: null });
+    await updateRoom(localPg(), event.id, s.roomId, { outline: null });
     expect((await getSeatingBoard(db, event.id)).upToDate).toBe(false);
   });
 
   it("reads a snapshot published before the drawing as the defaults, so an untouched board stays up to date", async () => {
     await setup();
-    const venue = await getVenue(db, event.id);
+    const venue = await getVenue(localPg(), event.id);
     const id = await publish();
     // What the migration leaves on older snapshots: no pitch, no rotations, no rooms.
     const nulled = await db.from("seating_snapshot").update({ chair_pitch: null }).eq("id", id);
@@ -179,11 +180,11 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
     await setPinned(db, event.id, g1, true);
     await seatGuest(db, event.id, g2, t2, 4);
     const before = await getAssignments(db, event.id);
-    const tableCount = (await getVenue(db, event.id)).tables.length;
-    const originalPitch = (await getVenue(db, event.id)).chairPitch;
+    const tableCount = (await getVenue(localPg(), event.id)).tables.length;
+    const originalPitch = (await getVenue(localPg(), event.id)).chairPitch;
     const hasPlan = await planExists(db, event.id);
 
-    const result = await applyVenueLayout(db, event.id, {
+    const result = await applyVenueLayout(localPg(), event.id, {
       tables: [
         { id: t1, x: 0.25, y: 0.75, rotation: 45 },
         { id: t2, x: 0.6, y: 0.4, rotation: 450 },
@@ -196,7 +197,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
     });
     try {
       expect(result).toEqual({ status: "applied" });
-      const venue = await getVenue(db, event.id);
+      const venue = await getVenue(localPg(), event.id);
       expect(venue.tables.find((table) => table.id === t1)).toMatchObject({ x: 0.25, y: 0.75, rotation: 45 });
       expect(venue.tables.find((table) => table.id === t2)).toMatchObject({ x: 0.6, y: 0.4, rotation: 90 });
       expect(venue.tables.find((table) => table.name === `Nowy ${tag}`)).toMatchObject({
@@ -212,7 +213,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
       expect(await getAssignments(db, event.id)).toEqual(before);
     } finally {
       if (hasPlan) {
-        await setChairPitch(db, event.id, originalPitch);
+        await setChairPitch(localPg(), event.id, originalPitch);
       }
     }
   });
@@ -228,7 +229,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
     // The plan is a singleton: upload one only when there is none, and remove it again.
     const uploadedPlan = !(await planExists(db, event.id));
     if (uploadedPlan) {
-      expect((await savePlanImage(db, event.id, TINY_PNG)).status).toBe("saved");
+      expect((await savePlanImage(localPg(), event.id, TINY_PNG)).status).toBe("saved");
     }
     const mock = createMockLayoutProvider({ delayMs: 0 });
     const prompts: string[] = [];
@@ -240,7 +241,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
       },
     };
     try {
-      const result = await proposeVenueLayout(db, event.id, recording, TINY_PNG);
+      const result = await proposeVenueLayout(localPg(), event.id, recording, TINY_PNG);
       if (result.status !== "proposed") {
         throw new Error(`no proposal: ${result.status}`);
       }
@@ -256,7 +257,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
       const ours = result.proposal.updates.filter((update) => s.tableIds.includes(update.tableId));
       expect(ours.map((update) => update.tableId).sort()).toEqual([t1, t2].sort());
       const [newTable] = result.proposal.newTables;
-      const applied = await applyVenueLayout(db, event.id, {
+      const applied = await applyVenueLayout(localPg(), event.id, {
         tables: ours.map((update) => ({ id: update.tableId, x: update.x, y: update.y, rotation: update.rotation })),
         newTables: [{ ...newTable, roomId: s.roomId, name: `${newTable.name} ${s.tableNames[0]}` }],
         rooms: result.proposal.rooms
@@ -265,7 +266,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
         chairPitch: null,
       });
       expect(applied).toEqual({ status: "applied" });
-      const venue = await getVenue(db, event.id);
+      const venue = await getVenue(localPg(), event.id);
       for (const update of ours) {
         expect(venue.tables.find((table) => table.id === update.tableId)).toMatchObject({
           x: update.x,
@@ -287,7 +288,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
   it("refuses unknown ids, duplicate names and too many tables without writing anything", async () => {
     const { tag, s } = await setup();
     const [t1, t2] = s.tableIds;
-    const venueBefore = await getVenue(db, event.id);
+    const venueBefore = await getVenue(localPg(), event.id);
     const move = { id: t1, x: 0.01, y: 0.02, rotation: 10 };
     const newTable = (name: string) => ({
       roomId: s.roomId,
@@ -300,7 +301,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
     });
 
     expect(
-      await applyVenueLayout(db, event.id, {
+      await applyVenueLayout(localPg(), event.id, {
         tables: [move, { id: UNKNOWN_ID, x: 0.5, y: 0.5, rotation: 0 }],
         newTables: [],
         rooms: [],
@@ -308,7 +309,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
       }),
     ).toEqual({ status: "table-not-found" });
     expect(
-      await applyVenueLayout(db, event.id, {
+      await applyVenueLayout(localPg(), event.id, {
         tables: [move],
         newTables: [newTable(`Inny ${tag}`)],
         rooms: [{ id: UNKNOWN_ID, outline: OUTLINE }],
@@ -316,7 +317,7 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
       }),
     ).toEqual({ status: "room-not-found" });
     expect(
-      await applyVenueLayout(db, event.id, {
+      await applyVenueLayout(localPg(), event.id, {
         tables: [move],
         newTables: [newTable(`Ok ${tag}`), newTable(s.tableNames[1].toUpperCase())],
         rooms: [],
@@ -327,13 +328,13 @@ describe.skipIf(!hasLocalDb)("venue drawing", () => {
       newTable(`Masa ${index} ${tag}`),
     );
     expect(
-      await applyVenueLayout(db, event.id, { tables: [move], newTables: many, rooms: [], chairPitch: null }),
+      await applyVenueLayout(localPg(), event.id, { tables: [move], newTables: many, rooms: [], chairPitch: null }),
     ).toEqual({
       status: "too-many",
       limit: MAX_TABLES,
     });
 
-    const venueAfter = await getVenue(db, event.id);
+    const venueAfter = await getVenue(localPg(), event.id);
     expect(venueAfter).toEqual(venueBefore);
     expect(venueAfter.tables.find((table) => table.id === t2)?.rotation).toBe(0);
   });

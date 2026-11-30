@@ -1,4 +1,5 @@
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage, maybeOne } from "@/lib/sql";
 import { base64ToBytes, bytesToBase64, isPlanImageType, sniffImageType } from "@/lib/venue/image";
 import type { BrandingDto, LogoDto, PlanImageType, RestaurantBrandingDto } from "@/types";
 import { brandTextColor, MAX_LOGO_BYTES, type LogoKind } from "./rules";
@@ -6,9 +7,7 @@ import { brandTextColor, MAX_LOGO_BYTES, type LogoKind } from "./rules";
 // The restaurant's and the client's brand (event-branding, S-18, FR-032). Every function takes the client and the
 // event or restaurant id its guard opened (NFR-012) and filters every read and write by it: a key resolves to one
 // event, an event to one restaurant, so no route can name another tenant's logo. Venue templates (is_template) have
-// no brand. Logos live in their own singleton tables; only the image readers touch the base64 column.
-
-const LOGO_METADATA_COLUMNS = "mime_type, byte_size, updated_at";
+// no brand. Logos live in their own singleton tables; only the image readers touch the base64 column. DB errors throw.
 
 interface LogoMetadataRow {
   mime_type: string;
@@ -49,62 +48,73 @@ function textColorOf(color: string | null): "#000000" | "#ffffff" | null {
 }
 
 // The event's restaurant id (a template or an unknown event → null).
-async function restaurantIdOfEvent(db: DbClient, eventId: number): Promise<number | null> {
-  const { data, error } = await db
-    .from("event")
-    .select("restaurant_id")
-    .eq("id", eventId)
-    .eq("is_template", false)
-    .maybeSingle();
-  if (error) {
-    fail("odczytać wydarzenia", error.message);
-  }
+async function restaurantIdOfEvent(db: PgClient, eventId: number): Promise<number | null> {
+  const data = await db<{ restaurant_id: number }[]>`
+    select restaurant_id from public.event where id = ${eventId} and is_template = false
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczytać wydarzenia", errorMessage(error)));
   return data?.restaurant_id ?? null;
 }
 
+async function readEventLogoMetadata(db: PgClient, eventId: number, action: string): Promise<LogoMetadataRow | null> {
+  return db<LogoMetadataRow[]>`
+    select mime_type, byte_size, updated_at from public.event_logo where event_id = ${eventId}
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail(action, errorMessage(error)));
+}
+
+async function readRestaurantLogoMetadata(
+  db: PgClient,
+  restaurantId: number,
+  action: string,
+): Promise<LogoMetadataRow | null> {
+  return db<LogoMetadataRow[]>`
+    select mime_type, byte_size, updated_at from public.restaurant_logo where restaurant_id = ${restaurantId}
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail(action, errorMessage(error)));
+}
+
 // The brand every page of an event's links shows (guest, TV, tablet, client shell, cards). Metadata only.
-export async function getEventBranding(db: DbClient, eventId: number): Promise<BrandingDto | null> {
-  const { data: event, error } = await db
-    .from("event")
-    .select("brand_name, restaurant_id")
-    .eq("id", eventId)
-    .eq("is_template", false)
-    .maybeSingle();
-  if (error) {
-    fail("odczytać marki wydarzenia", error.message);
-  }
+export async function getEventBranding(db: PgClient, eventId: number): Promise<BrandingDto | null> {
+  const action = "odczytać marki wydarzenia";
+  const event = await db<{ brand_name: string | null; restaurant_id: number }[]>`
+    select brand_name, restaurant_id from public.event where id = ${eventId} and is_template = false
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail(action, errorMessage(error)));
   if (!event) {
     return null;
   }
   const [restaurant, eventLogo, restaurantLogo] = await Promise.all([
-    db.from("restaurant").select("name, brand_color").eq("id", event.restaurant_id).maybeSingle(),
-    db.from("event_logo").select(LOGO_METADATA_COLUMNS).eq("event_id", eventId).maybeSingle(),
-    db.from("restaurant_logo").select(LOGO_METADATA_COLUMNS).eq("restaurant_id", event.restaurant_id).maybeSingle(),
+    db<{ name: string; brand_color: string | null }[]>`
+      select name, brand_color from public.restaurant where id = ${event.restaurant_id}
+    `
+      .then(maybeOne)
+      .catch((error: unknown) => fail(action, errorMessage(error))),
+    readEventLogoMetadata(db, eventId, action),
+    readRestaurantLogoMetadata(db, event.restaurant_id, action),
   ]);
-  for (const result of [restaurant, eventLogo, restaurantLogo]) {
-    if (result.error) {
-      fail("odczytać marki wydarzenia", result.error.message);
-    }
-  }
-  if (!restaurant.data) {
+  if (!restaurant) {
     return null;
   }
   return {
     restaurant: {
-      name: restaurant.data.name,
-      color: restaurant.data.brand_color,
-      textColor: textColorOf(restaurant.data.brand_color),
-      logo: toLogoDto(restaurantLogo.data),
+      name: restaurant.name,
+      color: restaurant.brand_color,
+      textColor: textColorOf(restaurant.brand_color),
+      logo: toLogoDto(restaurantLogo),
     },
-    client: { name: event.brand_name, logo: toLogoDto(eventLogo.data) },
+    client: { name: event.brand_name, logo: toLogoDto(eventLogo) },
   };
 }
 
-export async function setEventBrandName(db: DbClient, eventId: number, name: string | null): Promise<void> {
-  const { error } = await db.from("event").update({ brand_name: name }).eq("id", eventId).eq("is_template", false);
-  if (error) {
-    fail("zapisać nazwy marki", error.message);
-  }
+export async function setEventBrandName(db: PgClient, eventId: number, name: string | null): Promise<void> {
+  await db`
+    update public.event set brand_name = ${name} where id = ${eventId} and is_template = false
+  `.catch((error: unknown) => fail("zapisać nazwy marki", errorMessage(error)));
 }
 
 function logoRow(
@@ -130,53 +140,48 @@ function logoRow(
   };
 }
 
-export async function saveEventLogo(db: DbClient, eventId: number, bytes: Uint8Array): Promise<SaveLogoResult> {
+export async function saveEventLogo(db: PgClient, eventId: number, bytes: Uint8Array): Promise<SaveLogoResult> {
   const prepared = logoRow(bytes);
   if (!prepared.ok) {
     return prepared.result;
   }
-  const { error } = await db
-    .from("event_logo")
-    .upsert({ event_id: eventId, ...prepared.row }, { onConflict: "event_id" });
-  if (error) {
-    fail("zapisać logo wydarzenia", error.message);
-  }
+  await db`
+    insert into public.event_logo ${db({ event_id: eventId, ...prepared.row })}
+      on conflict (event_id) do update set
+        mime_type = excluded.mime_type,
+        byte_size = excluded.byte_size,
+        image_base64 = excluded.image_base64,
+        updated_at = excluded.updated_at
+  `.catch((error: unknown) => fail("zapisać logo wydarzenia", errorMessage(error)));
   return { status: "saved" };
 }
 
-export async function deleteEventLogo(db: DbClient, eventId: number): Promise<void> {
-  const { error } = await db.from("event_logo").delete().eq("event_id", eventId);
-  if (error) {
-    fail("usunąć logo wydarzenia", error.message);
-  }
+export async function deleteEventLogo(db: PgClient, eventId: number): Promise<void> {
+  await db`delete from public.event_logo where event_id = ${eventId}`.catch((error: unknown) =>
+    fail("usunąć logo wydarzenia", errorMessage(error)),
+  );
 }
 
-export async function getEventLogo(db: DbClient, eventId: number): Promise<LogoImage | null> {
-  const { data, error } = await db
-    .from("event_logo")
-    .select("mime_type, image_base64")
-    .eq("event_id", eventId)
-    .maybeSingle();
-  if (error) {
-    fail("odczytać logo wydarzenia", error.message);
-  }
+export async function getEventLogo(db: PgClient, eventId: number): Promise<LogoImage | null> {
+  const data = await db<{ mime_type: string; image_base64: string }[]>`
+    select mime_type, image_base64 from public.event_logo where event_id = ${eventId}
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczytać logo wydarzenia", errorMessage(error)));
   return toImage(data);
 }
 
-export async function getRestaurantLogo(db: DbClient, restaurantId: number): Promise<LogoImage | null> {
-  const { data, error } = await db
-    .from("restaurant_logo")
-    .select("mime_type, image_base64")
-    .eq("restaurant_id", restaurantId)
-    .maybeSingle();
-  if (error) {
-    fail("odczytać logo lokalu", error.message);
-  }
+export async function getRestaurantLogo(db: PgClient, restaurantId: number): Promise<LogoImage | null> {
+  const data = await db<{ mime_type: string; image_base64: string }[]>`
+    select mime_type, image_base64 from public.restaurant_logo where restaurant_id = ${restaurantId}
+  `
+    .then(maybeOne)
+    .catch((error: unknown) => fail("odczytać logo lokalu", errorMessage(error)));
   return toImage(data);
 }
 
 // The logo an event's links show: its own (the client's) or its restaurant's — never any other.
-export async function getLogoOfEvent(db: DbClient, eventId: number, kind: LogoKind): Promise<LogoImage | null> {
+export async function getLogoOfEvent(db: PgClient, eventId: number, kind: LogoKind): Promise<LogoImage | null> {
   if (kind === "event") {
     return getEventLogo(db, eventId);
   }
@@ -184,32 +189,31 @@ export async function getLogoOfEvent(db: DbClient, eventId: number, kind: LogoKi
   return restaurantId === null ? null : getRestaurantLogo(db, restaurantId);
 }
 
-export async function getRestaurantBranding(db: DbClient, restaurantId: number): Promise<RestaurantBrandingDto | null> {
+export async function getRestaurantBranding(db: PgClient, restaurantId: number): Promise<RestaurantBrandingDto | null> {
+  const action = "odczytać marki lokalu";
   const [restaurant, logo] = await Promise.all([
-    db.from("restaurant").select("id, name, brand_color").eq("id", restaurantId).maybeSingle(),
-    db.from("restaurant_logo").select(LOGO_METADATA_COLUMNS).eq("restaurant_id", restaurantId).maybeSingle(),
+    db<{ id: number; name: string; brand_color: string | null }[]>`
+      select id, name, brand_color from public.restaurant where id = ${restaurantId}
+    `
+      .then(maybeOne)
+      .catch((error: unknown) => fail(action, errorMessage(error))),
+    readRestaurantLogoMetadata(db, restaurantId, action),
   ]);
-  if (restaurant.error) {
-    fail("odczytać marki lokalu", restaurant.error.message);
-  }
-  if (logo.error) {
-    fail("odczytać marki lokalu", logo.error.message);
-  }
-  if (!restaurant.data) {
+  if (!restaurant) {
     return null;
   }
   return {
-    restaurantId: restaurant.data.id,
-    name: restaurant.data.name,
-    color: restaurant.data.brand_color,
-    textColor: textColorOf(restaurant.data.brand_color),
-    logo: toLogoDto(logo.data),
+    restaurantId: restaurant.id,
+    name: restaurant.name,
+    color: restaurant.brand_color,
+    textColor: textColorOf(restaurant.brand_color),
+    logo: toLogoDto(logo),
   };
 }
 
 // Name and/or colour (already validated by the rules); undefined = unchanged.
 export async function updateRestaurantBranding(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   change: { name?: string; color?: string | null },
 ): Promise<void> {
@@ -220,14 +224,17 @@ export async function updateRestaurantBranding(
   if (change.color !== undefined) {
     update.brand_color = change.color;
   }
-  const { error } = await db.from("restaurant").update(update).eq("id", restaurantId);
-  if (error) {
-    fail("zapisać marki lokalu", error.message);
+  // Nothing to change: no statement (PostgREST's empty PATCH changed nothing either).
+  if (Object.keys(update).length === 0) {
+    return;
   }
+  await db`update public.restaurant set ${db(update)} where id = ${restaurantId}`.catch((error: unknown) =>
+    fail("zapisać marki lokalu", errorMessage(error)),
+  );
 }
 
 export async function saveRestaurantLogo(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   bytes: Uint8Array,
 ): Promise<SaveLogoResult> {
@@ -235,18 +242,19 @@ export async function saveRestaurantLogo(
   if (!prepared.ok) {
     return prepared.result;
   }
-  const { error } = await db
-    .from("restaurant_logo")
-    .upsert({ restaurant_id: restaurantId, ...prepared.row }, { onConflict: "restaurant_id" });
-  if (error) {
-    fail("zapisać logo lokalu", error.message);
-  }
+  await db`
+    insert into public.restaurant_logo ${db({ restaurant_id: restaurantId, ...prepared.row })}
+      on conflict (restaurant_id) do update set
+        mime_type = excluded.mime_type,
+        byte_size = excluded.byte_size,
+        image_base64 = excluded.image_base64,
+        updated_at = excluded.updated_at
+  `.catch((error: unknown) => fail("zapisać logo lokalu", errorMessage(error)));
   return { status: "saved" };
 }
 
-export async function deleteRestaurantLogo(db: DbClient, restaurantId: number): Promise<void> {
-  const { error } = await db.from("restaurant_logo").delete().eq("restaurant_id", restaurantId);
-  if (error) {
-    fail("usunąć logo lokalu", error.message);
-  }
+export async function deleteRestaurantLogo(db: PgClient, restaurantId: number): Promise<void> {
+  await db`delete from public.restaurant_logo where restaurant_id = ${restaurantId}`.catch((error: unknown) =>
+    fail("usunąć logo lokalu", errorMessage(error)),
+  );
 }

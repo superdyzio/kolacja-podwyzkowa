@@ -22,7 +22,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  return logoResponse(await getRestaurantLogo(api.db, api.restaurant.id), locals.locale);
+  return logoResponse(await getRestaurantLogo(api.pg, api.restaurant.id), locals.locale);
 };
 
 export const PUT: APIRoute = async ({ locals, params, request }) => {
@@ -31,12 +31,12 @@ export const PUT: APIRoute = async ({ locals, params, request }) => {
     return api;
   }
   const failed = await uploadLogo(request, locals.locale, (bytes) =>
-    saveRestaurantLogo(api.db, api.restaurant.id, bytes),
+    saveRestaurantLogo(api.pg, api.restaurant.id, bytes),
   );
   if (failed) {
     return failed;
   }
-  const branding = await getRestaurantBranding(api.db, api.restaurant.id);
+  const branding = await getRestaurantBranding(api.pg, api.restaurant.id);
   return branding ? jsonResponse(branding) : denied(locals);
 };
 
@@ -45,7 +45,7 @@ export const DELETE: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  await deleteRestaurantLogo(api.db, api.restaurant.id);
-  const branding = await getRestaurantBranding(api.db, api.restaurant.id);
+  await deleteRestaurantLogo(api.pg, api.restaurant.id);
+  const branding = await getRestaurantBranding(api.pg, api.restaurant.id);
   return branding ? jsonResponse(branding) : denied(locals);
 };

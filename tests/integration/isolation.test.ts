@@ -90,7 +90,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
   async function fill(label: string): Promise<Fixture> {
     const event = await createTestEvent(db, label);
     const tag = testTag();
-    expect((await savePlanImage(db, event.id, TINY_PNG)).status).toBe("saved");
+    expect((await savePlanImage(localPg(), event.id, TINY_PNG)).status).toBe("saved");
     const seating = await createTestSeating(
       db,
       event.id,
@@ -156,9 +156,9 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     const [guests, venue, assignments, occupancy, latest, history, guesses, questions, orders, drinks, ai, tv, reset] =
       await Promise.all([
         getGuestList(db, id),
-        getVenue(db, id),
+        getVenue(localPg(), id),
         getAssignments(db, id),
-        getSeatOccupancy(db, id),
+        getSeatOccupancy(localPg(), id),
         getLatestSnapshot(db, id),
         getNeighbourHistory(db, id),
         getGuessBoard(db, id),
@@ -167,7 +167,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
         getDrinkItems(db, id),
         getAiTopicUsage(db, id),
         getTvSpotlight(db, id),
-        getResetPreview(db, id),
+        getResetPreview(localPg(), id),
       ]);
     const links = await getGuestLinks(db, id);
     const restaurant = await getRestaurantView(db, id);
@@ -211,7 +211,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     expect(ofA.ai.used).toBe(1);
     expect(ofA.tv?.text).toBe(a.spotlight);
     expect(ofA.reset?.counts).toEqual(ofB.reset?.counts);
-    expect((await getPlanImage(db, a.event.id))?.bytes.byteLength).toBe(TINY_PNG.byteLength);
+    expect((await getPlanImage(localPg(), a.event.id))?.bytes.byteLength).toBe(TINY_PNG.byteLength);
   });
 
   it("answers every service operation with A's event and B's ids like an unknown id, and B stays as it was", async () => {
@@ -232,15 +232,17 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     expect(await revokeGuestKey(db, id, guestB)).toEqual({ status: "not-found" });
 
     // Venue.
-    expect(await renameRoom(db, id, b.seating.roomId, `Sala ${a.tag} 2`)).toEqual({ status: "not-found" });
-    expect(await deleteRoom(db, id, b.seating.roomId)).toEqual({ status: "not-found" });
+    expect(await renameRoom(localPg(), id, b.seating.roomId, `Sala ${a.tag} 2`)).toEqual({ status: "not-found" });
+    expect(await deleteRoom(localPg(), id, b.seating.roomId)).toEqual({ status: "not-found" });
     const table = { name: `Obcy ${a.tag}`, seatCount: 4, shape: "round" as const, x: 0.5, y: 0.5 };
-    expect(await addTable(db, id, { ...table, roomId: b.seating.roomId })).toEqual({ status: "room-not-found" });
-    expect(await updateTable(db, id, tableB, { name: `Obcy ${a.tag}` })).toEqual({ status: "not-found" });
-    expect(await updateTable(db, id, tableA, { roomId: b.seating.roomId })).toEqual({ status: "room-not-found" });
-    expect(await deleteTable(db, id, tableB)).toEqual({ status: "not-found" });
+    expect(await addTable(localPg(), id, { ...table, roomId: b.seating.roomId })).toEqual({ status: "room-not-found" });
+    expect(await updateTable(localPg(), id, tableB, { name: `Obcy ${a.tag}` })).toEqual({ status: "not-found" });
+    expect(await updateTable(localPg(), id, tableA, { roomId: b.seating.roomId })).toEqual({
+      status: "room-not-found",
+    });
+    expect(await deleteTable(localPg(), id, tableB)).toEqual({ status: "not-found" });
     expect(
-      await applyVenueLayout(db, id, {
+      await applyVenueLayout(localPg(), id, {
         tables: [{ id: tableB, x: 0.2, y: 0.2, rotation: 0 }],
         newTables: [],
         rooms: [],
@@ -293,7 +295,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
 
     // AI topics and the TV.
     expect(await generateTopic(db, id, fast, { guestId: guestB, category: null })).toEqual({ status: "not-found" });
-    await hideTvSpotlight(db, id);
+    await hideTvSpotlight(localPg(), id);
     expect(await getTvSpotlight(db, b.event.id)).toMatchObject({ text: b.spotlight });
     await showOnTv(db, id, "question", a.spotlight);
 
@@ -480,9 +482,9 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
 
   it("a reset of A (every part) leaves B exactly as it was", async () => {
     const before = await everything(b);
-    const outcome = await resetEvent(db, a.event.id, RESET_PARTS);
+    const outcome = await resetEvent(localPg(), a.event.id, RESET_PARTS);
     expect(outcome.status).toBe("reset");
-    const afterA = await getResetPreview(db, a.event.id);
+    const afterA = await getResetPreview(localPg(), a.event.id);
     expect(afterA?.counts).toMatchObject({ guests: 0, orders: 0, snapshots: 0, aiAttempts: 0, plan: false });
     expect(await getTvSpotlight(db, a.event.id)).toBeNull();
     expect(await everything(b)).toEqual(before);

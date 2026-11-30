@@ -163,7 +163,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
       const { error } = await db.from("event").update({ archived_at: "2026-09-02T10:00:00Z" }).eq("id", archived);
       if (error) throw new Error(error.message);
     }
-    const template = await createVenueTemplate(db, r, `Szablon ${tag}`, null);
+    const template = await createVenueTemplate(localPg(), r, `Szablon ${tag}`, null);
     if (template.status !== "created") throw new Error(template.status);
     {
       const { error } = await db.from("event").update({ event_date: "2025-01-01" }).eq("id", template.template.id);
@@ -264,7 +264,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
     const empty = await event(r, "bez-gosci", "2026-10-25"); // past 7, but no guest data
     const pastTerm = await event(r, "po-terminie", "2026-09-01"); // already past 30: not the change's doing
     const foreign = await event(other, "obce", "2026-10-20"); // another restaurant
-    const template = await createVenueTemplate(db, r, `Szablon podgladu ${tag}`, null);
+    const template = await createVenueTemplate(localPg(), r, `Szablon podgladu ${tag}`, null);
     if (template.status !== "created") throw new Error(template.status);
     {
       const { error } = await db.from("event").update({ event_date: "2026-10-20" }).eq("id", template.template.id);
@@ -312,7 +312,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
       await event(r, "stare-3", "2026-11-02"), // + 7 = 2026-11-09 < today
     ];
     const kept = await event(r, "w-terminie", "2026-11-03"); // + 7 = today
-    const template = await createVenueTemplate(db, r, `Szablon codzienny ${tag}`, null);
+    const template = await createVenueTemplate(localPg(), r, `Szablon codzienny ${tag}`, null);
     if (template.status !== "created") throw new Error(template.status);
     {
       const { error } = await db.from("event").update({ event_date: "2025-01-01" }).eq("id", template.template.id);
@@ -658,7 +658,7 @@ describe.skipIf(!hasLocalDb)("privacy retention (integration)", () => {
 
     // Another restaurant's id and a template open nothing.
     expect(await getEventExport(db, other, eventId, NOW)).toBeNull();
-    const template = await createVenueTemplate(db, r, `Szablon eksport ${tag}`, null);
+    const template = await createVenueTemplate(localPg(), r, `Szablon eksport ${tag}`, null);
     if (template.status !== "created") throw new Error(template.status);
     expect(await getEventExport(db, r, template.template.id, NOW)).toBeNull();
 

@@ -115,7 +115,7 @@ vi.mock("@/lib/db", () => ({ getDb: () => dbModule.raw, getPg: () => dbModule.co
 // own-postgres phase 2 ports the services one area at a time (plan.md, phase 2, a–f) and swaps only the opener of that
 // area here (localDb → localPg): the fixture writes and the reads of an area all go through its client.
 const openCore = localPg; // a. event.ts, access, waiter-api, auth, team
-const openEvents = localDb; // b. events, branding, venue
+const openEvents = localPg; // b. events, branding, venue
 const openGuests = localDb; // c. guests, guest links, RSVP, privacy, export
 const openSeating = localDb; // d. seating, event waiters
 const openOrders = localDb; // e. orders, drinks, menu

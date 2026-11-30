@@ -16,6 +16,7 @@ import {
   hasLocalDb,
   localDb,
   localDbEnv,
+  localPg,
   readEventKeys,
   readGuestKeys,
   releaseTestEvent,
@@ -65,7 +66,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
   }
 
   async function counts(): Promise<ResetCountsDto> {
-    const preview = await getResetPreview(db, event.id);
+    const preview = await getResetPreview(localPg(), event.id);
     if (!preview) {
       throw new Error("no event");
     }
@@ -73,7 +74,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
   }
 
   async function reset(parts: readonly ResetPart[]) {
-    const outcome = await resetEvent(db, event.id, parts);
+    const outcome = await resetEvent(localPg(), event.id, parts);
     if (outcome.status !== "reset") {
       throw new Error(`reset failed: ${outcome.status}`);
     }
@@ -127,7 +128,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
 
   async function seed(): Promise<void> {
     const tag = testTag();
-    expect((await savePlanImage(db, event.id, TINY_PNG)).status).toBe("saved");
+    expect((await savePlanImage(localPg(), event.id, TINY_PNG)).status).toBe("saved");
     const seating = await createTestSeating(
       db,
       event.id,
@@ -186,7 +187,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
 
   describe("always (read-only or refused)", () => {
     it("counts what a reset would remove", async () => {
-      const preview = await getResetPreview(db, event.id);
+      const preview = await getResetPreview(localPg(), event.id);
       expect(preview?.starterQuestions).toBe(starterQuestionRows().length);
       expect(preview?.counts).toMatchObject({
         guests: await count("guest"),
@@ -210,7 +211,7 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
         });
         expect(error?.message).toBe(message);
       }
-      await expect(resetEvent(db, event.id, [])).rejects.toThrow(TypeError);
+      await expect(resetEvent(localPg(), event.id, [])).rejects.toThrow(TypeError);
       expect(await counts()).toEqual(before);
     });
 

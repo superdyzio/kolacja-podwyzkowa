@@ -35,20 +35,20 @@ describe.skipIf(!hasLocalDb)("client / venue split", () => {
 
   it("starts client-led and flips „Lokal prowadzi” on and off", async () => {
     if (!a) throw new Error("no event");
-    expect((await getEventCard(db, a.restaurantId, a.id, new Date()))?.venueLeads).toBe(false);
-    expect(await updateEvent(db, a.restaurantId, a.id, { venueLeads: true })).toBe("updated");
-    const card = await getEventCard(db, a.restaurantId, a.id, new Date());
+    expect((await getEventCard(localPg(), a.restaurantId, a.id, new Date()))?.venueLeads).toBe(false);
+    expect(await updateEvent(localPg(), a.restaurantId, a.id, { venueLeads: true })).toBe("updated");
+    const card = await getEventCard(localPg(), a.restaurantId, a.id, new Date());
     expect(card?.venueLeads).toBe(true);
     const access = await resolveAccess(localPg(), "organizer", a.organizerKey);
     expect(access?.role === "organizer" && access.event.venueLeads).toBe(true);
-    expect(await updateEvent(db, a.restaurantId, a.id, { venueLeads: false })).toBe("updated");
-    expect((await getEventCard(db, a.restaurantId, a.id, new Date()))?.venueLeads).toBe(false);
+    expect(await updateEvent(localPg(), a.restaurantId, a.id, { venueLeads: false })).toBe("updated");
+    expect((await getEventCard(localPg(), a.restaurantId, a.id, new Date()))?.venueLeads).toBe(false);
   });
 
   it("never flips another restaurant's event", async () => {
     if (!a || !b) throw new Error("no event");
-    expect(await updateEvent(db, a.restaurantId, b.id, { venueLeads: true })).toBe("not-found");
-    expect((await getEventCard(db, b.restaurantId, b.id, new Date()))?.venueLeads).toBe(false);
+    expect(await updateEvent(localPg(), a.restaurantId, b.id, { venueLeads: true })).toBe("not-found");
+    expect((await getEventCard(localPg(), b.restaurantId, b.id, new Date()))?.venueLeads).toBe(false);
   });
 
   it("builds the organizer access of its own event only", async () => {

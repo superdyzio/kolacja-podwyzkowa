@@ -17,7 +17,7 @@ export const GET: APIRoute = async ({ locals, params }) => {
   if (api instanceof Response) {
     return api;
   }
-  const modules = await getEventModules(api.db, api.event.id);
+  const modules = await getEventModules(api.pg, api.event.id);
   return modules ? jsonResponse(modules) : denied(locals);
 };
 
@@ -31,7 +31,7 @@ export const PUT: APIRoute = async ({ locals, params, request }) => {
     return body.response;
   }
   const result = await setModuleAvailable(
-    api.db,
+    api.pg,
     api.event.restaurantId,
     api.event.id,
     body.data.module,

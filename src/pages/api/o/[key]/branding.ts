@@ -20,7 +20,7 @@ export const GET: APIRoute = async ({ locals }) => {
   if (api instanceof Response) {
     return api;
   }
-  return jsonResponse(await getEventBranding(api.db, api.access.event.id));
+  return jsonResponse(await getEventBranding(api.pg, api.access.event.id));
 };
 
 export const PATCH: APIRoute = async ({ locals, request }) => {
@@ -36,6 +36,6 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
   if (!name.ok) {
     return jsonError(400, brandingMessages(locals.locale).brandNameTooLong);
   }
-  await setEventBrandName(api.db, api.access.event.id, name.name);
-  return jsonResponse(await getEventBranding(api.db, api.access.event.id));
+  await setEventBrandName(api.pg, api.access.event.id, name.name);
+  return jsonResponse(await getEventBranding(api.pg, api.access.event.id));
 };

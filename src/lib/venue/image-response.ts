@@ -1,6 +1,6 @@
 import { jsonError } from "@/lib/http";
 import type { Locale } from "@/lib/i18n/locale";
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
 import { venueMessages } from "./messages";
 import { getPlanImage } from "./service";
 
@@ -8,7 +8,7 @@ import { getPlanImage } from "./service";
 // upload (never the uploader's header) and `nosniff` stops browsers from guessing another one. The middleware adds
 // `Cache-Control: no-store`; views put the plan version into the URL instead of relying on caching.
 
-export async function planImageResponse(db: DbClient, eventId: number, locale: Locale = "pl"): Promise<Response> {
+export async function planImageResponse(db: PgClient, eventId: number, locale: Locale = "pl"): Promise<Response> {
   const image = await getPlanImage(db, eventId);
   if (!image) {
     return jsonError(404, venueMessages(locale).planMissing);

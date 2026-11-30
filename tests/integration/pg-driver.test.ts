@@ -143,7 +143,7 @@ describe.skipIf(!hasLocalDb || !hasLocalPg)("postgres.js driver (own-postgres)",
         throw new Error(`Nie udało się dodać zamówienia: ${result.status}`);
       }
     }
-    await updateEvent(db, event.restaurantId, event.id, { archived: true, expectedGuests: 3 });
+    await updateEvent(localPg(), event.restaurantId, event.id, { archived: true, expectedGuests: 3 });
     await updateRsvpSettings(db, event.id, { deadline: "2026-12-24T18:30:00.000Z" }, new Date());
     seating = await createTestSeating(db, event.id, tag, [{ seatCount: 4, shape: "round" }], 2);
   });

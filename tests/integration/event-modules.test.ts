@@ -57,7 +57,7 @@ describe.skipIf(!hasLocalDb)("event modules (integration)", () => {
 
   it("a new event has AI topics and the guessing game off and paid modules locked; the access carries it", async () => {
     const { event } = await newEvent("domyślne");
-    const modules = await getEventModules(db, event.id);
+    const modules = await getEventModules(localPg(), event.id);
     const active = Object.fromEntries((modules?.modules ?? []).map((module) => [module.key, module.active]));
     expect(active).toEqual({
       questions: true,
@@ -76,17 +76,17 @@ describe.skipIf(!hasLocalDb)("event modules (integration)", () => {
   it("the client switches an available free module, never a locked or withdrawn one, and data stays", async () => {
     const { restaurantId, event } = await newEvent("klient");
     const before = (await getQuestionList(db, event.id)).questions.length;
-    expect((await setModuleEnabled(db, event.id, "guessing", true)).status).toBe("updated");
-    expect((await setModuleEnabled(db, event.id, "aiTopics", true)).status).toBe("locked");
-    expect((await setModuleEnabled(db, event.id, "questions", false)).status).toBe("updated");
+    expect((await setModuleEnabled(localPg(), event.id, "guessing", true)).status).toBe("updated");
+    expect((await setModuleEnabled(localPg(), event.id, "aiTopics", true)).status).toBe("locked");
+    expect((await setModuleEnabled(localPg(), event.id, "questions", false)).status).toBe("updated");
     expect((await getQuestionList(db, event.id)).questions.length).toBe(before);
-    expect((await setModuleAvailable(db, restaurantId, event.id, "questions", false)).status).toBe("updated");
-    expect((await setModuleEnabled(db, event.id, "questions", true)).status).toBe("unavailable");
-    expect((await setModuleAvailable(db, restaurantId + 1_000_000, event.id, "questions", true)).status).toBe(
+    expect((await setModuleAvailable(localPg(), restaurantId, event.id, "questions", false)).status).toBe("updated");
+    expect((await setModuleEnabled(localPg(), event.id, "questions", true)).status).toBe("unavailable");
+    expect((await setModuleAvailable(localPg(), restaurantId + 1_000_000, event.id, "questions", true)).status).toBe(
       "not-found",
     );
-    expect((await setModuleAvailable(db, restaurantId, event.id, "questions", true)).status).toBe("updated");
-    const back = await setModuleEnabled(db, event.id, "questions", true);
+    expect((await setModuleAvailable(localPg(), restaurantId, event.id, "questions", true)).status).toBe("updated");
+    const back = await setModuleEnabled(localPg(), event.id, "questions", true);
     expect(back.status === "updated" && back.modules.modules.find((m) => m.key === "questions")?.active).toBe(true);
     expect((await getQuestionList(db, event.id)).questions.length).toBe(before);
   });
@@ -94,19 +94,21 @@ describe.skipIf(!hasLocalDb)("event modules (integration)", () => {
   it("the administrator unlocks a paid module only inside a support visit, and the owner's log says so", async () => {
     const { restaurantId, event } = await newEvent("odblokowanie");
     const admin = await adminSession();
-    expect(await unlockEventModule(db, admin.sessionId, event.id, "aiTopics", true)).toEqual({ status: "not-found" });
+    expect(await unlockEventModule(localPg(), admin.sessionId, event.id, "aiTopics", true)).toEqual({
+      status: "not-found",
+    });
     const entered = await beginSupport(localPg(), admin, restaurantId, "Odblokowanie tematów AI");
     expect(entered.status).toBe("entered");
-    const unlocked = await unlockEventModule(db, admin.sessionId, event.id, "aiTopics", true);
+    const unlocked = await unlockEventModule(localPg(), admin.sessionId, event.id, "aiTopics", true);
     expect(unlocked.status).toBe("changed");
-    expect((await unlockEventModule(db, admin.sessionId, event.id, "aiTopics", true)).status).toBe("unchanged");
-    expect((await setModuleEnabled(db, event.id, "aiTopics", true)).status).toBe("updated");
-    const relocked = await unlockEventModule(db, admin.sessionId, event.id, "aiTopics", false);
+    expect((await unlockEventModule(localPg(), admin.sessionId, event.id, "aiTopics", true)).status).toBe("unchanged");
+    expect((await setModuleEnabled(localPg(), event.id, "aiTopics", true)).status).toBe("updated");
+    const relocked = await unlockEventModule(localPg(), admin.sessionId, event.id, "aiTopics", false);
     expect(relocked.status === "changed" && relocked.modules.modules.find((m) => m.key === "aiTopics")?.active).toBe(
       false,
     );
     await endSupport(localPg(), admin.sessionId, restaurantId);
-    expect((await unlockEventModule(db, admin.sessionId, event.id, "aiTopics", true)).status).toBe("not-found");
+    expect((await unlockEventModule(localPg(), admin.sessionId, event.id, "aiTopics", true)).status).toBe("not-found");
     const log = await getSupportLog(localPg(), restaurantId);
     expect(log.entries.map((entry) => entry.kind)).toEqual(["exit", "lock", "unlock", "enter"]);
     expect(log.entries[2]).toMatchObject({ module: "aiTopics", event: { id: event.id } });
