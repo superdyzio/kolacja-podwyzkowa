@@ -39,7 +39,7 @@ export const POST: APIRoute = async ({ locals }) => {
     case "moved": {
       const answer: RsvpOrdersAnswerDto = {
         summary: result.summary,
-        board: await getOrderBoard(api.db, api.access.event.id),
+        board: await getOrderBoard(api.pg, api.access.event.id),
       };
       return jsonResponse(answer, result.summary.added > 0 ? 201 : 200);
     }

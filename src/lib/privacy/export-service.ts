@@ -20,9 +20,9 @@ import { guestDataDeleteAfter } from "./rules";
 // guard (panelMemberEventApi), which applies the retention first — an expired event exports without guests. Never
 // an id, a link key, a token or a hash: guests, tables and rooms by name.
 //
-// own-postgres (phases 2–3): `pg` for the event row, the guests, the RSVP, the venue and the latest snapshot (ported);
-// `db` (supabase-js) only for the orders and the drinks (e), the guesses and the quiz (f). The last of those areas to
-// be ported folds the two clients into one.
+// own-postgres (phases 2–3): `pg` for the event row, the guests, the RSVP, the venue, the latest snapshot, the orders
+// and the drinks (ported); `db` (supabase-js) only for the guesses and the quiz (f). Area f folds the two
+// clients into one.
 
 function fail(message: string): never {
   throw new Error(`Nie udało się przygotować eksportu: ${message}`);
@@ -62,8 +62,8 @@ export async function getEventExport(
     getRsvpBoard(pg, eventId, now),
     getVenue(pg, eventId),
     getLatestSnapshot(pg, eventId),
-    getOrderItems(db, eventId),
-    getDrinkItems(db, eventId),
+    getOrderItems(pg, eventId),
+    getDrinkItems(pg, eventId),
     getGuessBoard(db, eventId),
     getQuizBoard(db, eventId),
   ]);

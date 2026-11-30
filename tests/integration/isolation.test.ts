@@ -117,7 +117,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
       throw new Error(questions.status);
     }
     expect(
-      await addOrderItem(db, event.id, {
+      await addOrderItem(localPg(), event.id, {
         name: `Schabowy ${tag}`,
         note: null,
         quantity: 2,
@@ -125,13 +125,15 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
         assignment: { guestId: g0 },
       }),
     ).toEqual({ status: "added" });
-    const [line] = await getOrderItems(db, event.id);
+    const [line] = await getOrderItems(localPg(), event.id);
     const lineId = line.id;
-    expect(await markOrderPieces(db, event.id, lineId, [1], true)).toEqual({ status: "marked" });
-    expect(await addDrinkItem(db, event.id, { name: `Piwo ${tag}`, quantity: 4, unitPriceGrosze: 1_400 })).toEqual({
+    expect(await markOrderPieces(localPg(), event.id, lineId, [1], true)).toEqual({ status: "marked" });
+    expect(
+      await addDrinkItem(localPg(), event.id, { name: `Piwo ${tag}`, quantity: 4, unitPriceGrosze: 1_400 }),
+    ).toEqual({
       status: "added",
     });
-    const [drink] = await getDrinkItems(db, event.id);
+    const [drink] = await getDrinkItems(localPg(), event.id);
     const drinkId = drink.id;
     expect((await generateTopic(db, event.id, fast, { guestId: null, category: null })).status).toBe("generated");
     const spotlight = `Na ekranie ${tag}?`;
@@ -163,14 +165,14 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
         getNeighbourHistory(localPg(), id),
         getGuessBoard(db, id),
         getQuestionList(db, id),
-        getOrderItems(db, id),
-        getDrinkItems(db, id),
+        getOrderItems(localPg(), id),
+        getDrinkItems(localPg(), id),
         getAiTopicUsage(db, id),
         getTvSpotlight(localPg(), id),
         getResetPreview(localPg(), id),
       ]);
     const links = await getGuestLinks(localPg(), id);
-    const restaurant = await getRestaurantView(db, id);
+    const restaurant = await getRestaurantView(localPg(), id);
     return {
       guests,
       venue,
@@ -281,19 +283,23 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
 
     // Orders and drinks.
     const line = { name: `Obce ${a.tag}`, note: null, quantity: 1, unitPriceGrosze: 100 };
-    expect(await addOrderItem(db, id, { ...line, assignment: { guestId: guestB } })).toEqual({ status: "place-gone" });
-    expect(await addOrderItem(db, id, { ...line, assignment: { tableId: tableB } })).toEqual({ status: "place-gone" });
-    expect(await updateOrderItem(db, id, b.lineId, { quantity: 9 })).toEqual({ status: "not-found" });
-    expect(await updateOrderItem(db, id, b.lineId, { delivered: false })).toEqual({ status: "not-found" });
-    expect(await updateOrderItem(db, id, a.lineId, { assignment: { tableId: tableB } })).toEqual({
+    expect(await addOrderItem(localPg(), id, { ...line, assignment: { guestId: guestB } })).toEqual({
       status: "place-gone",
     });
-    expect(await markOrderPieces(db, id, b.lineId, null, false)).toEqual({ status: "not-found" });
-    expect(await markGuestPiece(db, id, a0, b.lineId, 2, true)).toEqual({ status: "not-found" });
-    expect(await markGuestPiece(db, b.event.id, a0, b.lineId, 2, true)).toEqual({ status: "not-found" });
-    expect(await deleteOrderItem(db, id, b.lineId)).toEqual({ status: "not-found" });
-    expect(await updateDrinkItem(db, id, b.drinkId, { quantity: 99 })).toEqual({ status: "not-found" });
-    expect(await deleteDrinkItem(db, id, b.drinkId)).toEqual({ status: "not-found" });
+    expect(await addOrderItem(localPg(), id, { ...line, assignment: { tableId: tableB } })).toEqual({
+      status: "place-gone",
+    });
+    expect(await updateOrderItem(localPg(), id, b.lineId, { quantity: 9 })).toEqual({ status: "not-found" });
+    expect(await updateOrderItem(localPg(), id, b.lineId, { delivered: false })).toEqual({ status: "not-found" });
+    expect(await updateOrderItem(localPg(), id, a.lineId, { assignment: { tableId: tableB } })).toEqual({
+      status: "place-gone",
+    });
+    expect(await markOrderPieces(localPg(), id, b.lineId, null, false)).toEqual({ status: "not-found" });
+    expect(await markGuestPiece(localPg(), id, a0, b.lineId, 2, true)).toEqual({ status: "not-found" });
+    expect(await markGuestPiece(localPg(), b.event.id, a0, b.lineId, 2, true)).toEqual({ status: "not-found" });
+    expect(await deleteOrderItem(localPg(), id, b.lineId)).toEqual({ status: "not-found" });
+    expect(await updateDrinkItem(localPg(), id, b.drinkId, { quantity: 99 })).toEqual({ status: "not-found" });
+    expect(await deleteDrinkItem(localPg(), id, b.drinkId)).toEqual({ status: "not-found" });
 
     // AI topics and the TV.
     expect(await generateTopic(db, id, fast, { guestId: guestB, category: null })).toEqual({ status: "not-found" });
@@ -424,7 +430,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
       Promise.all([
         getTvScreenVersion(localPg(), a.event.id),
         getGuestStateVersion(db, localPg(), a.event.id, guestA),
-        getRestaurantView(db, a.event.id).then((view) => view.version),
+        getRestaurantView(localPg(), a.event.id).then((view) => view.version),
       ]);
     const before = await read();
 
@@ -432,7 +438,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
     expect((await publishSeating(localPg(), b.event.id)).status).toBe("published");
     expect((await showOnTv(localPg(), b.event.id, "question", `Nowe ${b.tag}?`)).status).toBe("shown");
     expect(
-      await addOrderItem(db, b.event.id, {
+      await addOrderItem(localPg(), b.event.id, {
         name: `Woda ${b.tag}`,
         note: null,
         quantity: 1,
@@ -440,7 +446,7 @@ describe.skipIf(!hasLocalDb)("isolation between events (multi-tenant-events)", (
         assignment: { tableId: bRectangular },
       }),
     ).toEqual({ status: "added" });
-    expect(await markOrderPieces(db, b.event.id, b.lineId, [2], true)).toEqual({ status: "marked" });
+    expect(await markOrderPieces(localPg(), b.event.id, b.lineId, [2], true)).toEqual({ status: "marked" });
 
     expect(await read()).toEqual(before);
   });

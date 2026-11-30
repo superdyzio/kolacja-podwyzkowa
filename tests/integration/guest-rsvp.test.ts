@@ -26,7 +26,7 @@ describe.skipIf(!hasLocalDb)("guest RSVP (integration)", () => {
   const future = () => new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
 
   async function menuItem(event: TestEvent, name: string, course: "main" | "dessert" | "starter") {
-    const result = await addMenuItem(db, event.restaurantId, { name, course, priceGrosze: 4_200 });
+    const result = await addMenuItem(localPg(), event.restaurantId, { name, course, priceGrosze: 4_200 });
     if (result.status !== "added") {
       throw new Error(`menu item ${name}: ${result.status}`);
     }
@@ -78,7 +78,7 @@ describe.skipIf(!hasLocalDb)("guest RSVP (integration)", () => {
   });
 
   it("takes options only from the event's available menu", async () => {
-    expect((await setEventMenu(db, a.id, "reduced", [item.schab, item.losos])).status).toBe("updated");
+    expect((await setEventMenu(localPg(), a.id, "reduced", [item.schab, item.losos])).status).toBe("updated");
     const now = new Date();
     expect(await updateRsvpSettings(localPg(), a.id, { options: ["Sernik RSVP"] }, now)).toEqual({
       status: "not-on-menu",
@@ -201,13 +201,13 @@ describe.skipIf(!hasLocalDb)("guest RSVP (integration)", () => {
 
   it("keeps an answer without a dish when the catalog item is deleted, and drops it with the guest", async () => {
     expect((await updateRsvpSettings(localPg(), a.id, { deadline: future() }, new Date())).status).toBe("updated");
-    expect((await deleteMenuItem(db, a.restaurantId, item.losos)).status).toBe("deleted");
+    expect((await deleteMenuItem(localPg(), a.restaurantId, item.losos)).status).toBe("deleted");
     const board = await getRsvpBoard(localPg(), a.id, new Date());
     expect(board?.options.map((option) => option.name)).toEqual(["Schab RSVP"]);
     // Celina chose the schab last; Bartek said no.
     expect(board?.guests.find((row) => row.id === guest.Celina.id)?.dish).toBe("Schab RSVP");
     expect((await saveRsvpByOrganizer(localPg(), a.id, guest.Bartek.id, true, "Schab RSVP")).status).toBe("saved");
-    expect((await deleteMenuItem(db, a.restaurantId, item.schab)).status).toBe("deleted");
+    expect((await deleteMenuItem(localPg(), a.restaurantId, item.schab)).status).toBe("deleted");
     const after = await getRsvpBoard(localPg(), a.id, new Date());
     expect(after?.counts).toMatchObject({ coming: 3, noDish: 3, dishes: [] });
 

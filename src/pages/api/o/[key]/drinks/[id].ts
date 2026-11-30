@@ -37,15 +37,15 @@ export const PATCH: APIRoute = async ({ locals, params, request }) => {
   const repriced =
     patch.value.name === undefined
       ? null
-      : await priceForRenamedLine(api.db, api.access.event.id, "drink", id, patch.value.name);
-  const result = await updateDrinkItem(api.db, api.access.event.id, id, {
+      : await priceForRenamedLine(api.pg, api.access.event.id, "drink", id, patch.value.name);
+  const result = await updateDrinkItem(api.pg, api.access.event.id, id, {
     ...patch.value,
     ...(repriced === null ? {} : { unitPriceGrosze: repriced }),
   });
   if (result.status === "not-found") {
     return jsonError(404, drinkMessages(locals.locale).notFound);
   }
-  return jsonResponse(await getOrderBoard(api.db, api.access.event.id));
+  return jsonResponse(await getOrderBoard(api.pg, api.access.event.id));
 };
 
 export const DELETE: APIRoute = async ({ locals, params }) => {
@@ -57,9 +57,9 @@ export const DELETE: APIRoute = async ({ locals, params }) => {
   if (id === null) {
     return jsonError(404, drinkMessages(locals.locale).notFound);
   }
-  const result = await deleteDrinkItem(api.db, api.access.event.id, id);
+  const result = await deleteDrinkItem(api.pg, api.access.event.id, id);
   if (result.status === "not-found") {
     return jsonError(404, drinkMessages(locals.locale).notFound);
   }
-  return jsonResponse(await getOrderBoard(api.db, api.access.event.id));
+  return jsonResponse(await getOrderBoard(api.pg, api.access.event.id));
 };

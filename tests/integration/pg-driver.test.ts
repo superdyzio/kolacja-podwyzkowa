@@ -132,7 +132,7 @@ describe.skipIf(!hasLocalDb || !hasLocalPg)("postgres.js driver (own-postgres)",
       throw new Error(`Nie udało się utworzyć grupy: ${group.status}`);
     }
     for (const [index, guestId] of guestIds.entries()) {
-      const result = await addOrderItem(db, event.id, {
+      const result = await addOrderItem(localPg(), event.id, {
         name: `Danie ${index + 1} ${tag}`,
         note: index === 0 ? "bez cebuli" : null,
         quantity: index + 2,

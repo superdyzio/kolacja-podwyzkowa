@@ -1,4 +1,5 @@
-import type { DbClient } from "@/lib/supabase-client";
+import type { PgClient } from "@/lib/postgres-client";
+import { errorMessage } from "@/lib/sql";
 import type { PriceKind, PriceListDto } from "@/types";
 import { getDrinkItems } from "./drinks-service";
 import { newestPriceFor, priceAfterRename, priceList } from "./prices";
@@ -6,7 +7,7 @@ import { dishKey } from "./rules";
 
 // Prices of one event (client-restaurant-split, FR-027), DB side; every read and write limited to `eventId`. The
 // client's and the dispatcher's order routes ask for the price of a new (or renamed) line; „Cennik wydarzenia” in the
-// panel sets the price of every line of one name. Supabase errors always throw.
+// panel sets the price of every line of one name. DB errors always throw.
 
 const TABLES = { dish: "order_item", drink: "drink_item" } as const;
 
@@ -14,25 +15,20 @@ function fail(action: string, message: string): never {
   throw new Error(`Nie udało się ${action}: ${message}`);
 }
 
-async function pricedLines(db: DbClient, eventId: number, kind: PriceKind) {
+async function pricedLines(db: PgClient, eventId: number, kind: PriceKind) {
   if (kind === "drink") {
     return getDrinkItems(db, eventId);
   }
-  const { data, error } = await db
-    .from("order_item")
-    .select("id, name, unit_price_grosze")
-    .eq("event_id", eventId)
-    .order("id");
-  if (error) {
-    fail("odczytać cen", error.message);
-  }
+  const data = await db<{ id: number; name: string; unit_price_grosze: number }[]>`
+    select id, name, unit_price_grosze from public.order_item where event_id = ${eventId} order by id
+  `.catch((error: unknown) => fail("odczytać cen", errorMessage(error)));
   return data.map((row) => ({ id: row.id, name: row.name, unitPriceGrosze: row.unit_price_grosze }));
 }
 
 // The price of a new line of that name: the newest line's of the same name in this event, else the fallback (0, or
 // the catalog price of a menu item — menu-catalog-courses).
 export async function priceForNewLine(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   kind: PriceKind,
   name: string,
@@ -43,7 +39,7 @@ export async function priceForNewLine(
 
 // The price of a line renamed to `name`, or null to keep its own (same name in another spelling, or no such line).
 export async function priceForRenamedLine(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   kind: PriceKind,
   id: number,
@@ -53,7 +49,7 @@ export async function priceForRenamedLine(
   return priceAfterRename(await pricedLines(db, eventId, kind), id, name, fallback);
 }
 
-export async function getPriceList(db: DbClient, eventId: number): Promise<PriceListDto> {
+export async function getPriceList(db: PgClient, eventId: number): Promise<PriceListDto> {
   const [items, drinks] = await Promise.all([pricedLines(db, eventId, "dish"), getDrinkItems(db, eventId)]);
   return { rows: priceList(items, drinks) };
 }
@@ -62,7 +58,7 @@ export type SetPriceResult = { status: "updated" } | { status: "not-found" };
 
 // „Cennik wydarzenia”: every line of that name (any letter case) gets the price; not-found when the event has none.
 export async function setEventPrice(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   kind: PriceKind,
   name: string,
@@ -75,13 +71,9 @@ export async function setEventPrice(
   if (ids.length === 0) {
     return { status: "not-found" };
   }
-  const { error } = await db
-    .from(TABLES[kind])
-    .update({ unit_price_grosze: grosze, updated_at: new Date().toISOString() })
-    .eq("event_id", eventId)
-    .in("id", ids);
-  if (error) {
-    fail("zmienić ceny", error.message);
-  }
+  const update = { unit_price_grosze: grosze, updated_at: new Date().toISOString() };
+  await db`
+    update public.${db(TABLES[kind])} set ${db(update)} where event_id = ${eventId} and id = any(${ids})
+  `.catch((error: unknown) => fail("zmienić ceny", errorMessage(error)));
   return { status: "updated" };
 }

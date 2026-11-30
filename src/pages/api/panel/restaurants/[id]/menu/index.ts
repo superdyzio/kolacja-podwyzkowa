@@ -40,7 +40,7 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
     return jsonError(400, input.message);
   }
   const t = menuMessages(locals.locale);
-  const result = await addMenuItem(api.db, api.restaurant.id, input.value);
+  const result = await addMenuItem(api.pg, api.restaurant.id, input.value);
   switch (result.status) {
     case "duplicate":
       return jsonError(409, t.duplicate(input.value.name));

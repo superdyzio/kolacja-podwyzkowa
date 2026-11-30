@@ -162,7 +162,7 @@ function toTableDto(row: TableColumns): TableDto {
 }
 
 // The venue from its three reads: rooms in the order given (creation order), tables ordered by their room and then by
-// name („Stolik 2” < „Stolik 10”). Pure; also used by the temporary supabase-js reader (legacy-supabase.ts).
+// name („Stolik 2” < „Stolik 10”). Pure.
 export function toVenueDto(
   plan: PlanColumns | null,
   rooms: readonly RoomColumns[],

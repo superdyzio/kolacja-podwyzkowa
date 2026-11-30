@@ -30,7 +30,7 @@ export const PUT: APIRoute = async ({ locals, params, request }) => {
   if (!body.ok) {
     return body.response;
   }
-  const result = await setEventMenu(api.db, api.event.id, body.data.mode, body.data.itemIds ?? []);
+  const result = await setEventMenu(api.pg, api.event.id, body.data.mode, body.data.itemIds ?? []);
   const menu = result.status === "updated" ? await getEventMenu(api.pg, api.event.restaurantId, api.event.id) : null;
   return menu ? jsonResponse(menu) : denied(locals);
 };

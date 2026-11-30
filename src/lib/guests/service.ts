@@ -90,7 +90,7 @@ export async function getGuestList(db: PgClient, eventId: number): Promise<Guest
   return toGuestList(data);
 }
 
-// The guest rows of one event → the list (shared with the temporary supabase reader, legacy-supabase.ts).
+// The guest rows of one event → the list.
 export function toGuestList(rows: readonly GuestColumns[]): GuestListDto {
   const guests = rows.map(toGuestDto).sort(compareGuests);
 

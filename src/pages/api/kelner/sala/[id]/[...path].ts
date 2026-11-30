@@ -17,7 +17,7 @@ const handle: APIRoute = async ({ locals, params, request }) => {
   if (api instanceof Response) {
     return api;
   }
-  return runFloorRoute({ db: api.db, pg: api.pg, event: api.event, locals, path: params.path, request });
+  return runFloorRoute({ db: api.pg, event: api.event, locals, path: params.path, request });
 };
 
 export const GET = handle;

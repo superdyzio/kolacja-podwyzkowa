@@ -188,7 +188,7 @@ export async function readKitchenRsvp(db: PgClient, eventId: number): Promise<Ki
   return toKitchenRsvp(options.count, answers);
 }
 
-// The two reads → the kitchen's rows (shared with the temporary supabase reader, legacy-supabase.ts).
+// The two reads → the kitchen's rows.
 export function toKitchenRsvp(optionCount: number, answers: readonly RsvpAnswerRow[]): KitchenRsvpRows {
   return {
     hasOptions: optionCount > 0,

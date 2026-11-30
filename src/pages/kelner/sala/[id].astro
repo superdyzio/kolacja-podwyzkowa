@@ -27,7 +27,7 @@ if (!floor) {
   Astro.response.status = 404;
 }
 const eventId = floor?.event.id ?? 0;
-const board = floor ? await getOrderBoard(floor.db, eventId) : null;
+const board = floor ? await getOrderBoard(floor.pg, eventId) : null;
 // staff-offline-readout (S-27): this device keeps a price-free copy for /kelner/sala/<id>/odczyt (this waiter).
 const readout = floor ? waiterReadoutScope(eventId, floor.waiter.waiterId, floor.date, floor.waiter.expiresAt) : null;
 ---

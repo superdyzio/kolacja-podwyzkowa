@@ -73,7 +73,7 @@ const loaded = panel
       getGuestAccessEnabled(panel.pg, panel.event.id),
       getGuessBoard(panel.db, panel.event.id),
       getQuestionList(panel.db, panel.event.id),
-      getOrderItems(panel.db, panel.event.id),
+      getOrderItems(panel.pg, panel.event.id),
       getAiTopicUsage(panel.db, panel.event.id, locale),
       // venue-templates (S-15): „Zapisz salę jako szablon” / „Zaktualizuj z szablonu” (members only).
       panel.support ? Promise.resolve([]) : listVenueTemplates(panel.pg, panel.event.restaurantId),

@@ -63,7 +63,7 @@ describe.skipIf(!hasLocalDb)("guest erasure", () => {
       getTvScreen(localPg(), event.id),
       getGuestStateVersion(db, localPg(), event.id, guest),
       getGuestState(db, localPg(), event.id, guest),
-      getRestaurantView(db, event.id),
+      getRestaurantView(localPg(), event.id),
     ]);
     // The 204 and the 200 path build the same token from the same reads.
     expect(tv).toBe(tvScreen.version);

@@ -237,7 +237,7 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
     expect((await saveGuessByOrganizer(db, doomed.id, first, 150_000)).status).toBe("saved");
     expect(
       (
-        await addOrderItem(db, doomed.id, {
+        await addOrderItem(localPg(), doomed.id, {
           name: `Rosół ${tag}`,
           note: null,
           quantity: 2,
@@ -246,9 +246,9 @@ describe.skipIf(!hasLocalDb)("restaurant events", () => {
         })
       ).status,
     ).toBe("added");
-    expect((await addDrinkItem(db, doomed.id, { name: `Woda ${tag}`, quantity: 3, unitPriceGrosze: 900 })).status).toBe(
-      "added",
-    );
+    expect(
+      (await addDrinkItem(localPg(), doomed.id, { name: `Woda ${tag}`, quantity: 3, unitPriceGrosze: 900 })).status,
+    ).toBe("added");
     // Also something in the neighbour, which must survive.
     await createTestSeating(db, neighbour.id, `${tag}n`, [{ seatCount: 2, shape: "round" }], 2);
 

@@ -62,7 +62,7 @@ const [
         on?.guessing ? getGuessBoard(db, access.event.id) : null,
         on?.questions ? getQuestionList(db, access.event.id) : null,
         on?.aiTopics ? getAiTopicUsage(db, access.event.id, locale) : null,
-        getOrderItems(db, access.event.id),
+        getOrderItems(pg, access.event.id),
         getEventModules(pg, access.event.id),
         // event-branding (S-18): the brand header and „Marka wydarzenia”.
         getEventBranding(pg, access.event.id),

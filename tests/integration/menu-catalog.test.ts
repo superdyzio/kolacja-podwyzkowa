@@ -28,7 +28,7 @@ describe.skipIf(!hasLocalDb)("menu catalog (integration)", () => {
     course: "starter" | "soup" | "main" | "dessert" | "drinks",
     price: number,
   ) {
-    const result = await addMenuItem(db, event.restaurantId, { name, course, priceGrosze: price });
+    const result = await addMenuItem(localPg(), event.restaurantId, { name, course, priceGrosze: price });
     if (result.status !== "added") {
       throw new Error(`menu item ${name}: ${result.status}`);
     }
@@ -54,12 +54,12 @@ describe.skipIf(!hasLocalDb)("menu catalog (integration)", () => {
   it("keeps one catalog per restaurant, by course then name, names unique in any letter case", async () => {
     const catalog = await getMenuCatalog(localPg(), a.restaurantId);
     expect(catalog.items.map((item) => item.name)).toEqual(["Tatar", "Rosół", "Sernik", "Woda"]);
-    expect((await addMenuItem(db, a.restaurantId, { name: "rosół", course: "main", priceGrosze: 1 })).status).toBe(
-      "duplicate",
-    );
+    expect(
+      (await addMenuItem(localPg(), a.restaurantId, { name: "rosół", course: "main", priceGrosze: 1 })).status,
+    ).toBe("duplicate");
     // Another restaurant's item is unknown here.
-    expect((await updateMenuItem(db, a.restaurantId, ids.foreign, { priceGrosze: 1 })).status).toBe("not-found");
-    expect((await deleteMenuItem(db, a.restaurantId, ids.foreign)).status).toBe("not-found");
+    expect((await updateMenuItem(localPg(), a.restaurantId, ids.foreign, { priceGrosze: 1 })).status).toBe("not-found");
+    expect((await deleteMenuItem(localPg(), a.restaurantId, ids.foreign)).status).toBe("not-found");
     expect((await getMenuCatalog(localPg(), b.restaurantId)).items.map((item) => item.name)).toEqual(["Pierogi"]);
   });
 
@@ -70,20 +70,20 @@ describe.skipIf(!hasLocalDb)("menu catalog (integration)", () => {
       "Sernik",
       "Woda",
     ]);
-    expect((await setEventMenu(db, a.id, "reduced", [ids.rosol, ids.woda])).status).toBe("updated");
+    expect((await setEventMenu(localPg(), a.id, "reduced", [ids.rosol, ids.woda])).status).toBe("updated");
     expect((await getAvailableMenu(localPg(), a.id)).map((item) => item.name)).toEqual(["Rosół", "Woda"]);
     const menu = await getEventMenu(localPg(), a.restaurantId, a.id);
     expect(menu?.mode).toBe("reduced");
     expect(menu?.items.filter((item) => item.available).map((item) => item.id)).toEqual([ids.rosol, ids.woda]);
     // Another restaurant's view of the event: unknown.
     expect(await getEventMenu(localPg(), b.restaurantId, a.id)).toBeNull();
-    expect((await setEventMenu(db, a.id, "off", [])).status).toBe("updated");
+    expect((await setEventMenu(localPg(), a.id, "off", [])).status).toBe("updated");
     expect(await getAvailableMenu(localPg(), a.id)).toEqual([]);
-    expect((await setEventMenu(db, a.id, "reduced", [ids.rosol, ids.woda])).status).toBe("updated");
+    expect((await setEventMenu(localPg(), a.id, "reduced", [ids.rosol, ids.woda])).status).toBe("updated");
   });
 
   it("refuses an item of another restaurant and changes nothing", async () => {
-    expect((await setEventMenu(db, a.id, "reduced", [ids.tatar, ids.foreign])).status).toBe("not-found");
+    expect((await setEventMenu(localPg(), a.id, "reduced", [ids.tatar, ids.foreign])).status).toBe("not-found");
     expect((await getAvailableMenu(localPg(), a.id)).map((item) => item.name)).toEqual(["Rosół", "Woda"]);
     // The composite key refuses it even past the function.
     const direct = await db
@@ -93,9 +93,9 @@ describe.skipIf(!hasLocalDb)("menu catalog (integration)", () => {
   });
 
   it("snapshots the price and course on the line: a catalog change never moves the bill", async () => {
-    const price = await priceForNewLine(db, a.id, "dish", "Rosół", 1_800);
+    const price = await priceForNewLine(localPg(), a.id, "dish", "Rosół", 1_800);
     expect(price).toBe(1_800);
-    const added = await addOrderItem(db, a.id, {
+    const added = await addOrderItem(localPg(), a.id, {
       name: "Rosół",
       note: null,
       quantity: 2,
@@ -105,10 +105,10 @@ describe.skipIf(!hasLocalDb)("menu catalog (integration)", () => {
       menuItemId: ids.rosol,
     });
     expect(added.status).toBe("added");
-    expect((await updateMenuItem(db, a.restaurantId, ids.rosol, { priceGrosze: 2_500, course: "main" })).status).toBe(
-      "updated",
-    );
-    const board = await getOrderBoard(db, a.id);
+    expect(
+      (await updateMenuItem(localPg(), a.restaurantId, ids.rosol, { priceGrosze: 2_500, course: "main" })).status,
+    ).toBe("updated");
+    const board = await getOrderBoard(localPg(), a.id);
     expect(board.items.map((item) => [item.name, item.course, item.unitPriceGrosze])).toEqual([
       ["Rosół", "soup", 1_800],
     ]);
@@ -119,12 +119,12 @@ describe.skipIf(!hasLocalDb)("menu catalog (integration)", () => {
       { name: "Woda", course: "drinks", priceGrosze: 900 },
     ]);
     expect(board.prep.map((line) => [line.course, line.name])).toEqual([["soup", "Rosół"]]);
-    const view = await getRestaurantView(db, a.id);
+    const view = await getRestaurantView(localPg(), a.id);
     expect(view.prep).toEqual([{ course: "soup", name: "Rosół", quantity: 2, toServe: 2, notes: [] }]);
     expect(JSON.stringify(view.prep)).not.toMatch(/Grosze|menu_item|"id"/);
     // Deleting the item keeps the line (name, course, price) and drops it from the event's menu.
-    expect((await deleteMenuItem(db, a.restaurantId, ids.rosol)).status).toBe("deleted");
-    const after = await getOrderBoard(db, a.id);
+    expect((await deleteMenuItem(localPg(), a.restaurantId, ids.rosol)).status).toBe("deleted");
+    const after = await getOrderBoard(localPg(), a.id);
     expect(after.items.map((item) => [item.name, item.course, item.unitPriceGrosze])).toEqual([
       ["Rosół", "soup", 1_800],
     ]);

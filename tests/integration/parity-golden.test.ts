@@ -118,7 +118,7 @@ const openCore = localPg; // a. event.ts, access, waiter-api, auth, team
 const openEvents = localPg; // b. events, branding, venue
 const openGuests = localPg; // c. guests, guest links, RSVP, privacy, export
 const openSeating = localPg; // d. seating, event waiters
-const openOrders = localDb; // e. orders, drinks, menu
+const openOrders = localPg; // e. orders, drinks, menu
 const openGames = localDb; // f. guesses, questions, quiz, AI topics
 
 // 20:00 in Warsaw on the event's day: the floor is open, the RSVP deadline is past, the retention term far away.

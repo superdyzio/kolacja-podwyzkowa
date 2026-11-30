@@ -37,7 +37,11 @@ describe.skipIf(!hasLocalDb)("organizer reset", () => {
   beforeAll(async () => {
     db = localDb();
     event = await createTestEvent(db);
-    const dish = await addMenuItem(db, event.restaurantId, { name: RSVP_DISH, course: "soup", priceGrosze: 1_500 });
+    const dish = await addMenuItem(localPg(), event.restaurantId, {
+      name: RSVP_DISH,
+      course: "soup",
+      priceGrosze: 1_500,
+    });
     if (dish.status !== "added") {
       throw new Error(dish.status);
     }

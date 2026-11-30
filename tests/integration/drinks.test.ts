@@ -11,7 +11,16 @@ import {
 } from "@/lib/orders";
 import type { DbClient } from "@/lib/supabase-client";
 import type { DrinkItemDto } from "@/types";
-import { createTestEvent, hasLocalDb, localDb, localDbEnv, releaseTestEvent, testTag, type TestEvent } from "./helpers";
+import {
+  createTestEvent,
+  hasLocalDb,
+  localDb,
+  localDbEnv,
+  localPg,
+  releaseTestEvent,
+  testTag,
+  type TestEvent,
+} from "./helpers";
 
 // The drinks on the bill (bill-drinks) against the local DB. The suite works only on the drinks it creates (names end
 // with its tag) and deletes them again.
@@ -41,13 +50,17 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
   });
 
   it("adds, changes and deletes drinks; the board carries them and their sum", async () => {
-    expect(await addDrinkItem(db, event.id, { name: `Piwo ${tag}`, quantity: 12, unitPriceGrosze: 1_400 })).toEqual({
+    expect(
+      await addDrinkItem(localPg(), event.id, { name: `Piwo ${tag}`, quantity: 12, unitPriceGrosze: 1_400 }),
+    ).toEqual({
       status: "added",
     });
-    expect(await addDrinkItem(db, event.id, { name: `Wino ${tag}`, quantity: 2, unitPriceGrosze: 12_900 })).toEqual({
+    expect(
+      await addDrinkItem(localPg(), event.id, { name: `Wino ${tag}`, quantity: 2, unitPriceGrosze: 12_900 }),
+    ).toEqual({
       status: "added",
     });
-    const board = await getOrderBoard(db, event.id);
+    const board = await getOrderBoard(localPg(), event.id);
     const [piwo, wino] = mine(board.drinks);
     expect(piwo).toMatchObject({ name: `Piwo ${tag}`, quantity: 12, unitPriceGrosze: 1_400 });
     expect(wino).toMatchObject({ name: `Wino ${tag}`, quantity: 2, unitPriceGrosze: 12_900 });
@@ -56,29 +69,31 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
     // The dishes' totals stay the dishes' own.
     expect(board.totals.totalGrosze).toBe(board.items.reduce((sum, i) => sum + i.quantity * i.unitPriceGrosze, 0));
 
-    expect(await updateDrinkItem(db, event.id, piwo.id, { quantity: 15, unitPriceGrosze: 1_500 })).toEqual({
+    expect(await updateDrinkItem(localPg(), event.id, piwo.id, { quantity: 15, unitPriceGrosze: 1_500 })).toEqual({
       status: "updated",
     });
-    expect(await updateDrinkItem(db, event.id, wino.id, { name: `Wino czerwone ${tag}` })).toEqual({
+    expect(await updateDrinkItem(localPg(), event.id, wino.id, { name: `Wino czerwone ${tag}` })).toEqual({
       status: "updated",
     });
-    const changed = mine(await getDrinkItems(db, event.id));
+    const changed = mine(await getDrinkItems(localPg(), event.id));
     expect(changed).toEqual([
       { id: piwo.id, name: `Piwo ${tag}`, quantity: 15, unitPriceGrosze: 1_500 },
       { id: wino.id, name: `Wino czerwone ${tag}`, quantity: 2, unitPriceGrosze: 12_900 },
     ]);
 
-    expect(await deleteDrinkItem(db, event.id, wino.id)).toEqual({ status: "deleted" });
-    expect(await deleteDrinkItem(db, event.id, wino.id)).toEqual({ status: "not-found" });
-    expect(await updateDrinkItem(db, event.id, wino.id, { quantity: 1 })).toEqual({ status: "not-found" });
-    expect(mine(await getDrinkItems(db, event.id)).map((drink) => drink.id)).toEqual([piwo.id]);
+    expect(await deleteDrinkItem(localPg(), event.id, wino.id)).toEqual({ status: "deleted" });
+    expect(await deleteDrinkItem(localPg(), event.id, wino.id)).toEqual({ status: "not-found" });
+    expect(await updateDrinkItem(localPg(), event.id, wino.id, { quantity: 1 })).toEqual({ status: "not-found" });
+    expect(mine(await getDrinkItems(localPg(), event.id)).map((drink) => drink.id)).toEqual([piwo.id]);
   });
 
   it("never reaches the restaurant's view", async () => {
-    expect(await addDrinkItem(db, event.id, { name: `Wódka ${tag}`, quantity: 1, unitPriceGrosze: 9_900 })).toEqual({
+    expect(
+      await addDrinkItem(localPg(), event.id, { name: `Wódka ${tag}`, quantity: 1, unitPriceGrosze: 9_900 }),
+    ).toEqual({
       status: "added",
     });
-    const view = JSON.stringify(await getRestaurantView(db, event.id));
+    const view = JSON.stringify(await getRestaurantView(localPg(), event.id));
     expect(view).not.toContain(tag);
     expect(view).not.toContain("drink");
   });
@@ -100,7 +115,7 @@ describe.skipIf(!hasLocalDb)("drinks on the bill", () => {
       const filled = await db.from("drink_item").insert(rows);
       expect(filled.error).toBeNull();
     }
-    expect(await addDrinkItem(db, event.id, { name: `Sok ${tag}`, quantity: 1, unitPriceGrosze: 900 })).toEqual({
+    expect(await addDrinkItem(localPg(), event.id, { name: `Sok ${tag}`, quantity: 1, unitPriceGrosze: 900 })).toEqual({
       status: "too-many",
     });
     await db.from("drink_item").delete().like("name", `Woda % ${tag}`);

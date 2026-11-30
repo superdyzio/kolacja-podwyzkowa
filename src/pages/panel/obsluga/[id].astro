@@ -22,7 +22,7 @@ if (!panel) {
   Astro.response.status = 404;
 }
 const eventId = panel?.event.id ?? 0;
-const board = panel ? await getOrderBoard(panel.db, eventId) : null;
+const board = panel ? await getOrderBoard(panel.pg, eventId) : null;
 // staff-offline-readout (S-27): this device keeps a price-free copy for /panel/obsluga/<id>/odczyt (this account).
 const readout = panel ? floorReadoutScope(eventId, panel.staff.accountId, panel.date) : null;
 ---

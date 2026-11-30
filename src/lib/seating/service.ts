@@ -206,8 +206,7 @@ async function latestSnapshotRow(db: PgClient, eventId: number): Promise<Snapsho
     .catch((error: unknown) => fail("odczytać publikacji", errorMessage(error)));
 }
 
-// The snapshot's room rows → the outlined rooms by name (shared with the temporary supabase reader,
-// legacy-supabase.ts).
+// The snapshot's room rows → the outlined rooms by name.
 export function toSnapshotRooms(rows: readonly SnapshotRoomColumns[]): DrawingRoomDto[] {
   return rows
     .map((room) => ({
@@ -233,8 +232,7 @@ export async function readSnapshotRooms(db: PgClient, snapshotId: number): Promi
   return toSnapshotRooms(rows);
 }
 
-// A snapshot row with its tables (by id), seats (by table and seat) and rooms → the snapshot (shared with the
-// temporary supabase reader, legacy-supabase.ts).
+// A snapshot row with its tables (by id), seats (by table and seat) and rooms → the snapshot.
 export function toSeatingSnapshot(
   row: SnapshotRow,
   tables: readonly SnapshotTableColumns[],

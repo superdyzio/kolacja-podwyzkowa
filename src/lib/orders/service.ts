@@ -1,10 +1,11 @@
 import { generateAccessKey } from "@/lib/access/keys";
 import { dietBoard } from "@/lib/diets/board";
-import { getGuestListOverSupabase } from "@/lib/guests/legacy-supabase";
+import { getGuestList } from "@/lib/guests/service";
+import type { PgClient } from "@/lib/postgres-client";
 import { toTvSeating } from "@/lib/seating/published";
-import { getLatestSnapshotOverSupabase, getPlanVersionOverSupabase } from "@/lib/seating/legacy-supabase";
-import type { DbClient } from "@/lib/supabase-client";
-import { getVenueOverSupabase } from "@/lib/venue/legacy-supabase";
+import { getLatestSnapshot, getPlanVersion } from "@/lib/seating/service";
+import { errorMessage, one, rpcValue, rpcVoid, sqlState } from "@/lib/sql";
+import { getVenue } from "@/lib/venue/service";
 import type {
   DrinkItemDto,
   GuestListDto,
@@ -25,21 +26,18 @@ import { placeOrders, type PlacementSource } from "./placement";
 import { organizerPrepList } from "./prep";
 import { toRestaurantView } from "./restaurant";
 import { MAX_ORDER_ITEMS, orderTotals } from "./rules";
-import { getAvailableMenuOverSupabase } from "@/lib/menu/legacy-supabase";
+import { getAvailableMenu } from "@/lib/menu/service";
 import { kitchenRsvpOf } from "@/lib/rsvp/rules";
-import { readKitchenRsvpOverSupabase } from "@/lib/rsvp/legacy-supabase";
+import { readKitchenRsvp } from "@/lib/rsvp/service";
 import { isMenuCourse, orderMenu } from "@/lib/menu/rules";
 import { eventPriceOf } from "./prices";
 
 // The evening's food order and the restaurant link (restaurant-orders) of one event. Functions take the client and the
 // event id as parameters (no `astro:*`), so they are tested against the local DB; every read and write is limited to
 // that event (multi-tenant-events: a guest or table of another event fails the composite foreign key → place-gone).
-// Supabase errors always throw; expected outcomes come back as status unions. Inputs are already normalized and
-// validated (rules.ts).
+// DB errors always throw; expected outcomes come back as status unions. Inputs are already normalized and validated
+// (rules.ts).
 
-// guest-delivered: the marked pieces come embedded (order_piece rows); `delivered` is derived from them.
-const ITEM_COLUMNS =
-  "id, name, course, note, quantity, unit_price_grosze, guest_id, table_id, order_piece(piece, marked_by, guest_id)";
 const FOREIGN_KEY_VIOLATION = "23503";
 
 function fail(action: string, message: string): never {
@@ -75,11 +73,22 @@ function toItemDto(row: ItemRow): OrderItemDto {
   };
 }
 
-export async function getOrderItems(db: DbClient, eventId: number): Promise<OrderItemDto[]> {
-  const { data, error } = await db.from("order_item").select(ITEM_COLUMNS).eq("event_id", eventId).order("id");
-  if (error) {
-    fail("odczytać zamówienia", error.message);
-  }
+// guest-delivered: the marked pieces come embedded (order_piece rows); `delivered` is derived from them.
+export async function getOrderItems(db: PgClient, eventId: number): Promise<OrderItemDto[]> {
+  const data = await db<ItemRow[]>`
+    select i.id, i.name, i.course, i.note, i.quantity, i.unit_price_grosze, i.guest_id, i.table_id,
+           coalesce(
+             (select json_agg(
+                       json_build_object('piece', p.piece, 'marked_by', p.marked_by, 'guest_id', p.guest_id)
+                       order by p.piece)
+                from public.order_piece p
+                where p.event_id = i.event_id and p.order_item_id = i.id),
+             '[]'
+           ) as order_piece
+      from public.order_item i
+      where i.event_id = ${eventId}
+      order by i.id
+  `.catch((error: unknown) => fail("odczytać zamówienia", errorMessage(error)));
   return data.map(toItemDto);
 }
 
@@ -140,28 +149,28 @@ export function toOrderBoard(
 
 // Everything the organizer's order page shows (bill-drinks: with the drinks on the bill — the organizer's board is
 // the only reader of drink_item).
-export async function getOrderBoard(db: DbClient, eventId: number): Promise<OrderBoardDto> {
+export async function getOrderBoard(db: PgClient, eventId: number): Promise<OrderBoardDto> {
   const [items, guestList, venue, snapshot, drinks, available] = await Promise.all([
     getOrderItems(db, eventId),
-    getGuestListOverSupabase(db, eventId),
-    getVenueOverSupabase(db, eventId),
-    getLatestSnapshotOverSupabase(db, eventId),
+    getGuestList(db, eventId),
+    getVenue(db, eventId),
+    getLatestSnapshot(db, eventId),
     getDrinkItems(db, eventId),
-    getAvailableMenuOverSupabase(db, eventId),
+    getAvailableMenu(db, eventId),
   ]);
   return toOrderBoard(items, guestList, venue, snapshot, drinks, available);
 }
 
 // What the restaurant sees (one read of everything, then a fingerprint; see restaurant.ts). The RSVP summary's two
 // reads run alongside and are counted over the same guest list.
-export async function getRestaurantView(db: DbClient, eventId: number): Promise<RestaurantViewDto> {
+export async function getRestaurantView(db: PgClient, eventId: number): Promise<RestaurantViewDto> {
   const [items, guestList, venue, snapshot, planVersion, rsvpRows] = await Promise.all([
     getOrderItems(db, eventId),
-    getGuestListOverSupabase(db, eventId),
-    getVenueOverSupabase(db, eventId),
-    getLatestSnapshotOverSupabase(db, eventId),
-    getPlanVersionOverSupabase(db, eventId),
-    readKitchenRsvpOverSupabase(db, eventId),
+    getGuestList(db, eventId),
+    getVenue(db, eventId),
+    getLatestSnapshot(db, eventId),
+    getPlanVersion(db, eventId),
+    readKitchenRsvp(db, eventId),
   ]);
   return toRestaurantView(
     items,
@@ -194,15 +203,16 @@ function assignmentColumns(assignment: OrderAssignmentInput): { guest_id: number
 
 export type AddOrderItemResult = { status: "added" } | { status: "too-many" } | { status: "place-gone" };
 
-export async function addOrderItem(db: DbClient, eventId: number, input: OrderItemInput): Promise<AddOrderItemResult> {
-  const counted = await db.from("order_item").select("id", { count: "exact", head: true }).eq("event_id", eventId);
-  if (counted.error) {
-    fail("dodać pozycji zamówienia", counted.error.message);
-  }
-  if ((counted.count ?? 0) >= MAX_ORDER_ITEMS) {
+export async function addOrderItem(db: PgClient, eventId: number, input: OrderItemInput): Promise<AddOrderItemResult> {
+  const counted = await db<{ count: number }[]>`
+    select count(*) as count from public.order_item where event_id = ${eventId}
+  `
+    .then(one)
+    .catch((error: unknown) => fail("dodać pozycji zamówienia", errorMessage(error)));
+  if (counted.count >= MAX_ORDER_ITEMS) {
     return { status: "too-many" };
   }
-  const { error } = await db.from("order_item").insert({
+  const row = {
     event_id: eventId,
     name: input.name,
     note: input.note,
@@ -211,12 +221,15 @@ export async function addOrderItem(db: DbClient, eventId: number, input: OrderIt
     course: input.course ?? null,
     menu_item_id: input.menuItemId ?? null,
     ...assignmentColumns(input.assignment),
-  });
-  if (error) {
-    if (error.code === FOREIGN_KEY_VIOLATION) {
-      return { status: "place-gone" };
+  };
+  const data = await db`insert into public.order_item ${db(row)}`.catch((error: unknown) => {
+    if (sqlState(error) === FOREIGN_KEY_VIOLATION) {
+      return { status: "place-gone" } as const;
     }
-    fail("dodać pozycji zamówienia", error.message);
+    fail("dodać pozycji zamówienia", errorMessage(error));
+  });
+  if ("status" in data) {
+    return data;
   }
   return { status: "added" };
 }
@@ -227,31 +240,31 @@ export type OrderItemPatch = Partial<OrderItemInput> & { delivered?: boolean };
 export type UpdateOrderItemResult = { status: "updated" } | { status: "not-found" } | { status: "place-gone" };
 
 export async function updateOrderItem(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   id: number,
   patch: OrderItemPatch,
 ): Promise<UpdateOrderItemResult> {
-  const { data, error } = await db
-    .from("order_item")
-    .update({
-      ...(patch.name === undefined ? {} : { name: patch.name }),
-      ...(patch.note === undefined ? {} : { note: patch.note }),
-      ...(patch.quantity === undefined ? {} : { quantity: patch.quantity }),
-      ...(patch.unitPriceGrosze === undefined ? {} : { unit_price_grosze: patch.unitPriceGrosze }),
-      ...(patch.course === undefined ? {} : { course: patch.course }),
-      ...(patch.menuItemId === undefined ? {} : { menu_item_id: patch.menuItemId }),
-      ...(patch.assignment === undefined ? {} : assignmentColumns(patch.assignment)),
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id)
-    .eq("event_id", eventId)
-    .select("id");
-  if (error) {
-    if (error.code === FOREIGN_KEY_VIOLATION) {
-      return { status: "place-gone" };
+  const update = {
+    ...(patch.name === undefined ? {} : { name: patch.name }),
+    ...(patch.note === undefined ? {} : { note: patch.note }),
+    ...(patch.quantity === undefined ? {} : { quantity: patch.quantity }),
+    ...(patch.unitPriceGrosze === undefined ? {} : { unit_price_grosze: patch.unitPriceGrosze }),
+    ...(patch.course === undefined ? {} : { course: patch.course }),
+    ...(patch.menuItemId === undefined ? {} : { menu_item_id: patch.menuItemId }),
+    ...(patch.assignment === undefined ? {} : assignmentColumns(patch.assignment)),
+    updated_at: new Date().toISOString(),
+  };
+  const data = await db<{ id: number }[]>`
+    update public.order_item set ${db(update)} where id = ${id} and event_id = ${eventId} returning id
+  `.catch((error: unknown) => {
+    if (sqlState(error) === FOREIGN_KEY_VIOLATION) {
+      return { status: "place-gone" } as const;
     }
-    fail("zmienić pozycji zamówienia", error.message);
+    fail("zmienić pozycji zamówienia", errorMessage(error));
+  });
+  if ("status" in data) {
+    return data;
   }
   if (data.length === 0) {
     return { status: "not-found" };
@@ -274,38 +287,39 @@ export type MarkPiecesResult =
 // One RPC: the line is locked, the guest's right to it checked, the pieces marked (the first mark of a piece stays)
 // or unmarked, and order_item.delivered kept in step — all in one transaction (set_order_pieces).
 async function setOrderPieces(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   itemId: number,
   pieces: number[] | null,
   delivered: boolean,
   guestId: number | null,
 ): Promise<MarkPiecesResult> {
-  const { error } = await db.rpc("set_order_pieces", {
-    p_event_id: eventId,
-    p_item_id: itemId,
-    p_pieces: pieces,
-    p_delivered: delivered,
-    p_guest_id: guestId,
-  });
-  if (!error) {
+  try {
+    await rpcVoid(db, "set_order_pieces", {
+      p_event_id: eventId,
+      p_item_id: itemId,
+      p_pieces: pieces,
+      p_delivered: delivered,
+      p_guest_id: guestId,
+    });
     return { status: "marked" };
-  }
-  switch (error.message) {
-    case "ITEM_NOT_FOUND":
-      return { status: "not-found" };
-    case "PIECE_OUT_OF_RANGE":
-      return { status: "out-of-range" };
-    case "MARKED_BY_ORGANIZER":
-      return { status: "marked-by-organizer" };
-    default:
-      return fail("oznaczyć wydania", error.message);
+  } catch (error) {
+    switch (errorMessage(error)) {
+      case "ITEM_NOT_FOUND":
+        return { status: "not-found" };
+      case "PIECE_OUT_OF_RANGE":
+        return { status: "out-of-range" };
+      case "MARKED_BY_ORGANIZER":
+        return { status: "marked-by-organizer" };
+      default:
+        return fail("oznaczyć wydania", errorMessage(error));
+    }
   }
 }
 
 // The organizer marks (or unmarks) pieces of a line; pieces null = the whole line. Unmarking removes anyone's mark.
 export function markOrderPieces(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   itemId: number,
   pieces: number[] | null,
@@ -317,7 +331,7 @@ export function markOrderPieces(
 // A guest marks (or unmarks) one piece: only of their own lines and of their table's lines in the latest published
 // snapshot (else not-found), never undoing the organizer's mark (marked-by-organizer).
 export function markGuestPiece(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   guestId: number,
   itemId: number,
@@ -329,30 +343,27 @@ export function markGuestPiece(
 
 // What the guest's phone shows of the order: their own lines, then their table's lines (one RPC; also on the 204
 // poll path, so the token sees a tablemate's mark). The RPC derives the event from the guest row itself.
-export async function getGuestOrders(db: DbClient, guestId: number): Promise<GuestOrderLineDto[]> {
-  const { data, error } = await db.rpc("guest_order_lines", { p_guest_id: guestId });
-  if (error) {
-    fail("odczytać zamówienia gościa", error.message);
-  }
+export async function getGuestOrders(db: PgClient, guestId: number): Promise<GuestOrderLineDto[]> {
+  const data = await rpcValue(db, "guest_order_lines", { p_guest_id: guestId }).catch((error: unknown) =>
+    fail("odczytać zamówienia gościa", errorMessage(error)),
+  );
   return toGuestOrderLines(data, guestId);
 }
 
 export type DeleteOrderItemResult = { status: "deleted" } | { status: "not-found" };
 
-export async function deleteOrderItem(db: DbClient, eventId: number, id: number): Promise<DeleteOrderItemResult> {
-  const { data, error } = await db.from("order_item").delete().eq("id", id).eq("event_id", eventId).select("id");
-  if (error) {
-    fail("usunąć pozycji zamówienia", error.message);
-  }
+export async function deleteOrderItem(db: PgClient, eventId: number, id: number): Promise<DeleteOrderItemResult> {
+  const data = await db<{ id: number }[]>`
+    delete from public.order_item where id = ${id} and event_id = ${eventId} returning id
+  `.catch((error: unknown) => fail("usunąć pozycji zamówienia", errorMessage(error)));
   return data.length > 0 ? { status: "deleted" } : { status: "not-found" };
 }
 
 // „Wymień link”: a fresh restaurant key; the old link opens nothing from now on. Returns the new key.
-export async function rotateRestaurantKey(db: DbClient, eventId: number): Promise<string> {
+export async function rotateRestaurantKey(db: PgClient, eventId: number): Promise<string> {
   const key = generateAccessKey();
-  const { error } = await db.from("event").update({ restaurant_key: key }).eq("id", eventId);
-  if (error) {
-    fail("wymienić linku restauracji", error.message);
-  }
+  await db`update public.event set restaurant_key = ${key} where id = ${eventId}`.catch((error: unknown) =>
+    fail("wymienić linku restauracji", errorMessage(error)),
+  );
   return key;
 }

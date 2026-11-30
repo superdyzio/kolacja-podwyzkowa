@@ -106,7 +106,7 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
     expect((await seatGuest(localPg(), eventA.id, g2, round, 2)).status).toBe("seated");
     expect((await publishSeating(localPg(), eventA.id)).status).toBe("published");
 
-    const view = await getRestaurantView(db, eventA.id);
+    const view = await getRestaurantView(localPg(), eventA.id);
     expect(view.diets.tables).toEqual([
       {
         name: `T1 ${tag}`,
@@ -121,12 +121,12 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
       { tag: "nut-allergy", count: 1 },
       { tag: "no-pork", count: 1 },
     ]);
-    const board = await getOrderBoard(db, eventA.id);
+    const board = await getOrderBoard(localPg(), eventA.id);
     expect(board.diets).toEqual(view.diets);
 
     // A diet-only change is a new tablet version (the 204 path must notice it).
     await updateGuest(localPg(), eventA.id, g2, { diets: ["halal"] });
-    const after = await getRestaurantView(db, eventA.id);
+    const after = await getRestaurantView(localPg(), eventA.id);
     expect(after.version).not.toBe(view.version);
     expect(after.diets.tables[0]?.seats.map((seat) => seat.guestName)).toEqual([`G1 ${tag}`, `G2 ${tag}`]);
 
@@ -149,7 +149,7 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
   it("keeps an absent guest out of the counts", async () => {
     const [g1] = seating.guestIds;
     await updateGuest(localPg(), eventA.id, g1, { isAbsent: true });
-    const view = await getRestaurantView(db, eventA.id);
+    const view = await getRestaurantView(localPg(), eventA.id);
     expect(view.diets.counts.find((count) => count.tag === "nut-allergy")).toBeUndefined();
     expect(view.diets.tables[0]?.seats.map((seat) => seat.guestName)).toEqual([`G2 ${tag}`]);
     await updateGuest(localPg(), eventA.id, g1, { isAbsent: false });
@@ -164,6 +164,6 @@ describe.skipIf(!hasLocalDb)("guest diets and the import against the local DB", 
       .eq("event_id", eventA.id)
       .or("diet_note.not.is.null,diets.neq.{}");
     expect(count).toBe(0);
-    expect((await getRestaurantView(db, eventA.id)).diets.guests).toBe(0);
+    expect((await getRestaurantView(localPg(), eventA.id)).diets.guests).toBe(0);
   });
 });

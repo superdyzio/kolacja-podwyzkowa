@@ -35,7 +35,7 @@ export const PATCH: APIRoute = async ({ request, locals, params }) => {
   if (!patch.ok) {
     return jsonError(400, patch.message);
   }
-  const result = await updateMenuItem(api.db, api.restaurant.id, itemId, patch.value);
+  const result = await updateMenuItem(api.pg, api.restaurant.id, itemId, patch.value);
   if (result.status === "not-found") {
     return denied(locals);
   }
@@ -54,7 +54,7 @@ export const DELETE: APIRoute = async ({ locals, params }) => {
   if (itemId === null) {
     return denied(locals);
   }
-  const result = await deleteMenuItem(api.db, api.restaurant.id, itemId);
+  const result = await deleteMenuItem(api.pg, api.restaurant.id, itemId);
   if (result.status === "not-found") {
     return denied(locals);
   }

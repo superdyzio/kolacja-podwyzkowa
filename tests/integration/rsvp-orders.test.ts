@@ -70,7 +70,7 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
       ["tatar", a, "Tatar Zamówienie", "starter", 3_200],
       ["foreign", b, "Schab Zamówienie", "main", 9_900],
     ] as const) {
-      const result = await addMenuItem(db, event.restaurantId, { name, course, priceGrosze: price });
+      const result = await addMenuItem(localPg(), event.restaurantId, { name, course, priceGrosze: price });
       if (result.status !== "added") {
         throw new Error(result.status);
       }
@@ -101,7 +101,7 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
     // Bartek already has his dish; a line of the schab at a table gives the event's price of the schab.
     expect(
       (
-        await addOrderItem(db, a.id, {
+        await addOrderItem(localPg(), a.id, {
           name: "Tatar Zamówienie",
           note: null,
           quantity: 1,
@@ -112,7 +112,7 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
     ).toBe("added");
     expect(
       (
-        await addOrderItem(db, a.id, {
+        await addOrderItem(localPg(), a.id, {
           name: "SCHAB ZAMÓWIENIE",
           note: null,
           quantity: 2,
@@ -163,7 +163,7 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
 
   it("stays idempotent after the venue renames the catalog item: a line of the same item counts (review2-fixes)", async () => {
     // Ania's and Franek's lines say „Schab Zamówienie” (item schab); their RSVP dish now reads the new name.
-    expect((await updateMenuItem(db, a.restaurantId, item.schab, { name: "Kotlet Zamówienie" })).status).toBe(
+    expect((await updateMenuItem(localPg(), a.restaurantId, item.schab, { name: "Kotlet Zamówienie" })).status).toBe(
       "updated",
     );
     expect(await previewRsvpOrders(localPg(), a.id)).toEqual({ added: 0, skipped: 3, notOnMenu: [] });
@@ -177,19 +177,21 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
       "Schab Zamówienie",
       "Schab Zamówienie",
     ]);
-    expect((await updateMenuItem(db, a.restaurantId, item.schab, { name: "Schab Zamówienie" })).status).toBe("updated");
+    expect((await updateMenuItem(localPg(), a.restaurantId, item.schab, { name: "Schab Zamówienie" })).status).toBe(
+      "updated",
+    );
   });
 
   it("refuses the whole move while a chosen dish is not on the active menu, then adds it when it is", async () => {
     expect((await saveRsvpByOrganizer(localPg(), a.id, guest.Ewa, true, "Tatar Zamówienie")).status).toBe("saved");
     expect((await saveRsvpByOrganizer(localPg(), a.id, guest.Celina, true, "Schab Zamówienie")).status).toBe("saved");
     // The venue reduces the event's menu to the tatar: Celina's schab is off the menu.
-    expect((await setEventMenu(db, a.id, "reduced", [item.tatar])).status).toBe("updated");
+    expect((await setEventMenu(localPg(), a.id, "reduced", [item.tatar])).status).toBe("updated");
     expect(await previewRsvpOrders(localPg(), a.id)).toEqual({ added: 1, skipped: 3, notOnMenu: ["Schab Zamówienie"] });
     expect(await moveRsvpToOrders(localPg(), a.id)).toEqual({ status: "not-on-menu", names: ["Schab Zamówienie"] });
     expect(await lines(a.id)).toHaveLength(4);
 
-    expect((await setEventMenu(db, a.id, "full", [])).status).toBe("updated");
+    expect((await setEventMenu(localPg(), a.id, "full", [])).status).toBe("updated");
     expect(await moveRsvpToOrders(localPg(), a.id)).toEqual({
       status: "moved",
       summary: { added: 2, skipped: 3, notOnMenu: [] },
@@ -210,7 +212,7 @@ describe.skipIf(!hasLocalDb)("RSVP choices to orders (integration)", () => {
     expect((await saveRsvpByOrganizer(localPg(), a.id, added.added[0].id, true, "Tatar Zamówienie")).status).toBe(
       "saved",
     );
-    expect((await setEventMenu(db, a.id, "off", [])).status).toBe("updated");
+    expect((await setEventMenu(localPg(), a.id, "off", [])).status).toBe("updated");
     expect(await moveRsvpToOrders(localPg(), a.id)).toMatchObject({ status: "moved", summary: { added: 1 } });
     const last = (await lines(a.id)).at(-1);
     expect(last).toMatchObject({

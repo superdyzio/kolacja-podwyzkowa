@@ -38,15 +38,15 @@ export const POST: APIRoute = async ({ locals, request }) => {
     input.value.name,
   );
   const unitPriceGrosze = await priceForNewLine(
-    api.db,
+    api.pg,
     api.access.event.id,
     "drink",
     input.value.name,
     menuDrink?.priceGrosze ?? 0,
   );
-  const result = await addDrinkItem(api.db, api.access.event.id, { ...input.value, unitPriceGrosze });
+  const result = await addDrinkItem(api.pg, api.access.event.id, { ...input.value, unitPriceGrosze });
   if (result.status === "too-many") {
     return jsonError(409, tooManyDrinksMessage(locals.locale));
   }
-  return jsonResponse(await getOrderBoard(api.db, api.access.event.id), 201);
+  return jsonResponse(await getOrderBoard(api.pg, api.access.event.id), 201);
 };

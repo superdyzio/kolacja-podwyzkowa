@@ -21,9 +21,8 @@ import { guestStateVersion, toGuestState, toTablemates } from "./state";
 // the published seating of that snapshot (names at their chairs, what the TV shows anyway).
 //
 // own-postgres (phases 2–3): the guest's state (getGuestState, getGuestStateVersion) takes `db` (supabase-js) next to
-// `pg` for what other areas still read over it — the order lines (orders, e), the own guess and the quiz (games, f);
-// `pg` for the rest (the published version and the drawing too, since area d). The last of those areas to be ported
-// folds the two clients into one.
+// `pg` for what the games area still reads over it — the own guess and the quiz (f); `pg` for the rest (the published
+// version and the drawing since area d, the order lines since area e). Area f folds the two clients into one.
 
 const UNIQUE_VIOLATION = "23505";
 
@@ -212,7 +211,7 @@ export async function getGuestState(
   const [published, guess, orders, rsvp, quiz] = await Promise.all([
     getPublishedVersion(pg, eventId),
     getGuestGuess(db, eventId, guest.id),
-    getGuestOrders(db, guest.id),
+    getGuestOrders(pg, guest.id),
     // guest-rsvp-menu: the guest's own RSVP (null while off), the same RPC as the 204 path.
     getGuestRsvp(pg, eventId, guest.id),
     // pub-quiz: the guest's own quiz, read only while the module is on (the same RPC as the 204 path).
@@ -250,7 +249,7 @@ export async function getGuestStateVersion(
   const [published, guess, orders, rsvp, quiz] = await Promise.all([
     getPublishedVersion(pg, eventId),
     getGuestGuess(db, eventId, guest.id),
-    getGuestOrders(db, guest.id),
+    getGuestOrders(pg, guest.id),
     getGuestRsvp(pg, eventId, guest.id),
     modules.pubQuiz ? getGuestQuiz(db, eventId, guest.id) : Promise.resolve(null),
   ]);

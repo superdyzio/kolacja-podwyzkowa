@@ -1,6 +1,5 @@
 import type { PgClient } from "@/lib/postgres-client";
-import { errorMessage, maybeOne } from "@/lib/sql";
-import type { DbClient } from "@/lib/supabase-client";
+import { errorMessage, maybeOne, one, rpcVoid, sqlState } from "@/lib/sql";
 import type { EventMenuDto, EventMenuMode, MenuCatalogDto, MenuItemDto } from "@/types";
 import {
   availableItems,
@@ -13,11 +12,8 @@ import {
 
 // The menu catalog of a restaurant and the menu of each event (menu-catalog-courses, S-16; FR-037), DB side. Every
 // catalog query is filtered by the restaurant id the guard opened and every event query by the event id (and its
-// restaurant), so another restaurant's item is exactly an unknown one. Supabase errors always throw; expected outcomes
-// come back as status unions. Inputs are already validated (rules.ts).
-//
-// own-postgres (phases 2–3): the reads (catalog, the event's menu, what it offers) run on postgres.js, ported with the
-// RSVP (area c) that calls them; the writes stay on supabase-js until area e.
+// restaurant), so another restaurant's item is exactly an unknown one. DB errors always throw; expected outcomes come
+// back as status unions. Inputs are already validated (rules.ts).
 
 const UNIQUE_VIOLATION = "23505";
 
@@ -41,7 +37,7 @@ function toItem(row: ItemRow): MenuItemDto {
   };
 }
 
-// The catalog rows → items in menu order (shared with the temporary supabase reader, legacy-supabase.ts).
+// The catalog rows → items in menu order.
 export function toCatalogItems(rows: readonly ItemRow[]): MenuItemDto[] {
   return rows.map(toItem).sort((a, b) => compareMenuItems(a, b) || a.id - b.id);
 }
@@ -60,30 +56,32 @@ export async function getMenuCatalog(db: PgClient, restaurantId: number): Promis
 export type AddMenuItemResult = { status: "added"; id: number } | { status: "duplicate" } | { status: "too-many" };
 
 export async function addMenuItem(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   input: MenuItemInput,
 ): Promise<AddMenuItemResult> {
-  const counted = await db
-    .from("menu_item")
-    .select("id", { count: "exact", head: true })
-    .eq("restaurant_id", restaurantId);
-  if (counted.error) {
-    fail("dodać pozycji menu", counted.error.message);
-  }
-  if ((counted.count ?? 0) >= MAX_MENU_ITEMS) {
+  const counted = await db<{ count: number }[]>`
+    select count(*) as count from public.menu_item where restaurant_id = ${restaurantId}
+  `
+    .then(one)
+    .catch((error: unknown) => fail("dodać pozycji menu", errorMessage(error)));
+  if (counted.count >= MAX_MENU_ITEMS) {
     return { status: "too-many" };
   }
-  const { data, error } = await db
-    .from("menu_item")
-    .insert({ restaurant_id: restaurantId, name: input.name, course: input.course, price_grosze: input.priceGrosze })
-    .select("id")
-    .single();
-  if (error) {
-    if (error.code === UNIQUE_VIOLATION) {
-      return { status: "duplicate" };
-    }
-    fail("dodać pozycji menu", error.message);
+  const data = await db<{ id: number }[]>`
+    insert into public.menu_item (restaurant_id, name, course, price_grosze)
+      values (${restaurantId}, ${input.name}, ${input.course}, ${input.priceGrosze})
+      returning id
+  `
+    .then(one)
+    .catch((error: unknown) => {
+      if (sqlState(error) === UNIQUE_VIOLATION) {
+        return { status: "duplicate" } as const;
+      }
+      fail("dodać pozycji menu", errorMessage(error));
+    });
+  if ("status" in data) {
+    return data;
   }
   return { status: "added", id: data.id };
 }
@@ -92,27 +90,27 @@ export type UpdateMenuItemResult = { status: "updated" } | { status: "not-found"
 
 // A catalog change never touches order lines (they keep their name, course and price).
 export async function updateMenuItem(
-  db: DbClient,
+  db: PgClient,
   restaurantId: number,
   id: number,
   patch: Partial<MenuItemInput>,
 ): Promise<UpdateMenuItemResult> {
-  const { data, error } = await db
-    .from("menu_item")
-    .update({
-      ...(patch.name === undefined ? {} : { name: patch.name }),
-      ...(patch.course === undefined ? {} : { course: patch.course }),
-      ...(patch.priceGrosze === undefined ? {} : { price_grosze: patch.priceGrosze }),
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id)
-    .eq("restaurant_id", restaurantId)
-    .select("id");
-  if (error) {
-    if (error.code === UNIQUE_VIOLATION) {
-      return { status: "duplicate" };
+  const update = {
+    ...(patch.name === undefined ? {} : { name: patch.name }),
+    ...(patch.course === undefined ? {} : { course: patch.course }),
+    ...(patch.priceGrosze === undefined ? {} : { price_grosze: patch.priceGrosze }),
+    updated_at: new Date().toISOString(),
+  };
+  const data = await db<{ id: number }[]>`
+    update public.menu_item set ${db(update)} where id = ${id} and restaurant_id = ${restaurantId} returning id
+  `.catch((error: unknown) => {
+    if (sqlState(error) === UNIQUE_VIOLATION) {
+      return { status: "duplicate" } as const;
     }
-    fail("zmienić pozycji menu", error.message);
+    fail("zmienić pozycji menu", errorMessage(error));
+  });
+  if ("status" in data) {
+    return data;
   }
   return data.length === 0 ? { status: "not-found" } : { status: "updated" };
 }
@@ -120,16 +118,10 @@ export async function updateMenuItem(
 export type DeleteMenuItemResult = { status: "deleted" } | { status: "not-found" };
 
 // The item leaves every event's menu (event_menu_item cascades); order lines keep it (menu_item_id set null).
-export async function deleteMenuItem(db: DbClient, restaurantId: number, id: number): Promise<DeleteMenuItemResult> {
-  const { data, error } = await db
-    .from("menu_item")
-    .delete()
-    .eq("id", id)
-    .eq("restaurant_id", restaurantId)
-    .select("id");
-  if (error) {
-    fail("usunąć pozycji menu", error.message);
-  }
+export async function deleteMenuItem(db: PgClient, restaurantId: number, id: number): Promise<DeleteMenuItemResult> {
+  const data = await db<{ id: number }[]>`
+    delete from public.menu_item where id = ${id} and restaurant_id = ${restaurantId} returning id
+  `.catch((error: unknown) => fail("usunąć pozycji menu", errorMessage(error)));
   return data.length === 0 ? { status: "not-found" } : { status: "deleted" };
 }
 
@@ -201,17 +193,19 @@ export type SetEventMenuResult = { status: "updated" } | { status: "not-found" }
 // One transaction (set_event_menu): the mode and, for reduced, exactly these items of the event's restaurant; an
 // item of another restaurant, an unknown one or an unknown event (templates included) → not-found, nothing changed.
 export async function setEventMenu(
-  db: DbClient,
+  db: PgClient,
   eventId: number,
   mode: EventMenuMode,
   itemIds: readonly number[],
 ): Promise<SetEventMenuResult> {
-  const { error } = await db.rpc("set_event_menu", { p_event_id: eventId, p_mode: mode, p_item_ids: [...itemIds] });
-  if (error) {
-    if (error.message.includes("ITEM_NOT_FOUND") || error.message.includes("EVENT_NOT_FOUND")) {
+  try {
+    await rpcVoid(db, "set_event_menu", { p_event_id: eventId, p_mode: mode, p_item_ids: [...itemIds] });
+  } catch (error) {
+    const message = errorMessage(error);
+    if (message.includes("ITEM_NOT_FOUND") || message.includes("EVENT_NOT_FOUND")) {
       return { status: "not-found" };
     }
-    fail("zapisać menu wydarzenia", error.message);
+    fail("zapisać menu wydarzenia", message);
   }
   return { status: "updated" };
 }
