@@ -1,0 +1,18 @@
+# The public site: TLS for the one host, everything to the app on 127.0.0.1:4321.
+# Installed as /etc/caddy/Caddyfile (when Caddy serves only this site), or as /etc/caddy/sites/kolacja.caddy with
+# `import sites/*` in the main Caddyfile. Replace twoja-domena.example with the real domain. Check: caddy validate
+# --config /etc/caddy/Caddyfile, then sudo systemctl reload caddy.
+# No `log` directive on purpose: no access log, because URL paths hold link keys.
+
+twoja-domena.example {
+	request_body {
+		# The 4 MiB plan image passes; anything larger is refused before it reaches the app.
+		max_size 5MB
+	}
+	reverse_proxy 127.0.0.1:4321 {
+		# Set by the proxy, overwriting whatever the client sent (Astro trusts X-Forwarded-Proto/-Host).
+		header_up Host {host}
+		header_up X-Forwarded-Host {host}
+		header_up X-Forwarded-Proto https
+	}
+}

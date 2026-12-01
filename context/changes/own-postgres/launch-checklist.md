@@ -78,9 +78,10 @@ curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --d
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
 sudo apt update && sudo apt install -y caddy
 
-# Service user, folders, env file (deploy:vps writes releases: P5 sets the owner/group it needs)
+# Service user, folders, env file. The release folders belong to YOUR ssh login (deploy:vps writes them over ssh);
+# the service user kolacja only reads them (docs/ops/vps.md)
 sudo useradd --system --home /srv/kolacja --shell /usr/sbin/nologin kolacja
-sudo install -d -o kolacja -g kolacja -m 0755 /srv/kolacja /srv/kolacja/releases
+sudo install -d -o "$USER" -g "$USER" -m 0755 /srv/kolacja /srv/kolacja/releases
 sudo install -d -m 0700 /etc/kolacja && sudo install -m 0600 /dev/null /etc/kolacja/app.env
 
 # Logs: own journald namespace, 14 days (the unit sets LogNamespace=kolacja; read with journalctl --namespace=kolacja)

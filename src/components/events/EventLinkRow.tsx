@@ -10,7 +10,7 @@ interface Props {
   kind: EventLinkKind;
   // "/o/<key>", "/tv/<key>" or "/r/<key>".
   path: string;
-  // This request's origin: links are built from it (https behind the Lambda proxy).
+  // This request's origin: links are built from it (https behind the TLS proxy).
   origin: string;
   eventName: string;
   disabled: boolean;

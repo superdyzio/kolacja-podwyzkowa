@@ -11,7 +11,7 @@ import { TeamMemberRow } from "./TeamMemberRow";
 interface Props {
   restaurantId: number;
   initial: TeamDto;
-  // This request's origin: one-time links are built from it (https behind the Lambda proxy).
+  // This request's origin: one-time links are built from it (https behind the TLS proxy).
   origin: string;
   locale: Locale;
 }

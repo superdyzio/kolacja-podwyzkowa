@@ -1,0 +1,21 @@
+# The clean-up's self-check: the same call as kolacja-retention.service with "dryRun": true (counts what a run would
+# purge, deletes nothing). Started by `npm run deploy:vps` through sudo (ops/vps/sudoers-kolacja); no timer.
+# Installed as /etc/systemd/system/kolacja-retention-dryrun.service (root:root 0644).
+# Logs: journalctl --namespace=kolacja -u kolacja-retention-dryrun.
+
+[Unit]
+Description=Kolacja: guest data clean-up self-check (dryRun, deletes nothing)
+After=kolacja.service
+
+[Service]
+Type=oneshot
+User=kolacja
+Group=kolacja
+EnvironmentFile=/etc/kolacja/app.env
+ExecStart=/usr/local/lib/kolacja/retention-call.sh dry-run
+LogNamespace=kolacja
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes

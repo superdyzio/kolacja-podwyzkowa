@@ -10,7 +10,7 @@ interface Props {
   initial: PlatformRestaurantDto[];
   // This login's live support sessions (admin-support-log, S-13).
   initialSupport: SupportGrantDto[];
-  // This request's origin: one-time links are built from it (https behind the Lambda proxy).
+  // This request's origin: one-time links are built from it (https behind the TLS proxy).
   origin: string;
   locale: Locale;
 }

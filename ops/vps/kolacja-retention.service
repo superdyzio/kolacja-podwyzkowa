@@ -1,0 +1,21 @@
+# The daily guest data clean-up (retention-schedule): POST /api/jobs/retention on 127.0.0.1:4321, started by
+# kolacja-retention.timer. Installed as /etc/systemd/system/kolacja-retention.service (root:root 0644).
+# Oneshot: `systemctl start` waits for the answer and fails when the script fails. Logs (counts only):
+# journalctl --namespace=kolacja -u kolacja-retention.
+
+[Unit]
+Description=Kolacja: daily guest data clean-up
+After=kolacja.service
+
+[Service]
+Type=oneshot
+User=kolacja
+Group=kolacja
+EnvironmentFile=/etc/kolacja/app.env
+ExecStart=/usr/local/lib/kolacja/retention-call.sh run
+LogNamespace=kolacja
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes

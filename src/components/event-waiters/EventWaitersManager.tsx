@@ -12,7 +12,7 @@ import type { EventWaiterIssuedDto, EventWaitersDto } from "@/types";
 interface Props {
   eventId: number;
   initial: EventWaitersDto;
-  // This request's origin: the link and the entry page are built from it (https behind the Lambda proxy).
+  // This request's origin: the link and the entry page are built from it (https behind the TLS proxy).
   origin: string;
   locale: Locale;
 }

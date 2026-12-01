@@ -1516,7 +1516,7 @@ check(
     noCard.body.includes("Nie znaleziono tego gościa."),
   String(noCard.status),
 );
-// Behind a TLS proxy (AWS Lambda: Function URL → Lambda Web Adapter → this server over plain http) the request
+// Behind a TLS proxy (the VPS: Caddy or nginx → this server over plain http on 127.0.0.1:4321) the request
 // carries X-Forwarded-Proto: https; Astro trusts it (security.allowedDomains), so printed links and QR codes are https
 // and Astro's origin check compares the browser's https Origin with an https URL. Against a local http server the
 // proxy is simulated with headers; against a deployment (https BASE_URL) the real proxy is in front, the checks above
@@ -12132,11 +12132,11 @@ check(
 );
 
 // 46. The daily guest data clean-up (retention-schedule; the PR #4 review's decision 3). POST /api/jobs/retention is
-// the Lambda Web Adapter's pass-through path for the EventBridge Scheduler's input; the Function URL is public, so
+// what the VPS's systemd timer POSTs to on 127.0.0.1 (ops/vps/retention-call.sh); the proxy publishes it too, so
 // without the right RETENTION_TOKEN everything gets the identical 404 with no-store — no body, a wrong token (of the
 // same length and a long one), malformed JSON, another job, an extra field, the deploy's dryRun self-check with a wrong
 // token (without RETENTION_TOKEN: any dryRun), `dryRun: false` (not a way to ask for a real run), `dryRun: "true"`, GET,
-// PUT — and a JSON POST without an Origin reaches the route (the adapter sends no Origin: not Astro's 403 for
+// PUT — and a JSON POST without an Origin reaches the route (retention-call.sh sends no Origin: not Astro's 403 for
 // cross-site forms). With RETENTION_TOKEN set for the server AND this smoke, the right token runs the job: event S of A
 // (one guest) moved 40 days back (past A's 30); first the dryRun self-check answers `{ dryRun, events, complete }` only
 // (events = what the DB lists as expired, S among them) and S still holds its data afterwards (still listed — checked

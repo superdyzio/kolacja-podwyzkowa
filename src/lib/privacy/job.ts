@@ -4,22 +4,21 @@ import type { DbClient } from "@/lib/postgres-client";
 import type { PurgeResultDto, RetentionDryRunResultDto, RetentionJobResultDto } from "@/types";
 import { listExpiredGuestDataEvents, purgeEventGuestData } from "./service";
 
-// The daily guest data clean-up (retention-schedule, the PR #4 review's decision 3). On AWS an EventBridge Scheduler
-// schedule invokes the Lambda function once a day with a JSON input; the Lambda Web Adapter forwards that non-HTTP
-// event as a POST to its pass-through path (AWS_LWA_PASS_THROUGH_PATH, set by `npm run deploy:aws` to
-// RETENTION_JOB_PATH). The route there runs this job: every event past its restaurant's term loses its guests' data
-// (the same DB functions as the guards, the panel's sweep and `npm run retention`), in batches within a time budget
-// well under the Lambda timeout. The Function URL is public, so the route opens only for the secret RETENTION_TOKEN
-// (in the function's environment and in the schedule's input), compared in constant time; anything else gets the
-// app's identical 404. Server only (node:crypto).
+// The daily guest data clean-up (retention-schedule, the PR #4 review's decision 3). On the VPS a systemd timer
+// (ops/vps/kolacja-retention.timer) runs ops/vps/retention-call.sh once a day, which POSTs a JSON body to
+// RETENTION_JOB_PATH on http://127.0.0.1:4321. The route there runs this job: every event past its restaurant's term
+// loses its guests' data (the same DB functions as the guards, the panel's sweep and `npm run retention`), in batches
+// within a time budget. The proxy publishes the path too, so the route opens only for the secret RETENTION_TOKEN (in
+// the app's env file, read by the script on the VPS), compared in constant time; anything else gets the app's identical
+// 404. Server only (node:crypto).
 //
 // The self-check (the PR #4 review's second round): the same body with `dryRun: true` only counts what a run would
 // purge (one `expired_guest_data_events` read, no `purge_event_guest_data`, nothing deleted) and answers
-// RetentionDryRunResultDto. `npm run deploy:aws` invokes the function once with it, exactly the way the schedule does,
-// so a deploy proves the whole path (the adapter's POST, Astro's origin check, the token) without deleting anything.
+// RetentionDryRunResultDto. `npm run deploy:vps` starts kolacja-retention-dryrun.service, the same script and path as
+// the timer's, so a deploy proves the whole path (the POST, Astro's origin check, the token) without deleting anything.
 
-// The route's path (src/pages/api/jobs/retention.ts) and the schedule input's `job` (scripts/lib/aws-deploy.mjs keeps
-// the same values; tests/scripts/aws-deploy.test.ts compares them).
+// The route's path (src/pages/api/jobs/retention.ts) and the body's `job` (ops/vps/retention-call.sh sends the same
+// values; tests/scripts/vps-deploy.test.ts compares them).
 export const RETENTION_JOB_PATH = "/api/jobs/retention";
 export const RETENTION_JOB_NAME = "guest-data-retention";
 
@@ -30,7 +29,7 @@ const TOKEN_PATTERN = /^[A-Za-z0-9+/=_-]+$/;
 // The schedule's input is a few dozen bytes; anything larger is refused unread.
 export const MAX_RETENTION_JOB_BODY_BYTES = 4096;
 
-// Stop starting new purges after this long (one purge takes well under a second; Lambda stops at 30 s), and list the
+// Stop starting new purges after this long (one purge takes well under a second; the timer's curl waits 60 s), and list the
 // events in batches of this many. What is left waits for the next run (or the guards and the panel's sweep).
 export const RETENTION_JOB_BUDGET_MS = 20_000;
 export const RETENTION_JOB_BATCH = 25;
@@ -118,7 +117,7 @@ export async function runRetentionBatches(
   }
 }
 
-// The log line of a run (CloudWatch): counts only.
+// The log line of a run (journald): counts only.
 export function describeRetentionJob(result: RetentionJobResultDto): string {
   return (
     `Retencja danych gości (codzienne sprzątanie): wydarzenia ${String(result.events)}, goście ${String(result.guests)}, ` +
@@ -138,7 +137,7 @@ export async function runRetentionDryRun(
   return { dryRun: true, events: Math.min(listed.length, limit), complete: listed.length <= limit };
 }
 
-// The self-check's log line (CloudWatch): counts only, and plainly not a nightly run.
+// The self-check's log line (journald): counts only, and plainly not a nightly run.
 export function describeRetentionDryRun(result: RetentionDryRunResultDto): string {
   return (
     `Retencja danych gości (sprawdzenie bez usuwania, dryRun): po terminie wydarzenia ${String(result.events)}` +

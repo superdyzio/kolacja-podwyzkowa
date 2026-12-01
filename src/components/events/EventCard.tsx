@@ -24,7 +24,7 @@ import type { EventCardDto } from "@/types";
 interface Props {
   initial: EventCardDto;
   role: "owner" | "manager" | "waiter";
-  // This request's origin: the links are built from it (https behind the Lambda proxy).
+  // This request's origin: the links are built from it (https behind the TLS proxy).
   origin: string;
   locale: Locale;
 }

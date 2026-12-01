@@ -8,7 +8,7 @@ interface Props {
   link: StaffLinkDto;
   // Whose link it is (shown in the heading).
   email: string;
-  // This request's origin: the link is built from it (https behind the Lambda proxy).
+  // This request's origin: the link is built from it (https behind the TLS proxy).
   origin: string;
   locale: Locale;
   onDismiss?: () => void;

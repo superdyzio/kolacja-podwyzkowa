@@ -33,7 +33,7 @@ export async function getDrinkItems(db: DbClient, eventId: number): Promise<Drin
   `.catch((error: unknown) => {
     const code = sqlState(error);
     if (code !== null && MISSING_TABLE_CODES.has(code)) {
-      // eslint-disable-next-line no-console -- the only trace of the deploy-order mistake (Lambda logs)
+      // eslint-disable-next-line no-console -- the only trace of the deploy-order mistake (journald)
       console.error(`drink_item is missing (${code}): run the migration 20261108120000_bill_drinks.sql`);
       return [];
     }

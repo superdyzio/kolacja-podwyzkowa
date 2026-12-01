@@ -23,8 +23,8 @@ import {
 // never inside its term), so a wrong id can never purge a live event.
 //
 // Who calls the purge:
-// - the daily clean-up on AWS (retention-schedule): an EventBridge Scheduler schedule → POST /api/jobs/retention →
-//   runGuestRetentionJob (job.ts; every expired event, in batches within a time budget);
+// - the daily clean-up on the VPS (retention-schedule): the systemd timer kolacja-retention.timer → POST
+//   http://127.0.0.1:4321/api/jobs/retention → runGuestRetentionJob (job.ts; every expired event, in batches within a time budget);
 // - the guards, BEFORE serving anything of an event past its term: resolveAccess (every link key) and
 //   findEventMembership / findPanelEvent's support branch (every panel event route and page) → enforceGuestRetention;
 // - the middleware on panel page views → sweepGuestRetention (throttled; idle events past their term);
@@ -143,7 +143,7 @@ export async function sweepGuestRetention(db: DbClient, now: Date): Promise<Purg
     }
     return await purgeExpiredGuestData(db, now, { limit: RETENTION_SWEEP_LIMIT });
   } catch (error) {
-    // eslint-disable-next-line no-console -- the only trace of a failed sweep (Lambda logs); the request goes on
+    // eslint-disable-next-line no-console -- the only trace of a failed sweep (journald); the request goes on
     console.error(
       `Sprzątanie danych gości nie powiodło się: ${error instanceof Error ? error.message : String(error)}`,
     );

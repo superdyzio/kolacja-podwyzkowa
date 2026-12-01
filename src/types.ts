@@ -1434,7 +1434,7 @@ export interface RetentionPreviewDto {
   latestEventDate: string | null;
 }
 
-// The daily clean-up's answer (POST /api/jobs/retention, retention-schedule; also its CloudWatch line): how many events
+// The daily clean-up's answer (POST /api/jobs/retention, retention-schedule; also its journald line): how many events
 // lost their guests' data in this run and what went, how many listed events had nothing to purge after all, and whether
 // nothing was left when it stopped (false = the time budget ran out; the next run goes on). Counts only.
 export interface RetentionJobResultDto {
@@ -1449,7 +1449,7 @@ export interface RetentionJobResultDto {
   complete: boolean;
 }
 
-// The clean-up's self-check (POST /api/jobs/retention with `dryRun: true`, invoked once by `npm run deploy:aws`): how
+// The clean-up's self-check (POST /api/jobs/retention with `dryRun: true`, run once by `npm run deploy:vps`): how
 // many events a run would purge now (`complete` false = at least that many). Nothing is deleted. Counts only.
 export interface RetentionDryRunResultDto {
   dryRun: true;

@@ -6,7 +6,7 @@ import { normalizeDisplayName } from "@/lib/guests/names";
 //
 // Logos are user images: the server decides the type from the magic bytes (`sniffImageType` of the venue plan: PNG,
 // JPEG, WebP — never SVG or anything a browser could run) and serves them only through the guarded routes of each
-// area with `nosniff`. 512 KiB is far inside the 6 MB Lambda payload (base64 both ways) and plenty for a logo.
+// area with `nosniff`. 512 KiB is far inside the proxy's 5 MB body cap (ops/vps/) and plenty for a logo.
 
 export const MAX_LOGO_BYTES = 512 * 1024;
 export const BRAND_NAME_MAX = 80;

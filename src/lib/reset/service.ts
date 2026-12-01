@@ -77,7 +77,7 @@ export async function resetEvent(
   try {
     await hideTvSpotlight(db, eventId);
   } catch (spotlightError) {
-    // eslint-disable-next-line no-console -- the only trace of it (Lambda logs); the reset itself is done
+    // eslint-disable-next-line no-console -- the only trace of it (journald); the reset itself is done
     console.error("Nie udało się zdjąć treści z ekranu TV po resecie:", spotlightError);
   }
   return { status: "reset", result: { ...answer.data, summary: describeResetResult(answer.data, locale) } };

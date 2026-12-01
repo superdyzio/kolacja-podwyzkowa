@@ -2,7 +2,7 @@
 // with four of 30 seats), then 200 phones and one TV per event poll like the islands do (every 2.5 s after the last
 // answer, `since` tokens, 4 s abort). After a warm-up every event publishes a changed seating and the script measures
 // how long each poller took to see it (NFR-011: ≤ 5 s), the per-request timings of the 204 and 200 paths and the answer
-// sizes, and prints a Lambda estimate (one request per instance: instances ≈ requests per second × mean duration).
+// sizes, and prints a capacity estimate (one request per worker: workers ≈ requests per second × mean duration).
 //
 //   npm run load:local -- [--phones 200] [--events 1] [--seconds 25] [--keep]
 //
@@ -255,7 +255,7 @@ async function measure(db) {
       `Publikacja → klienci: ${String(seen.length)} z ${String(delays.length)} zobaczyło nowy rozkład; p50 ${String(round(percentile(seen, 50) / 1000))} s, p95 ${String(round(percentile(seen, 95) / 1000))} s, max ${String(round(Math.max(0, ...seen) / 1000))} s (cel ≤ 5 s)`,
     );
     console.log(
-      `Ruch: ${String(round(rate))} żądań/s, średnio ${String(round(meanMs))} ms → szacunek Lambdy (prawo Little'a): ${String(round((rate * meanMs) / 1000))} instancji naraz`,
+      `Ruch: ${String(round(rate))} żądań/s, średnio ${String(round(meanMs))} ms → równolegle w toku (prawo Little'a): ${String(round((rate * meanMs) / 1000))} żądań naraz`,
     );
     if (missing > 0 || Math.max(0, ...seen) > 5000) {
       process.exitCode = 1;

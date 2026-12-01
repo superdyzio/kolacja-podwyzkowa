@@ -24,8 +24,7 @@
     "smoke": "node --experimental-strip-types --env-file-if-exists=.env scripts/smoke.mjs",
     "demo": "node --experimental-strip-types --env-file-if-exists=.env scripts/demo.mjs",
     "load:local": "node --experimental-strip-types --env-file-if-exists=.env scripts/load-local.mjs",
-    "package:lambda": "node scripts/package-lambda.mjs",
-    "deploy:aws": "node scripts/deploy-aws.mjs"
+    "deploy:vps": "node --experimental-strip-types --env-file-if-exists=.env.vps scripts/deploy-vps.mjs"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.10",

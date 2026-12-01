@@ -48,7 +48,7 @@ export function createAnthropicLayoutProvider(options: AnthropicLayoutOptions): 
             model,
             max_tokens: MAX_TOKENS,
             // The lowest thinking setting of Sonnet 5.5 ("disabled" is a 400 there): the answer must arrive well
-            // within the Lambda's 30 s.
+            // within VENUE_VISION_TIMEOUT_MS.
             thinking: { type: "between_tools" },
             output_config: { effort: "low", format: { type: "json_schema", schema: LAYOUT_JSON_SCHEMA } },
             system: VENUE_LAYOUT_SYSTEM_PROMPT,

@@ -1,0 +1,14 @@
+# Runs kolacja-backup.service every night at 04:45 Warsaw time (after the 04:15 clean-up).
+# Installed as /etc/systemd/system/kolacja-backup.timer (root:root 0644); enable it only after the backup setup
+# (launch-checklist.md section 11): sudo systemctl enable --now kolacja-backup.timer.
+
+[Unit]
+Description=Kolacja: encrypted backup at 04:45 Europe/Warsaw
+
+[Timer]
+OnCalendar=*-*-* 04:45 Europe/Warsaw
+Persistent=true
+Unit=kolacja-backup.service
+
+[Install]
+WantedBy=timers.target

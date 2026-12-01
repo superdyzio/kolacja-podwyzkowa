@@ -1,7 +1,7 @@
 // Deletes the guests' data of every event past its restaurant's retention term (privacy-retention, S-26; PRD v2
 // FR-040, NFR-019) — the same DB functions the app runs before serving an expired event, on panel page views and in
-// the daily clean-up on AWS (retention-schedule: an EventBridge Scheduler schedule of `npm run deploy:aws` → POST
-// /api/jobs/retention). This command is the manual fallback (a local database, or a hosted one with --remote). Never
+// the daily clean-up on the VPS (retention-schedule: the systemd timer of ops/vps/kolacja-retention.timer → POST
+// http://127.0.0.1:4321/api/jobs/retention). This command is the manual fallback (a local database, or a hosted one with --remote). Never
 // touches venue templates, events inside their term (the noon window after the event included), staff accounts or the
 // administrator's support log.
 //

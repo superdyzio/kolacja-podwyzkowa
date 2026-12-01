@@ -3,7 +3,7 @@ import { SESSION_MAX_AGE_SECONDS } from "./limits";
 // The staff session cookie (staff-accounts, F-03). Built as a plain Set-Cookie string so routes and the middleware can
 // put it on any Response (the middleware rebuilds responses; plain headers survive that). HttpOnly (no script reads
 // it), SameSite=Lax (not sent with cross-site subrequests or form posts), Path=/ (pages and /api/…), Secure whenever
-// the request came over https (behind the Lambda proxy too: Astro trusts X-Forwarded-Proto, so context.url is https).
+// the request came over https (behind the TLS proxy on the VPS too: Astro trusts X-Forwarded-Proto, so context.url is https).
 // Pure.
 
 export const SESSION_COOKIE = "kp-session";
