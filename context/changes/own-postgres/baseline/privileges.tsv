@@ -1,0 +1,478 @@
+function	add_event_waiter(p_event_id integer, p_restaurant_id integer, p_display_name text, p_created_by bigint, p_link_hash text, p_code_hash text, p_max integer)	EXECUTE	true
+function	add_restaurant_member(p_restaurant_id integer, p_actor_id bigint, p_email text, p_display_name text, p_role text)	EXECUTE	true
+function	add_restaurant_owner(p_restaurant_id integer, p_email text, p_display_name text)	EXECUTE	true
+function	ai_topic_tokens(p_event_id integer)	EXECUTE	true
+function	ai_topic_usage(p_event_id integer, p_guest_id bigint)	EXECUTE	true
+function	apply_venue_layout(p_event_id integer, p_layout jsonb, p_max_tables integer)	EXECUTE	true
+function	apply_venue_template(p_event_id integer, p_template_id integer)	EXECUTE	true
+function	begin_login_attempt(p_key_hash text, p_limit integer, p_window_seconds integer)	EXECUTE	true
+function	begin_support_access(p_session_id bigint, p_restaurant_id integer, p_reason text, p_minutes integer)	EXECUTE	true
+function	change_staff_password(p_account_id bigint, p_keep_session_id bigint, p_password_hash text)	EXECUTE	true
+function	check_seat_in_range()	EXECUTE	true
+function	claim_retention_sweep(p_now timestamp with time zone, p_interval_seconds integer)	EXECUTE	true
+function	close_event_rsvp(p_event_id integer, p_now timestamp with time zone)	EXECUTE	true
+function	copy_event_venue(p_from integer, p_to integer)	EXECUTE	true
+function	create_event_from_template(p_restaurant_id integer, p_template_id integer, p_name text, p_date date, p_expected_guests integer)	EXECUTE	true
+function	create_guest_group(p_event_id integer, p_guest_ids bigint[])	EXECUTE	true
+function	create_restaurant_with_owner(p_name text, p_email text, p_display_name text)	EXECUTE	true
+function	create_venue_template(p_restaurant_id integer, p_name text, p_source_event_id integer)	EXECUTE	true
+function	delete_guest(p_event_id integer, p_guest_id bigint)	EXECUTE	true
+function	delete_quiz_question(p_event_id integer, p_question_id bigint)	EXECUTE	true
+function	dissolve_undersized_guest_group()	EXECUTE	true
+function	end_support_access(p_session_id bigint, p_restaurant_id integer)	EXECUTE	true
+function	event_has_guest_data(p_event_id integer)	EXECUTE	true
+function	expired_guest_data_events(p_now timestamp with time zone, p_restaurant_id integer, p_limit integer)	EXECUTE	true
+function	guest_data_expired(p_event_date date, p_retention_days integer, p_now timestamp with time zone)	EXECUTE	true
+function	guest_erase_published()	EXECUTE	true
+function	guest_order_lines(p_guest_id bigint)	EXECUTE	true
+function	guest_published_table_id(p_guest_id bigint)	EXECUTE	true
+function	guest_rsvp_absence_by_organizer()	EXECUTE	true
+function	guest_rsvp_state(p_event_id integer, p_guest_id bigint)	EXECUTE	true
+function	issue_member_link(p_restaurant_id integer, p_actor_id bigint, p_account_id bigint, p_token_hash text, p_invite_expires_at timestamp with time zone, p_reset_expires_at timestamp with time zone)	EXECUTE	true
+function	issue_owner_link(p_restaurant_id integer, p_admin_id bigint, p_account_id bigint, p_token_hash text, p_invite_expires_at timestamp with time zone, p_reset_expires_at timestamp with time zone)	EXECUTE	true
+function	issue_staff_token(p_account_id bigint, p_kind text, p_token_hash text, p_expires_at timestamp with time zone, p_created_by bigint)	EXECUTE	true
+function	order_item_fit_pieces()	EXECUTE	true
+function	platform_restaurant_list()	EXECUTE	true
+function	publish_seating(p_event_id integer)	EXECUTE	true
+function	purge_event_guest_data(p_event_id integer, p_now timestamp with time zone)	EXECUTE	true
+function	quiz_board(p_event_id integer)	EXECUTE	true
+function	quiz_guest_state(p_event_id integer, p_guest_id bigint)	EXECUTE	true
+function	quiz_options_valid(p_options text[])	EXECUTE	true
+function	quiz_question_bump_run()	EXECUTE	true
+function	quiz_run_action(p_event_id integer, p_action text, p_question_id bigint)	EXECUTE	true
+function	quiz_tv_state(p_event_id integer)	EXECUTE	true
+function	quiz_tv_version(p_event_id integer)	EXECUTE	true
+function	record_support_access(p_session_id bigint, p_restaurant_id integer, p_event_id integer, p_method text, p_path text)	EXECUTE	true
+function	redeem_staff_token(p_token_hash text, p_password_hash text, p_session_hash text, p_session_expires_at timestamp with time zone)	EXECUTE	true
+function	remove_restaurant_member(p_restaurant_id integer, p_actor_id bigint, p_account_id bigint)	EXECUTE	true
+function	replace_seating(p_event_id integer, p_seats jsonb)	EXECUTE	true
+function	reserve_ai_topic(p_event_id integer, p_guest_id bigint, p_category text, p_guest_limit integer, p_event_limit integer)	EXECUTE	true
+function	reset_counts(p_event_id integer)	EXECUTE	true
+function	reset_event(p_event_id integer, p_parts text[], p_starter_questions jsonb)	EXECUTE	true
+function	retention_change_preview(p_restaurant_id integer, p_days integer, p_now timestamp with time zone)	EXECUTE	true
+function	save_guest_guess(p_event_id integer, p_guest_id bigint, p_amount_grosze integer)	EXECUTE	true
+function	save_guest_guess_with_place(p_event_id integer, p_guest_id bigint, p_amount_grosze integer, p_predicted_place integer)	EXECUTE	true
+function	save_guest_rsvp(p_event_id integer, p_guest_id bigint, p_attending boolean, p_dish text, p_by text)	EXECUTE	true
+function	save_quiz_answer(p_event_id integer, p_guest_id bigint, p_question_id bigint, p_choice integer)	EXECUTE	true
+function	seat_guest(p_event_id integer, p_guest_id bigint, p_table_id bigint, p_seat integer)	EXECUTE	true
+function	set_event_menu(p_event_id integer, p_mode text, p_item_ids integer[])	EXECUTE	true
+function	set_event_module_unlock(p_session_id bigint, p_event_id integer, p_module text, p_unlocked boolean)	EXECUTE	true
+function	set_event_rsvp_options(p_event_id integer, p_item_ids integer[])	EXECUTE	true
+function	set_order_pieces(p_event_id integer, p_item_id bigint, p_pieces integer[], p_delivered boolean, p_guest_id bigint)	EXECUTE	true
+function	set_restaurant_member_role(p_restaurant_id integer, p_actor_id bigint, p_account_id bigint, p_role text)	EXECUTE	true
+function	support_log_append_only()	EXECUTE	true
+function	team_account_exclusive(p_restaurant_id integer, p_account_id bigint)	EXECUTE	true
+function	team_drop_team_links()	EXECUTE	true
+function	team_lock_actor(p_restaurant_id integer, p_actor_id bigint)	EXECUTE	true
+function	team_role_invites(p_actor_role text, p_role text)	EXECUTE	true
+function	team_role_manages(p_actor_role text, p_target_role text)	EXECUTE	true
+function	team_target_role(p_restaurant_id integer, p_actor_role text, p_account_id bigint)	EXECUTE	true
+function	unseat_beyond_seat_count()	EXECUTE	true
+function-public	add_event_waiter(p_event_id integer, p_restaurant_id integer, p_display_name text, p_created_by bigint, p_link_hash text, p_code_hash text, p_max integer)	EXECUTE	false
+function-public	add_restaurant_member(p_restaurant_id integer, p_actor_id bigint, p_email text, p_display_name text, p_role text)	EXECUTE	false
+function-public	add_restaurant_owner(p_restaurant_id integer, p_email text, p_display_name text)	EXECUTE	false
+function-public	ai_topic_tokens(p_event_id integer)	EXECUTE	false
+function-public	ai_topic_usage(p_event_id integer, p_guest_id bigint)	EXECUTE	false
+function-public	apply_venue_layout(p_event_id integer, p_layout jsonb, p_max_tables integer)	EXECUTE	false
+function-public	apply_venue_template(p_event_id integer, p_template_id integer)	EXECUTE	false
+function-public	begin_login_attempt(p_key_hash text, p_limit integer, p_window_seconds integer)	EXECUTE	false
+function-public	begin_support_access(p_session_id bigint, p_restaurant_id integer, p_reason text, p_minutes integer)	EXECUTE	false
+function-public	change_staff_password(p_account_id bigint, p_keep_session_id bigint, p_password_hash text)	EXECUTE	false
+function-public	check_seat_in_range()	EXECUTE	false
+function-public	claim_retention_sweep(p_now timestamp with time zone, p_interval_seconds integer)	EXECUTE	false
+function-public	close_event_rsvp(p_event_id integer, p_now timestamp with time zone)	EXECUTE	false
+function-public	copy_event_venue(p_from integer, p_to integer)	EXECUTE	false
+function-public	create_event_from_template(p_restaurant_id integer, p_template_id integer, p_name text, p_date date, p_expected_guests integer)	EXECUTE	false
+function-public	create_guest_group(p_event_id integer, p_guest_ids bigint[])	EXECUTE	false
+function-public	create_restaurant_with_owner(p_name text, p_email text, p_display_name text)	EXECUTE	false
+function-public	create_venue_template(p_restaurant_id integer, p_name text, p_source_event_id integer)	EXECUTE	false
+function-public	delete_guest(p_event_id integer, p_guest_id bigint)	EXECUTE	false
+function-public	delete_quiz_question(p_event_id integer, p_question_id bigint)	EXECUTE	false
+function-public	dissolve_undersized_guest_group()	EXECUTE	false
+function-public	end_support_access(p_session_id bigint, p_restaurant_id integer)	EXECUTE	false
+function-public	event_has_guest_data(p_event_id integer)	EXECUTE	false
+function-public	expired_guest_data_events(p_now timestamp with time zone, p_restaurant_id integer, p_limit integer)	EXECUTE	false
+function-public	guest_data_expired(p_event_date date, p_retention_days integer, p_now timestamp with time zone)	EXECUTE	false
+function-public	guest_erase_published()	EXECUTE	false
+function-public	guest_order_lines(p_guest_id bigint)	EXECUTE	false
+function-public	guest_published_table_id(p_guest_id bigint)	EXECUTE	false
+function-public	guest_rsvp_absence_by_organizer()	EXECUTE	false
+function-public	guest_rsvp_state(p_event_id integer, p_guest_id bigint)	EXECUTE	false
+function-public	issue_member_link(p_restaurant_id integer, p_actor_id bigint, p_account_id bigint, p_token_hash text, p_invite_expires_at timestamp with time zone, p_reset_expires_at timestamp with time zone)	EXECUTE	false
+function-public	issue_owner_link(p_restaurant_id integer, p_admin_id bigint, p_account_id bigint, p_token_hash text, p_invite_expires_at timestamp with time zone, p_reset_expires_at timestamp with time zone)	EXECUTE	false
+function-public	issue_staff_token(p_account_id bigint, p_kind text, p_token_hash text, p_expires_at timestamp with time zone, p_created_by bigint)	EXECUTE	false
+function-public	order_item_fit_pieces()	EXECUTE	false
+function-public	platform_restaurant_list()	EXECUTE	false
+function-public	publish_seating(p_event_id integer)	EXECUTE	false
+function-public	purge_event_guest_data(p_event_id integer, p_now timestamp with time zone)	EXECUTE	false
+function-public	quiz_board(p_event_id integer)	EXECUTE	false
+function-public	quiz_guest_state(p_event_id integer, p_guest_id bigint)	EXECUTE	false
+function-public	quiz_options_valid(p_options text[])	EXECUTE	false
+function-public	quiz_question_bump_run()	EXECUTE	false
+function-public	quiz_run_action(p_event_id integer, p_action text, p_question_id bigint)	EXECUTE	false
+function-public	quiz_tv_state(p_event_id integer)	EXECUTE	false
+function-public	quiz_tv_version(p_event_id integer)	EXECUTE	false
+function-public	record_support_access(p_session_id bigint, p_restaurant_id integer, p_event_id integer, p_method text, p_path text)	EXECUTE	false
+function-public	redeem_staff_token(p_token_hash text, p_password_hash text, p_session_hash text, p_session_expires_at timestamp with time zone)	EXECUTE	false
+function-public	remove_restaurant_member(p_restaurant_id integer, p_actor_id bigint, p_account_id bigint)	EXECUTE	false
+function-public	replace_seating(p_event_id integer, p_seats jsonb)	EXECUTE	false
+function-public	reserve_ai_topic(p_event_id integer, p_guest_id bigint, p_category text, p_guest_limit integer, p_event_limit integer)	EXECUTE	false
+function-public	reset_counts(p_event_id integer)	EXECUTE	false
+function-public	reset_event(p_event_id integer, p_parts text[], p_starter_questions jsonb)	EXECUTE	false
+function-public	retention_change_preview(p_restaurant_id integer, p_days integer, p_now timestamp with time zone)	EXECUTE	false
+function-public	save_guest_guess(p_event_id integer, p_guest_id bigint, p_amount_grosze integer)	EXECUTE	false
+function-public	save_guest_guess_with_place(p_event_id integer, p_guest_id bigint, p_amount_grosze integer, p_predicted_place integer)	EXECUTE	false
+function-public	save_guest_rsvp(p_event_id integer, p_guest_id bigint, p_attending boolean, p_dish text, p_by text)	EXECUTE	false
+function-public	save_quiz_answer(p_event_id integer, p_guest_id bigint, p_question_id bigint, p_choice integer)	EXECUTE	false
+function-public	seat_guest(p_event_id integer, p_guest_id bigint, p_table_id bigint, p_seat integer)	EXECUTE	false
+function-public	set_event_menu(p_event_id integer, p_mode text, p_item_ids integer[])	EXECUTE	false
+function-public	set_event_module_unlock(p_session_id bigint, p_event_id integer, p_module text, p_unlocked boolean)	EXECUTE	false
+function-public	set_event_rsvp_options(p_event_id integer, p_item_ids integer[])	EXECUTE	false
+function-public	set_order_pieces(p_event_id integer, p_item_id bigint, p_pieces integer[], p_delivered boolean, p_guest_id bigint)	EXECUTE	false
+function-public	set_restaurant_member_role(p_restaurant_id integer, p_actor_id bigint, p_account_id bigint, p_role text)	EXECUTE	false
+function-public	support_log_append_only()	EXECUTE	false
+function-public	team_account_exclusive(p_restaurant_id integer, p_account_id bigint)	EXECUTE	false
+function-public	team_drop_team_links()	EXECUTE	false
+function-public	team_lock_actor(p_restaurant_id integer, p_actor_id bigint)	EXECUTE	false
+function-public	team_role_invites(p_actor_role text, p_role text)	EXECUTE	false
+function-public	team_role_manages(p_actor_role text, p_target_role text)	EXECUTE	false
+function-public	team_target_role(p_restaurant_id integer, p_actor_role text, p_account_id bigint)	EXECUTE	false
+function-public	unseat_beyond_seat_count()	EXECUTE	false
+sequence	ai_topic_id_seq	SELECT	true
+sequence	ai_topic_id_seq	UPDATE	true
+sequence	ai_topic_id_seq	USAGE	true
+sequence	drink_item_id_seq	SELECT	true
+sequence	drink_item_id_seq	UPDATE	true
+sequence	drink_item_id_seq	USAGE	true
+sequence	event_id_seq	SELECT	true
+sequence	event_id_seq	UPDATE	true
+sequence	event_id_seq	USAGE	true
+sequence	event_waiter_id_seq	SELECT	true
+sequence	event_waiter_id_seq	UPDATE	true
+sequence	event_waiter_id_seq	USAGE	true
+sequence	guest_group_id_seq	SELECT	true
+sequence	guest_group_id_seq	UPDATE	true
+sequence	guest_group_id_seq	USAGE	true
+sequence	guest_id_seq	SELECT	true
+sequence	guest_id_seq	UPDATE	true
+sequence	guest_id_seq	USAGE	true
+sequence	login_attempt_id_seq	SELECT	true
+sequence	login_attempt_id_seq	UPDATE	true
+sequence	login_attempt_id_seq	USAGE	true
+sequence	menu_item_id_seq	SELECT	true
+sequence	menu_item_id_seq	UPDATE	true
+sequence	menu_item_id_seq	USAGE	true
+sequence	order_item_id_seq	SELECT	true
+sequence	order_item_id_seq	UPDATE	true
+sequence	order_item_id_seq	USAGE	true
+sequence	question_id_seq	SELECT	true
+sequence	question_id_seq	UPDATE	true
+sequence	question_id_seq	USAGE	true
+sequence	quiz_question_id_seq	SELECT	true
+sequence	quiz_question_id_seq	UPDATE	true
+sequence	quiz_question_id_seq	USAGE	true
+sequence	quiz_run_revision_seq	SELECT	true
+sequence	quiz_run_revision_seq	UPDATE	true
+sequence	quiz_run_revision_seq	USAGE	true
+sequence	restaurant_id_seq	SELECT	true
+sequence	restaurant_id_seq	UPDATE	true
+sequence	restaurant_id_seq	USAGE	true
+sequence	seating_snapshot_id_seq	SELECT	true
+sequence	seating_snapshot_id_seq	UPDATE	true
+sequence	seating_snapshot_id_seq	USAGE	true
+sequence	seating_snapshot_room_id_seq	SELECT	true
+sequence	seating_snapshot_room_id_seq	UPDATE	true
+sequence	seating_snapshot_room_id_seq	USAGE	true
+sequence	seating_snapshot_table_id_seq	SELECT	true
+sequence	seating_snapshot_table_id_seq	UPDATE	true
+sequence	seating_snapshot_table_id_seq	USAGE	true
+sequence	staff_account_id_seq	SELECT	true
+sequence	staff_account_id_seq	UPDATE	true
+sequence	staff_account_id_seq	USAGE	true
+sequence	staff_session_id_seq	SELECT	true
+sequence	staff_session_id_seq	UPDATE	true
+sequence	staff_session_id_seq	USAGE	true
+sequence	staff_token_id_seq	SELECT	true
+sequence	staff_token_id_seq	UPDATE	true
+sequence	staff_token_id_seq	USAGE	true
+sequence	support_grant_id_seq	SELECT	true
+sequence	support_grant_id_seq	UPDATE	true
+sequence	support_grant_id_seq	USAGE	true
+sequence	support_log_id_seq	SELECT	true
+sequence	support_log_id_seq	UPDATE	true
+sequence	support_log_id_seq	USAGE	true
+sequence	tv_spotlight_id_seq	SELECT	true
+sequence	tv_spotlight_id_seq	UPDATE	true
+sequence	tv_spotlight_id_seq	USAGE	true
+sequence	venue_room_id_seq	SELECT	true
+sequence	venue_room_id_seq	UPDATE	true
+sequence	venue_room_id_seq	USAGE	true
+sequence	venue_table_id_seq	SELECT	true
+sequence	venue_table_id_seq	UPDATE	true
+sequence	venue_table_id_seq	USAGE	true
+table	ai_topic	DELETE	true
+table	ai_topic	INSERT	true
+table	ai_topic	REFERENCES	true
+table	ai_topic	SELECT	true
+table	ai_topic	TRIGGER	true
+table	ai_topic	TRUNCATE	true
+table	ai_topic	UPDATE	true
+table	drink_item	DELETE	true
+table	drink_item	INSERT	true
+table	drink_item	REFERENCES	true
+table	drink_item	SELECT	true
+table	drink_item	TRIGGER	true
+table	drink_item	TRUNCATE	true
+table	drink_item	UPDATE	true
+table	event	DELETE	true
+table	event	INSERT	true
+table	event	REFERENCES	true
+table	event	SELECT	true
+table	event	TRIGGER	true
+table	event	TRUNCATE	true
+table	event	UPDATE	true
+table	event_logo	DELETE	true
+table	event_logo	INSERT	true
+table	event_logo	REFERENCES	true
+table	event_logo	SELECT	true
+table	event_logo	TRIGGER	true
+table	event_logo	TRUNCATE	true
+table	event_logo	UPDATE	true
+table	event_menu_item	DELETE	true
+table	event_menu_item	INSERT	true
+table	event_menu_item	REFERENCES	true
+table	event_menu_item	SELECT	true
+table	event_menu_item	TRIGGER	true
+table	event_menu_item	TRUNCATE	true
+table	event_menu_item	UPDATE	true
+table	event_rsvp_option	DELETE	true
+table	event_rsvp_option	INSERT	true
+table	event_rsvp_option	REFERENCES	true
+table	event_rsvp_option	SELECT	true
+table	event_rsvp_option	TRIGGER	true
+table	event_rsvp_option	TRUNCATE	true
+table	event_rsvp_option	UPDATE	true
+table	event_waiter	DELETE	true
+table	event_waiter	INSERT	true
+table	event_waiter	REFERENCES	true
+table	event_waiter	SELECT	true
+table	event_waiter	TRIGGER	true
+table	event_waiter	TRUNCATE	true
+table	event_waiter	UPDATE	true
+table	guess	DELETE	true
+table	guess	INSERT	true
+table	guess	REFERENCES	true
+table	guess	SELECT	true
+table	guess	TRIGGER	true
+table	guess	TRUNCATE	true
+table	guess	UPDATE	true
+table	guest	DELETE	true
+table	guest	INSERT	true
+table	guest	REFERENCES	true
+table	guest	SELECT	true
+table	guest	TRIGGER	true
+table	guest	TRUNCATE	true
+table	guest	UPDATE	true
+table	guest_group	DELETE	true
+table	guest_group	INSERT	true
+table	guest_group	REFERENCES	true
+table	guest_group	SELECT	true
+table	guest_group	TRIGGER	true
+table	guest_group	TRUNCATE	true
+table	guest_group	UPDATE	true
+table	guest_rsvp	DELETE	true
+table	guest_rsvp	INSERT	true
+table	guest_rsvp	REFERENCES	true
+table	guest_rsvp	SELECT	true
+table	guest_rsvp	TRIGGER	true
+table	guest_rsvp	TRUNCATE	true
+table	guest_rsvp	UPDATE	true
+table	login_attempt	DELETE	true
+table	login_attempt	INSERT	true
+table	login_attempt	REFERENCES	true
+table	login_attempt	SELECT	true
+table	login_attempt	TRIGGER	true
+table	login_attempt	TRUNCATE	true
+table	login_attempt	UPDATE	true
+table	menu_item	DELETE	true
+table	menu_item	INSERT	true
+table	menu_item	REFERENCES	true
+table	menu_item	SELECT	true
+table	menu_item	TRIGGER	true
+table	menu_item	TRUNCATE	true
+table	menu_item	UPDATE	true
+table	order_item	DELETE	true
+table	order_item	INSERT	true
+table	order_item	REFERENCES	true
+table	order_item	SELECT	true
+table	order_item	TRIGGER	true
+table	order_item	TRUNCATE	true
+table	order_item	UPDATE	true
+table	order_piece	DELETE	true
+table	order_piece	INSERT	true
+table	order_piece	REFERENCES	true
+table	order_piece	SELECT	true
+table	order_piece	TRIGGER	true
+table	order_piece	TRUNCATE	true
+table	order_piece	UPDATE	true
+table	question	DELETE	true
+table	question	INSERT	true
+table	question	REFERENCES	true
+table	question	SELECT	true
+table	question	TRIGGER	true
+table	question	TRUNCATE	true
+table	question	UPDATE	true
+table	quiz_answer	DELETE	true
+table	quiz_answer	INSERT	true
+table	quiz_answer	REFERENCES	true
+table	quiz_answer	SELECT	true
+table	quiz_answer	TRIGGER	true
+table	quiz_answer	TRUNCATE	true
+table	quiz_answer	UPDATE	true
+table	quiz_question	DELETE	true
+table	quiz_question	INSERT	true
+table	quiz_question	REFERENCES	true
+table	quiz_question	SELECT	true
+table	quiz_question	TRIGGER	true
+table	quiz_question	TRUNCATE	true
+table	quiz_question	UPDATE	true
+table	quiz_run	DELETE	true
+table	quiz_run	INSERT	true
+table	quiz_run	REFERENCES	true
+table	quiz_run	SELECT	true
+table	quiz_run	TRIGGER	true
+table	quiz_run	TRUNCATE	true
+table	quiz_run	UPDATE	true
+table	quiz_score	DELETE	true
+table	quiz_score	INSERT	true
+table	quiz_score	REFERENCES	true
+table	quiz_score	SELECT	true
+table	quiz_score	TRIGGER	true
+table	quiz_score	TRUNCATE	true
+table	quiz_score	UPDATE	true
+table	restaurant	DELETE	true
+table	restaurant	INSERT	true
+table	restaurant	REFERENCES	true
+table	restaurant	SELECT	true
+table	restaurant	TRIGGER	true
+table	restaurant	TRUNCATE	true
+table	restaurant	UPDATE	true
+table	restaurant_logo	DELETE	true
+table	restaurant_logo	INSERT	true
+table	restaurant_logo	REFERENCES	true
+table	restaurant_logo	SELECT	true
+table	restaurant_logo	TRIGGER	true
+table	restaurant_logo	TRUNCATE	true
+table	restaurant_logo	UPDATE	true
+table	restaurant_member	DELETE	true
+table	restaurant_member	INSERT	true
+table	restaurant_member	REFERENCES	true
+table	restaurant_member	SELECT	true
+table	restaurant_member	TRIGGER	true
+table	restaurant_member	TRUNCATE	true
+table	restaurant_member	UPDATE	true
+table	retention_sweep	DELETE	true
+table	retention_sweep	INSERT	true
+table	retention_sweep	REFERENCES	true
+table	retention_sweep	SELECT	true
+table	retention_sweep	TRIGGER	true
+table	retention_sweep	TRUNCATE	true
+table	retention_sweep	UPDATE	true
+table	seat_assignment	DELETE	true
+table	seat_assignment	INSERT	true
+table	seat_assignment	REFERENCES	true
+table	seat_assignment	SELECT	true
+table	seat_assignment	TRIGGER	true
+table	seat_assignment	TRUNCATE	true
+table	seat_assignment	UPDATE	true
+table	seating_snapshot	DELETE	true
+table	seating_snapshot	INSERT	true
+table	seating_snapshot	REFERENCES	true
+table	seating_snapshot	SELECT	true
+table	seating_snapshot	TRIGGER	true
+table	seating_snapshot	TRUNCATE	true
+table	seating_snapshot	UPDATE	true
+table	seating_snapshot_room	DELETE	true
+table	seating_snapshot_room	INSERT	true
+table	seating_snapshot_room	REFERENCES	true
+table	seating_snapshot_room	SELECT	true
+table	seating_snapshot_room	TRIGGER	true
+table	seating_snapshot_room	TRUNCATE	true
+table	seating_snapshot_room	UPDATE	true
+table	seating_snapshot_seat	DELETE	true
+table	seating_snapshot_seat	INSERT	true
+table	seating_snapshot_seat	REFERENCES	true
+table	seating_snapshot_seat	SELECT	true
+table	seating_snapshot_seat	TRIGGER	true
+table	seating_snapshot_seat	TRUNCATE	true
+table	seating_snapshot_seat	UPDATE	true
+table	seating_snapshot_table	DELETE	true
+table	seating_snapshot_table	INSERT	true
+table	seating_snapshot_table	REFERENCES	true
+table	seating_snapshot_table	SELECT	true
+table	seating_snapshot_table	TRIGGER	true
+table	seating_snapshot_table	TRUNCATE	true
+table	seating_snapshot_table	UPDATE	true
+table	staff_account	DELETE	true
+table	staff_account	INSERT	true
+table	staff_account	REFERENCES	true
+table	staff_account	SELECT	true
+table	staff_account	TRIGGER	true
+table	staff_account	TRUNCATE	true
+table	staff_account	UPDATE	true
+table	staff_session	DELETE	true
+table	staff_session	INSERT	true
+table	staff_session	REFERENCES	true
+table	staff_session	SELECT	true
+table	staff_session	TRIGGER	true
+table	staff_session	TRUNCATE	true
+table	staff_session	UPDATE	true
+table	staff_token	DELETE	true
+table	staff_token	INSERT	true
+table	staff_token	REFERENCES	true
+table	staff_token	SELECT	true
+table	staff_token	TRIGGER	true
+table	staff_token	TRUNCATE	true
+table	staff_token	UPDATE	true
+table	support_grant	DELETE	true
+table	support_grant	INSERT	true
+table	support_grant	REFERENCES	true
+table	support_grant	SELECT	true
+table	support_grant	TRIGGER	true
+table	support_grant	TRUNCATE	true
+table	support_grant	UPDATE	true
+table	support_log	DELETE	true
+table	support_log	INSERT	true
+table	support_log	REFERENCES	true
+table	support_log	SELECT	true
+table	support_log	TRIGGER	true
+table	support_log	TRUNCATE	true
+table	support_log	UPDATE	true
+table	tv_spotlight	DELETE	true
+table	tv_spotlight	INSERT	true
+table	tv_spotlight	REFERENCES	true
+table	tv_spotlight	SELECT	true
+table	tv_spotlight	TRIGGER	true
+table	tv_spotlight	TRUNCATE	true
+table	tv_spotlight	UPDATE	true
+table	venue_plan	DELETE	true
+table	venue_plan	INSERT	true
+table	venue_plan	REFERENCES	true
+table	venue_plan	SELECT	true
+table	venue_plan	TRIGGER	true
+table	venue_plan	TRUNCATE	true
+table	venue_plan	UPDATE	true
+table	venue_room	DELETE	true
+table	venue_room	INSERT	true
+table	venue_room	REFERENCES	true
+table	venue_room	SELECT	true
+table	venue_room	TRIGGER	true
+table	venue_room	TRUNCATE	true
+table	venue_room	UPDATE	true
+table	venue_table	DELETE	true
+table	venue_table	INSERT	true
+table	venue_table	REFERENCES	true
+table	venue_table	SELECT	true
+table	venue_table	TRIGGER	true
+table	venue_table	TRUNCATE	true
+table	venue_table	UPDATE	true

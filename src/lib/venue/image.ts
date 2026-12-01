@@ -9,9 +9,9 @@ import { venueMessages } from "./messages";
 // routes serve exactly that type (with `nosniff`), so an HTML or SVG file can never be served from our origin.
 // The image is stored as padded base64 without line breaks (see the venue migration).
 
-// 4 MiB: on AWS Lambda a Function URL carries a binary body base64-encoded inside the 6 MB (6 291 456 B) invocation
-// payload, both for the upload and for the image answer; 4 MiB is 5 592 408 base64 characters, leaving room for the
-// headers. The database allows up to 5 MiB (venue migration), so the app limit is the stricter one.
+// 4 MiB: the upload is the raw image body, and the proxy in front of the server on the VPS (ops/vps/) caps request
+// bodies at 5 MB (5 000 000 B), so a 4 MiB plan passes with room to spare. The database allows up to 5 MiB (venue
+// migration), so the app limit is the stricter one.
 export const MAX_PLAN_BYTES = 4 * 1024 * 1024;
 
 export const PLAN_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const satisfies readonly PlanImageType[];

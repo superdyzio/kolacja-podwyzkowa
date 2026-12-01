@@ -1,0 +1,29 @@
+# Local PostgreSQL 17 for development and tests (own-postgres), with the production settings: ICU locale en-US and
+# UTC. `npm run db:up` starts it, `npm run db:setup` provisions kp_local (db/provision.sql) and applies the migrations.
+#
+# LOCAL ONLY: the superuser password below is a fixed throwaway value, and the port listens on 127.0.0.1 only. The
+# fixed project name lets every checkout of the repository (worktrees included) share this one container and volume.
+name: kolacja
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_local
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=C.UTF-8"
+      TZ: UTC
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Over TCP on purpose: on a fresh volume the image first runs a temporary server on the unix socket only, so a
+    # socket check would report ready before the real server is up.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  pgdata:

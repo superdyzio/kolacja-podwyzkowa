@@ -2,7 +2,7 @@ import { accessFor, type RestaurantAccess } from "@/lib/access";
 import { noAccessMessages } from "@/lib/access/messages";
 import { getDb } from "@/lib/db";
 import { httpMessages, jsonError } from "@/lib/http";
-import type { DbClient } from "@/lib/supabase-client";
+import type { DbClient } from "@/lib/postgres-client";
 
 // Shared prelude of restaurant API routes (/api/r/<key>/…, restaurant-orders): the middleware has already checked the
 // key; this is the second, role-specific check. Returns the DB client, or the response to send instead. The restaurant

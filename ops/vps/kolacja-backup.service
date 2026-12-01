@@ -1,0 +1,23 @@
+# The nightly encrypted dump of kp_prod (pg_dump -Fc | age) into /var/backups/kolacja (7 kept) and S3.
+# Installed as /etc/systemd/system/kolacja-backup.service (root:root 0644); started by kolacja-backup.timer.
+# Runs as postgres (peer auth over the local socket). /etc/kolacja/backup.env (root 0600): BACKUP_AGE_RECIPIENT
+# (age1…, the public key only), BACKUP_BUCKET, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY (the put-only user),
+# optional BACKUP_REGION (default eu-central-1). Logs: journalctl --namespace=kolacja -u kolacja-backup.
+
+[Unit]
+Description=Kolacja: encrypted backup of kp_prod
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+EnvironmentFile=/etc/kolacja/backup.env
+ExecStart=/usr/local/lib/kolacja/backup.sh
+LogNamespace=kolacja
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/kolacja
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes

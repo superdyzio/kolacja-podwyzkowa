@@ -1,0 +1,2997 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`parity golden snapshots (own-postgres) > a. link keys: resolveAccess for every role (the guest's two-level embed with the retention columns) 1`] = `
+{
+  "guest": {
+    "event": {
+      "id": "event#1",
+      "modules": {
+        "aiTopics": false,
+        "guessing": false,
+        "pubQuiz": false,
+        "questions": true,
+        "seatingDraw": true,
+        "tvSpotlight": true,
+      },
+      "name": "Kolacja Parytet",
+    },
+    "guest": {
+      "displayName": "Anna Nowak",
+      "id": "guest#1",
+    },
+    "role": "guest",
+  },
+  "organizer": {
+    "event": {
+      "id": "event#1",
+      "modules": {
+        "aiTopics": false,
+        "guessing": false,
+        "pubQuiz": false,
+        "questions": true,
+        "seatingDraw": true,
+        "tvSpotlight": true,
+      },
+      "name": "Kolacja Parytet",
+      "organizerKey": "<key>",
+      "restaurantKey": "<key>",
+      "tvKey": "<key>",
+      "venueLeads": false,
+    },
+    "role": "organizer",
+  },
+  "restaurant": {
+    "event": {
+      "date": "2030-06-15",
+      "id": "event#1",
+      "modules": {
+        "aiTopics": false,
+        "guessing": false,
+        "pubQuiz": false,
+        "questions": true,
+        "seatingDraw": true,
+        "tvSpotlight": true,
+      },
+      "name": "Kolacja Parytet",
+    },
+    "role": "restaurant",
+  },
+  "tv": {
+    "event": {
+      "id": "event#1",
+      "modules": {
+        "aiTopics": false,
+        "guessing": false,
+        "pubQuiz": false,
+        "questions": true,
+        "seatingDraw": true,
+        "tvSpotlight": true,
+      },
+      "name": "Kolacja Parytet",
+    },
+    "role": "tv",
+  },
+  "unknownGuest": null,
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > a. staff accounts: the auth service's embeds (token, session, memberships) and the team 1`] = `
+{
+  "eventMembership": {
+    "event": {
+      "id": "event#1",
+      "name": "Kolacja Parytet",
+      "restaurantId": "restaurant#1",
+    },
+    "restaurant": {
+      "id": "restaurant#1",
+      "name": "Restauracja Parytet",
+    },
+    "role": "owner",
+  },
+  "managerMembership": {
+    "restaurant": {
+      "id": "restaurant#1",
+      "name": "Restauracja Parytet",
+    },
+    "role": "manager",
+  },
+  "memberships": [
+    {
+      "disabled": false,
+      "restaurantId": "restaurant#1",
+      "restaurantName": "Restauracja Parytet",
+      "role": "owner",
+    },
+  ],
+  "restaurantMembership": {
+    "restaurant": {
+      "id": "restaurant#1",
+      "name": "Restauracja Parytet",
+    },
+    "role": "owner",
+  },
+  "session": {
+    "accountId": "account#1",
+    "displayName": "Wiktor Właściciel",
+    "email": "parytet.wlasciciel.<tag>@test.stolik",
+    "expiresAt": "<ts>",
+    "isPlatformAdmin": false,
+    "sessionId": "session#1",
+  },
+  "team": {
+    "members": [
+      {
+        "accountId": "account#1",
+        "displayName": "Wiktor Właściciel",
+        "email": "parytet.wlasciciel.<tag>@test.stolik",
+        "hasPassword": true,
+        "role": "owner",
+      },
+      {
+        "accountId": "account#2",
+        "displayName": "Maria Menedżer",
+        "email": "parytet.menedzer.<tag>@test.stolik",
+        "hasPassword": false,
+        "role": "manager",
+      },
+    ],
+    "restaurantId": "restaurant#1",
+    "you": {
+      "accountId": "account#1",
+      "role": "owner",
+    },
+  },
+  "tokenInfo": {
+    "email": "parytet.menedzer.<tag>@test.stolik",
+    "kind": "invite",
+  },
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > a. the waiter's floor guard (waiter-api.ts: the event with its restaurant embedded) 1`] = `
+{
+  "anotherId": null,
+  "dayAfterNoon": null,
+  "floor": {
+    "date": "2030-06-15",
+    "event": {
+      "id": "event#1",
+      "name": "Kolacja Parytet",
+      "restaurantId": "restaurant#1",
+    },
+    "waiter": {
+      "eventId": "event#1",
+      "expiresAt": "<iso>",
+      "name": "Ola Kelnerka",
+      "restaurantId": "restaurant#1",
+      "waiterId": "waiter#1",
+    },
+  },
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > b. branding and venue: the Date.parse(updated_at) cache versions agree across readers 1`] = `
+{
+  "eventBranding": {
+    "client": {
+      "logo": {
+        "byteSize": 68,
+        "mimeType": "image/png",
+        "version": "<version>",
+      },
+      "name": "Firma Klienta",
+    },
+    "restaurant": {
+      "color": "#2a6f97",
+      "logo": {
+        "byteSize": 68,
+        "mimeType": "image/png",
+        "version": "<version>",
+      },
+      "name": "Restauracja Parytet",
+      "textColor": "#ffffff",
+    },
+  },
+  "planImage": {
+    "bytes": 68,
+    "mimeType": "image/png",
+    "sameBytes": true,
+    "version": "<version>",
+  },
+  "planVersion": "<version>",
+  "restaurantBranding": {
+    "color": "#2a6f97",
+    "logo": {
+      "byteSize": 68,
+      "mimeType": "image/png",
+      "version": "<version>",
+    },
+    "name": "Restauracja Parytet",
+    "restaurantId": "restaurant#1",
+    "textColor": "#ffffff",
+  },
+  "venue": {
+    "chairPitch": 0.035,
+    "plan": {
+      "byteSize": 68,
+      "mimeType": "image/png",
+      "version": "<version>",
+    },
+    "rooms": [
+      {
+        "id": "room#1",
+        "name": "Sala Główna",
+        "outline": {
+          "height": 0.4,
+          "width": 0.5,
+          "x": 0.1,
+          "y": 0.1,
+        },
+      },
+      {
+        "id": "room#2",
+        "name": "Ogród",
+        "outline": null,
+      },
+    ],
+    "tables": [
+      {
+        "id": "table#1",
+        "name": "Stolik 1",
+        "roomId": "room#1",
+        "rotation": 0,
+        "seatCount": 6,
+        "shape": "round",
+        "x": 0.2,
+        "y": 0.3,
+      },
+      {
+        "id": "table#2",
+        "name": "Stolik 2",
+        "roomId": "room#1",
+        "rotation": 90,
+        "seatCount": 4,
+        "shape": "rectangular",
+        "x": 0.6,
+        "y": 0.3,
+      },
+      {
+        "id": "table#3",
+        "name": "Stolik 10",
+        "roomId": "room#2",
+        "rotation": 0,
+        "seatCount": 4,
+        "shape": "round",
+        "x": 0.5,
+        "y": 0.7,
+      },
+    ],
+  },
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > b. the event card and the restaurant's lists, with the date predicates fed by event_date 1`] = `
+{
+  "card": {
+    "archived": false,
+    "archivedAt": null,
+    "date": "2030-06-15",
+    "expectedGuests": 40,
+    "guestCount": 6,
+    "id": "event#1",
+    "links": {
+      "organizer": "/o/<key>",
+      "restaurant": "/r/<key>",
+      "tv": "/tv/<key>",
+    },
+    "name": "Kolacja Parytet",
+    "restaurantId": "restaurant#1",
+    "restaurantName": "Restauracja Parytet",
+    "rooms": [
+      "Ogród",
+      "Sala Główna",
+    ],
+    "timing": "today",
+    "venueLeads": false,
+  },
+  "list": {
+    "archived": [],
+    "past": [
+      {
+        "archived": false,
+        "date": "2030-06-01",
+        "expectedGuests": null,
+        "id": "event#2",
+        "name": "Kolacja Parytet — stronicowanie",
+        "timing": "past",
+      },
+    ],
+    "today": "2030-06-15",
+    "upcoming": [
+      {
+        "archived": false,
+        "date": "2030-06-15",
+        "expectedGuests": 40,
+        "id": "event#1",
+        "name": "Kolacja Parytet",
+        "timing": "today",
+      },
+    ],
+  },
+  "timing": {
+    "dayBefore": {
+      "floorOpen": false,
+      "timing": "upcoming",
+    },
+    "eventEvening": {
+      "floorOpen": true,
+      "timing": "today",
+    },
+    "eventMorning": {
+      "floorOpen": true,
+      "timing": "today",
+    },
+    "nextAfternoon": {
+      "floorOpen": false,
+      "timing": "past",
+    },
+    "nextMorning": {
+      "floorOpen": true,
+      "timing": "today",
+    },
+  },
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > c. RSVP: the answers with their dish embedded, the board and the kitchen's rows 1`] = `
+{
+  "board": {
+    "counts": {
+      "coming": 2,
+      "dishes": [
+        {
+          "count": 1,
+          "course": "main",
+          "name": "Schab",
+          "offered": true,
+        },
+      ],
+      "noAnswer": 3,
+      "noDish": 1,
+      "notComing": 1,
+      "total": 6,
+    },
+    "deadline": "<iso>",
+    "eventDate": "2030-06-15",
+    "guestLinksOn": true,
+    "guests": [
+      {
+        "answeredAt": "<ts>",
+        "attending": true,
+        "byOrganizer": false,
+        "dish": "Schab",
+        "displayName": "Anna Nowak",
+        "id": "guest#1",
+      },
+      {
+        "answeredAt": "<ts>",
+        "attending": true,
+        "byOrganizer": false,
+        "dish": null,
+        "displayName": "Bartek Kowalski",
+        "id": "guest#2",
+      },
+      {
+        "answeredAt": null,
+        "attending": null,
+        "byOrganizer": false,
+        "dish": null,
+        "displayName": "Celina Wiśniewska",
+        "id": "guest#3",
+      },
+      {
+        "answeredAt": null,
+        "attending": null,
+        "byOrganizer": false,
+        "dish": null,
+        "displayName": "Darek Zieliński",
+        "id": "guest#4",
+      },
+      {
+        "answeredAt": null,
+        "attending": null,
+        "byOrganizer": false,
+        "dish": null,
+        "displayName": "Ewa Łukasik",
+        "id": "guest#5",
+      },
+      {
+        "answeredAt": "<ts>",
+        "attending": false,
+        "byOrganizer": true,
+        "dish": null,
+        "displayName": "Filip Żak",
+        "id": "guest#6",
+      },
+    ],
+    "menu": [
+      {
+        "course": "soup",
+        "name": "Rosół",
+      },
+      {
+        "course": "main",
+        "name": "Pierogi",
+      },
+      {
+        "course": "main",
+        "name": "Schab",
+      },
+      {
+        "course": "dessert",
+        "name": "Sernik",
+      },
+    ],
+    "open": false,
+    "options": [
+      {
+        "available": true,
+        "course": "main",
+        "name": "Pierogi",
+      },
+      {
+        "available": true,
+        "course": "main",
+        "name": "Schab",
+      },
+    ],
+  },
+  "kitchen": {
+    "answers": [
+      {
+        "answeredAt": "<ts>",
+        "answeredBy": "guest",
+        "dish": {
+          "course": "main",
+          "name": "Schab",
+        },
+        "guestId": "guest#1",
+      },
+      {
+        "answeredAt": "<ts>",
+        "answeredBy": "guest",
+        "dish": null,
+        "guestId": "guest#2",
+      },
+      {
+        "answeredAt": "<ts>",
+        "answeredBy": "organizer",
+        "dish": null,
+        "guestId": "guest#6",
+      },
+    ],
+    "hasOptions": true,
+  },
+  "phoneAnna": {
+    "attending": true,
+    "byOrganizer": false,
+    "deadline": "<iso>",
+    "dish": "Schab",
+    "open": true,
+    "options": [
+      {
+        "course": "main",
+        "name": "Pierogi",
+      },
+      {
+        "course": "main",
+        "name": "Schab",
+      },
+    ],
+  },
+  "phoneCelina": {
+    "attending": null,
+    "byOrganizer": false,
+    "deadline": "<iso>",
+    "dish": null,
+    "open": true,
+    "options": [
+      {
+        "course": "main",
+        "name": "Pierogi",
+      },
+      {
+        "course": "main",
+        "name": "Schab",
+      },
+    ],
+  },
+  "sources": [
+    {
+      "absent": false,
+      "answer": {
+        "answeredAt": "<ts>",
+        "answeredBy": "guest",
+        "dish": {
+          "course": "main",
+          "name": "Schab",
+        },
+        "menuItemId": "menuitem#1",
+      },
+      "displayName": "Anna Nowak",
+      "id": "guest#1",
+    },
+    {
+      "absent": false,
+      "answer": {
+        "answeredAt": "<ts>",
+        "answeredBy": "guest",
+        "dish": null,
+        "menuItemId": null,
+      },
+      "displayName": "Bartek Kowalski",
+      "id": "guest#2",
+    },
+    {
+      "absent": false,
+      "answer": null,
+      "displayName": "Celina Wiśniewska",
+      "id": "guest#3",
+    },
+    {
+      "absent": false,
+      "answer": null,
+      "displayName": "Darek Zieliński",
+      "id": "guest#4",
+    },
+    {
+      "absent": false,
+      "answer": null,
+      "displayName": "Ewa Łukasik",
+      "id": "guest#5",
+    },
+    {
+      "absent": true,
+      "answer": {
+        "answeredAt": "<ts>",
+        "answeredBy": "organizer",
+        "dish": null,
+        "menuItemId": null,
+      },
+      "displayName": "Filip Żak",
+      "id": "guest#6",
+    },
+  ],
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > c. guests: the list, the links and the guest's phone (guest-links seat embed, guesses embed) 1`] = `
+{
+  "guestList": {
+    "groups": [
+      {
+        "id": "group#1",
+        "memberIds": [
+          "guest#1",
+          "guest#2",
+        ],
+      },
+    ],
+    "guests": [
+      {
+        "dietNote": "Bez cebuli",
+        "diets": [
+          "vegetarian",
+        ],
+        "displayName": "Anna Nowak",
+        "groupId": "group#1",
+        "id": "guest#1",
+        "isAbsent": false,
+      },
+      {
+        "dietNote": null,
+        "diets": [
+          "gluten-free",
+          "nut-allergy",
+        ],
+        "displayName": "Bartek Kowalski",
+        "groupId": "group#1",
+        "id": "guest#2",
+        "isAbsent": false,
+      },
+      {
+        "dietNote": null,
+        "diets": [],
+        "displayName": "Celina Wiśniewska",
+        "groupId": null,
+        "id": "guest#3",
+        "isAbsent": false,
+      },
+      {
+        "dietNote": null,
+        "diets": [],
+        "displayName": "Darek Zieliński",
+        "groupId": null,
+        "id": "guest#4",
+        "isAbsent": false,
+      },
+      {
+        "dietNote": null,
+        "diets": [],
+        "displayName": "Ewa Łukasik",
+        "groupId": null,
+        "id": "guest#5",
+        "isAbsent": false,
+      },
+      {
+        "dietNote": null,
+        "diets": [],
+        "displayName": "Filip Żak",
+        "groupId": null,
+        "id": "guest#6",
+        "isAbsent": true,
+      },
+    ],
+  },
+  "links": {
+    "enabled": true,
+    "guests": [
+      {
+        "displayName": "Anna Nowak",
+        "id": "guest#1",
+        "key": "<key>",
+      },
+      {
+        "displayName": "Bartek Kowalski",
+        "id": "guest#2",
+        "key": "<key>",
+      },
+      {
+        "displayName": "Celina Wiśniewska",
+        "id": "guest#3",
+        "key": "<key>",
+      },
+      {
+        "displayName": "Darek Zieliński",
+        "id": "guest#4",
+        "key": "<key>",
+      },
+      {
+        "displayName": "Ewa Łukasik",
+        "id": "guest#5",
+        "key": "<key>",
+      },
+      {
+        "displayName": "Filip Żak",
+        "id": "guest#6",
+        "key": "<key>",
+      },
+    ],
+  },
+  "phones": {
+    "Anna Nowak": {
+      "drawing": {
+        "chairPitch": 0.035,
+        "rooms": [
+          {
+            "height": 0.4,
+            "name": "Sala Główna",
+            "width": 0.5,
+            "x": 0.1,
+            "y": 0.1,
+          },
+        ],
+        "tables": [
+          {
+            "name": "Stolik 1",
+            "room": "Sala Główna",
+            "rotation": 0,
+            "seatCount": 6,
+            "seats": [
+              {
+                "name": "Anna Nowak",
+                "seat": 1,
+              },
+              {
+                "name": "Bartek Kowalski",
+                "seat": 2,
+              },
+              {
+                "name": "Celina Wiśniewska",
+                "seat": 3,
+              },
+            ],
+            "shape": "round",
+            "x": 0.2,
+            "y": 0.3,
+          },
+          {
+            "name": "Stolik 2",
+            "room": "Sala Główna",
+            "rotation": 90,
+            "seatCount": 4,
+            "seats": [
+              {
+                "name": "Darek Zieliński",
+                "seat": 2,
+              },
+            ],
+            "shape": "rectangular",
+            "x": 0.6,
+            "y": 0.3,
+          },
+          {
+            "name": "Stolik 10",
+            "room": "Ogród",
+            "rotation": 0,
+            "seatCount": 4,
+            "seats": [
+              {
+                "name": "Ewa Łukasik",
+                "seat": 1,
+              },
+            ],
+            "shape": "round",
+            "x": 0.5,
+            "y": 0.7,
+          },
+        ],
+      },
+      "guess": {
+        "amountGrosze": 150000,
+        "intakeOpen": true,
+        "maxPlace": 6,
+        "predictedPlace": 1,
+      },
+      "modules": {
+        "aiTopics": true,
+        "guessing": true,
+        "pubQuiz": true,
+        "questions": true,
+      },
+      "name": "Anna Nowak",
+      "orders": [
+        {
+          "kind": "own",
+          "lineId": "line#1",
+          "name": "Schab",
+          "note": null,
+          "pieces": [
+            {
+              "deliveredBy": "organizer",
+              "piece": 1,
+            },
+            {
+              "deliveredBy": "you",
+              "piece": 2,
+            },
+          ],
+          "quantity": 2,
+        },
+        {
+          "kind": "table",
+          "lineId": "line#2",
+          "name": "Wino",
+          "note": null,
+          "pieces": [
+            {
+              "deliveredBy": "guest",
+              "piece": 1,
+            },
+            {
+              "deliveredBy": null,
+              "piece": 2,
+            },
+            {
+              "deliveredBy": null,
+              "piece": 3,
+            },
+          ],
+          "quantity": 3,
+        },
+      ],
+      "planVersion": "<version>",
+      "quiz": {
+        "answer": 1,
+        "closed": 1,
+        "phase": "question",
+        "points": 1,
+        "question": {
+          "correct": null,
+          "id": "question#1",
+          "number": 2,
+          "options": [
+            "6",
+            "8",
+          ],
+          "text": "Ile nóg ma pająk?",
+        },
+        "result": null,
+        "total": 2,
+      },
+      "rsvp": {
+        "attending": true,
+        "byOrganizer": false,
+        "deadline": "<iso>",
+        "dish": "Schab",
+        "open": true,
+        "options": [
+          {
+            "course": "main",
+            "name": "Pierogi",
+          },
+          {
+            "course": "main",
+            "name": "Schab",
+          },
+        ],
+      },
+      "seat": {
+        "room": "Sala Główna",
+        "seat": 1,
+        "seatCount": 6,
+        "shape": "round",
+        "table": "Stolik 1",
+        "tablemates": [
+          {
+            "name": "Bartek Kowalski",
+            "relation": "side",
+            "seat": 2,
+          },
+          {
+            "name": "Celina Wiśniewska",
+            "relation": null,
+            "seat": 3,
+          },
+        ],
+        "x": 0.2,
+        "y": 0.3,
+      },
+      "status": "seated",
+      "version": "<seating>.<hash>.1.150000.1.6",
+    },
+    "Filip Żak": {
+      "drawing": null,
+      "guess": {
+        "amountGrosze": null,
+        "intakeOpen": true,
+        "maxPlace": 6,
+        "predictedPlace": null,
+      },
+      "modules": {
+        "aiTopics": true,
+        "guessing": true,
+        "pubQuiz": true,
+        "questions": true,
+      },
+      "name": "Filip Żak",
+      "orders": [],
+      "planVersion": "<version>",
+      "quiz": {
+        "answer": null,
+        "closed": 1,
+        "phase": "question",
+        "points": 0,
+        "question": {
+          "correct": null,
+          "id": "question#1",
+          "number": 2,
+          "options": [
+            "6",
+            "8",
+          ],
+          "text": "Ile nóg ma pająk?",
+        },
+        "result": null,
+        "total": 2,
+      },
+      "rsvp": {
+        "attending": false,
+        "byOrganizer": true,
+        "deadline": "<iso>",
+        "dish": null,
+        "open": true,
+        "options": [
+          {
+            "course": "main",
+            "name": "Pierogi",
+          },
+          {
+            "course": "main",
+            "name": "Schab",
+          },
+        ],
+      },
+      "seat": null,
+      "status": "unseated",
+      "version": "<seating>.<hash>.1.n.n.6",
+    },
+  },
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > c. privacy: the event export (its restaurant embed and every service it composes) 1`] = `
+{
+  "export": {
+    "event": {
+      "archived": false,
+      "date": "2030-06-15",
+      "guestData": {
+        "deleteAfter": "2030-07-15",
+        "purgedAt": null,
+        "retentionDays": 30,
+      },
+      "name": "Kolacja Parytet",
+      "restaurant": "Restauracja Parytet",
+    },
+    "exportedAt": "<iso>",
+    "groups": [
+      [
+        "Anna Nowak",
+        "Bartek Kowalski",
+      ],
+    ],
+    "guesses": {
+      "correctAmountGrosze": 140000,
+      "intakeOpen": true,
+    },
+    "guests": [
+      {
+        "absent": false,
+        "dietNote": "Bez cebuli",
+        "diets": [
+          "vegetarian",
+        ],
+        "group": 1,
+        "guess": {
+          "amountGrosze": 150000,
+          "predictedPlace": 1,
+        },
+        "name": "Anna Nowak",
+        "rsvp": {
+          "answeredAt": "<ts>",
+          "attending": true,
+          "byOrganizer": false,
+          "dish": "Schab",
+        },
+        "seat": {
+          "room": "Sala Główna",
+          "seat": 1,
+          "table": "Stolik 1",
+        },
+      },
+      {
+        "absent": false,
+        "dietNote": null,
+        "diets": [
+          "gluten-free",
+          "nut-allergy",
+        ],
+        "group": 1,
+        "guess": {
+          "amountGrosze": 99900,
+          "predictedPlace": null,
+        },
+        "name": "Bartek Kowalski",
+        "rsvp": {
+          "answeredAt": "<ts>",
+          "attending": true,
+          "byOrganizer": false,
+          "dish": null,
+        },
+        "seat": {
+          "room": "Sala Główna",
+          "seat": 2,
+          "table": "Stolik 1",
+        },
+      },
+      {
+        "absent": false,
+        "dietNote": null,
+        "diets": [],
+        "group": null,
+        "guess": {
+          "amountGrosze": 123400,
+          "predictedPlace": 2,
+        },
+        "name": "Celina Wiśniewska",
+        "rsvp": {
+          "answeredAt": null,
+          "attending": null,
+          "byOrganizer": false,
+          "dish": null,
+        },
+        "seat": {
+          "room": "Sala Główna",
+          "seat": 3,
+          "table": "Stolik 1",
+        },
+      },
+      {
+        "absent": false,
+        "dietNote": null,
+        "diets": [],
+        "group": null,
+        "guess": null,
+        "name": "Darek Zieliński",
+        "rsvp": {
+          "answeredAt": null,
+          "attending": null,
+          "byOrganizer": false,
+          "dish": null,
+        },
+        "seat": {
+          "room": "Sala Główna",
+          "seat": 2,
+          "table": "Stolik 2",
+        },
+      },
+      {
+        "absent": false,
+        "dietNote": null,
+        "diets": [],
+        "group": null,
+        "guess": null,
+        "name": "Ewa Łukasik",
+        "rsvp": {
+          "answeredAt": null,
+          "attending": null,
+          "byOrganizer": false,
+          "dish": null,
+        },
+        "seat": {
+          "room": "Ogród",
+          "seat": 1,
+          "table": "Stolik 10",
+        },
+      },
+      {
+        "absent": true,
+        "dietNote": null,
+        "diets": [],
+        "group": null,
+        "guess": null,
+        "name": "Filip Żak",
+        "rsvp": {
+          "answeredAt": "<ts>",
+          "attending": false,
+          "byOrganizer": true,
+          "dish": null,
+        },
+        "seat": null,
+      },
+    ],
+    "orders": {
+      "billGrosze": 43200,
+      "dishesGrosze": 40400,
+      "drinks": [
+        {
+          "name": "Woda",
+          "quantity": 4,
+          "totalGrosze": 2800,
+          "unitPriceGrosze": 700,
+        },
+      ],
+      "drinksGrosze": 2800,
+      "lines": [
+        {
+          "course": "main",
+          "deliveredPieces": 2,
+          "name": "Schab",
+          "note": null,
+          "place": {
+            "guest": "Anna Nowak",
+          },
+          "quantity": 2,
+          "totalGrosze": 8400,
+          "unitPriceGrosze": 4200,
+        },
+        {
+          "course": "soup",
+          "deliveredPieces": 0,
+          "name": "Rosół",
+          "note": "Bez makaronu",
+          "place": {
+            "guest": "Bartek Kowalski",
+          },
+          "quantity": 1,
+          "totalGrosze": 1800,
+          "unitPriceGrosze": 1800,
+        },
+        {
+          "course": null,
+          "deliveredPieces": 1,
+          "name": "Wino",
+          "note": null,
+          "place": {
+            "table": "Stolik 1",
+          },
+          "quantity": 3,
+          "totalGrosze": 29700,
+          "unitPriceGrosze": 9900,
+        },
+        {
+          "course": null,
+          "deliveredPieces": 0,
+          "name": "Chleb",
+          "note": null,
+          "place": null,
+          "quantity": 1,
+          "totalGrosze": 500,
+          "unitPriceGrosze": 500,
+        },
+      ],
+    },
+    "quiz": {
+      "questions": [
+        {
+          "asked": true,
+          "closed": true,
+          "correct": 1,
+          "options": [
+            "Kraków",
+            "Warszawa",
+            "Gdańsk",
+          ],
+          "text": "Stolica Polski?",
+        },
+        {
+          "asked": true,
+          "closed": false,
+          "correct": 1,
+          "options": [
+            "6",
+            "8",
+          ],
+          "text": "Ile nóg ma pająk?",
+        },
+      ],
+      "standings": [
+        {
+          "name": "Anna Nowak",
+          "place": 1,
+          "points": 1,
+        },
+        {
+          "name": "Bartek Kowalski",
+          "place": 2,
+          "points": 0,
+        },
+      ],
+    },
+    "rsvp": {
+      "deadline": "<iso>",
+      "open": false,
+      "options": [
+        {
+          "course": "main",
+          "name": "Pierogi",
+        },
+        {
+          "course": "main",
+          "name": "Schab",
+        },
+      ],
+    },
+    "seating": {
+      "publishedAt": "<iso>",
+      "tables": [
+        {
+          "name": "Stolik 10",
+          "room": "Ogród",
+          "seatCount": 4,
+          "seats": [
+            {
+              "name": "Ewa Łukasik",
+              "seat": 1,
+            },
+          ],
+          "shape": "round",
+        },
+        {
+          "name": "Stolik 1",
+          "room": "Sala Główna",
+          "seatCount": 6,
+          "seats": [
+            {
+              "name": "Anna Nowak",
+              "seat": 1,
+            },
+            {
+              "name": "Bartek Kowalski",
+              "seat": 2,
+            },
+            {
+              "name": "Celina Wiśniewska",
+              "seat": 3,
+            },
+          ],
+          "shape": "round",
+        },
+        {
+          "name": "Stolik 2",
+          "room": "Sala Główna",
+          "seatCount": 4,
+          "seats": [
+            {
+              "name": "Darek Zieliński",
+              "seat": 2,
+            },
+          ],
+          "shape": "rectangular",
+        },
+      ],
+    },
+    "venue": {
+      "rooms": [
+        {
+          "name": "Sala Główna",
+          "tables": [
+            {
+              "name": "Stolik 1",
+              "seatCount": 6,
+              "shape": "round",
+            },
+            {
+              "name": "Stolik 2",
+              "seatCount": 4,
+              "shape": "rectangular",
+            },
+          ],
+        },
+        {
+          "name": "Ogród",
+          "tables": [
+            {
+              "name": "Stolik 10",
+              "seatCount": 4,
+              "shape": "round",
+            },
+          ],
+        },
+      ],
+    },
+    "version": 1,
+  },
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > c. privacy: the retention embed, the date predicates and the preview of a shorter term 1`] = `
+{
+  "dayEarlier": null,
+  "pastTheTerm": {
+    "deleteAfter": "2030-05-31",
+    "retentionDays": 30,
+  },
+  "previewOneDay": {
+    "days": 1,
+    "events": 1,
+    "guestRetentionDays": 30,
+    "latestEventDate": "2030-06-01",
+    "restaurantId": "restaurant#1",
+  },
+  "previewSameTerm": {
+    "days": 30,
+    "events": 0,
+    "guestRetentionDays": 30,
+    "latestEventDate": null,
+    "restaurantId": "restaurant#1",
+  },
+  "retention": {
+    "deleteAfter": "2030-07-15",
+    "eventDate": "2030-06-15",
+    "purgedAt": null,
+    "retentionDays": 30,
+  },
+  "rules": {
+    "deleteAfter": "2030-07-15",
+    "expiredNow": false,
+    "expiredOnTheLastDay": false,
+    "expiredTheDayAfter": true,
+  },
+  "sameDate": null,
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > d. per-event waiters: the list, the link (event with its restaurant embedded) and the session 1`] = `
+{
+  "issued": [
+    {
+      "code": "<code>",
+      "expiresAt": "<iso>",
+      "id": "waiter#1",
+      "name": "Kuba Kelner",
+      "path": "/kelner/<token>",
+    },
+    {
+      "code": "<code>",
+      "expiresAt": "<iso>",
+      "id": "waiter#2",
+      "name": "Ola Kelnerka",
+      "path": "/kelner/<token>",
+    },
+  ],
+  "link": {
+    "eventName": "Kolacja Parytet",
+    "name": "Kuba Kelner",
+  },
+  "list": {
+    "canAdd": true,
+    "eventId": "event#1",
+    "waiters": [
+      {
+        "createdAt": "<ts>",
+        "expiresAt": "<ts>",
+        "id": "waiter#1",
+        "name": "Kuba Kelner",
+        "status": "unused",
+      },
+      {
+        "createdAt": "<ts>",
+        "expiresAt": "<ts>",
+        "id": "waiter#2",
+        "name": "Ola Kelnerka",
+        "status": "redeemed",
+      },
+    ],
+  },
+  "session": {
+    "eventId": "event#1",
+    "expiresAt": "<iso>",
+    "name": "Ola Kelnerka",
+    "restaurantId": "restaurant#1",
+    "waiterId": "waiter#2",
+  },
+  "usedLink": null,
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > d. seating: the board, the latest snapshot and the published versions 1`] = `
+{
+  "board": {
+    "assignments": [
+      {
+        "guestId": "guest#1",
+        "pinned": true,
+        "seat": 1,
+        "tableId": "table#1",
+      },
+      {
+        "guestId": "guest#2",
+        "pinned": false,
+        "seat": 2,
+        "tableId": "table#1",
+      },
+      {
+        "guestId": "guest#3",
+        "pinned": false,
+        "seat": 3,
+        "tableId": "table#1",
+      },
+      {
+        "guestId": "guest#4",
+        "pinned": false,
+        "seat": 2,
+        "tableId": "table#2",
+      },
+      {
+        "guestId": "guest#5",
+        "pinned": false,
+        "seat": 1,
+        "tableId": "table#3",
+      },
+    ],
+    "guestList": {
+      "groups": [
+        {
+          "id": "group#1",
+          "memberIds": [
+            "guest#1",
+            "guest#2",
+          ],
+        },
+      ],
+      "guests": [
+        {
+          "dietNote": "Bez cebuli",
+          "diets": [
+            "vegetarian",
+          ],
+          "displayName": "Anna Nowak",
+          "groupId": "group#1",
+          "id": "guest#1",
+          "isAbsent": false,
+        },
+        {
+          "dietNote": null,
+          "diets": [
+            "gluten-free",
+            "nut-allergy",
+          ],
+          "displayName": "Bartek Kowalski",
+          "groupId": "group#1",
+          "id": "guest#2",
+          "isAbsent": false,
+        },
+        {
+          "dietNote": null,
+          "diets": [],
+          "displayName": "Celina Wiśniewska",
+          "groupId": null,
+          "id": "guest#3",
+          "isAbsent": false,
+        },
+        {
+          "dietNote": null,
+          "diets": [],
+          "displayName": "Darek Zieliński",
+          "groupId": null,
+          "id": "guest#4",
+          "isAbsent": false,
+        },
+        {
+          "dietNote": null,
+          "diets": [],
+          "displayName": "Ewa Łukasik",
+          "groupId": null,
+          "id": "guest#5",
+          "isAbsent": false,
+        },
+        {
+          "dietNote": null,
+          "diets": [],
+          "displayName": "Filip Żak",
+          "groupId": null,
+          "id": "guest#6",
+          "isAbsent": true,
+        },
+      ],
+    },
+    "previous": {
+      "publishedAt": "<iso>",
+      "snapshotId": "snapshot#1",
+    },
+    "published": {
+      "publishedAt": "<iso>",
+      "snapshotId": "snapshot#2",
+    },
+    "upToDate": true,
+    "venue": {
+      "chairPitch": 0.035,
+      "plan": {
+        "byteSize": 68,
+        "mimeType": "image/png",
+        "version": "<version>",
+      },
+      "rooms": [
+        {
+          "id": "room#1",
+          "name": "Sala Główna",
+          "outline": {
+            "height": 0.4,
+            "width": 0.5,
+            "x": 0.1,
+            "y": 0.1,
+          },
+        },
+        {
+          "id": "room#2",
+          "name": "Ogród",
+          "outline": null,
+        },
+      ],
+      "tables": [
+        {
+          "id": "table#1",
+          "name": "Stolik 1",
+          "roomId": "room#1",
+          "rotation": 0,
+          "seatCount": 6,
+          "shape": "round",
+          "x": 0.2,
+          "y": 0.3,
+        },
+        {
+          "id": "table#2",
+          "name": "Stolik 2",
+          "roomId": "room#1",
+          "rotation": 90,
+          "seatCount": 4,
+          "shape": "rectangular",
+          "x": 0.6,
+          "y": 0.3,
+        },
+        {
+          "id": "table#3",
+          "name": "Stolik 10",
+          "roomId": "room#2",
+          "rotation": 0,
+          "seatCount": 4,
+          "shape": "round",
+          "x": 0.5,
+          "y": 0.7,
+        },
+      ],
+    },
+  },
+  "latest": {
+    "chairPitch": 0.035,
+    "erasedSeats": 0,
+    "id": "snapshot#2",
+    "publishedAt": "<iso>",
+    "rooms": [
+      {
+        "height": 0.4,
+        "name": "Sala Główna",
+        "width": 0.5,
+        "x": 0.1,
+        "y": 0.1,
+      },
+    ],
+    "seats": [
+      {
+        "guestId": "guest#1",
+        "guestName": "Anna Nowak",
+        "seat": 1,
+        "snapshotTableId": "snapshottable#1",
+      },
+      {
+        "guestId": "guest#2",
+        "guestName": "Bartek Kowalski",
+        "seat": 2,
+        "snapshotTableId": "snapshottable#1",
+      },
+      {
+        "guestId": "guest#3",
+        "guestName": "Celina Wiśniewska",
+        "seat": 3,
+        "snapshotTableId": "snapshottable#1",
+      },
+      {
+        "guestId": "guest#5",
+        "guestName": "Ewa Łukasik",
+        "seat": 1,
+        "snapshotTableId": "snapshottable#2",
+      },
+      {
+        "guestId": "guest#4",
+        "guestName": "Darek Zieliński",
+        "seat": 2,
+        "snapshotTableId": "snapshottable#3",
+      },
+    ],
+    "tables": [
+      {
+        "name": "Stolik 1",
+        "roomName": "Sala Główna",
+        "rotation": 0,
+        "seatCount": 6,
+        "shape": "round",
+        "snapshotTableId": "snapshottable#1",
+        "tableId": "table#1",
+        "x": 0.2,
+        "y": 0.3,
+      },
+      {
+        "name": "Stolik 10",
+        "roomName": "Ogród",
+        "rotation": 0,
+        "seatCount": 4,
+        "shape": "round",
+        "snapshotTableId": "snapshottable#2",
+        "tableId": "table#3",
+        "x": 0.5,
+        "y": 0.7,
+      },
+      {
+        "name": "Stolik 2",
+        "roomName": "Sala Główna",
+        "rotation": 90,
+        "seatCount": 4,
+        "shape": "rectangular",
+        "snapshotTableId": "snapshottable#3",
+        "tableId": "table#2",
+        "x": 0.6,
+        "y": 0.3,
+      },
+    ],
+  },
+  "neighbours": {
+    "pairs": [
+      [
+        "guest#1",
+        "guest#2",
+      ],
+      [
+        "guest#2",
+        "guest#3",
+      ],
+    ],
+    "snapshotCount": 2,
+  },
+  "published": {
+    "erasedSeats": 0,
+    "planVersion": "<version>",
+    "snapshotId": "snapshot#2",
+    "version": "snapshot#2.<version>",
+  },
+  "tv": {
+    "chairPitch": 0.035,
+    "planVersion": "<version>",
+    "publishedAt": "<iso>",
+    "rooms": [
+      {
+        "height": 0.4,
+        "name": "Sala Główna",
+        "width": 0.5,
+        "x": 0.1,
+        "y": 0.1,
+      },
+    ],
+    "tables": [
+      {
+        "name": "Stolik 1",
+        "room": "Sala Główna",
+        "rotation": 0,
+        "seatCount": 6,
+        "seats": [
+          {
+            "name": "Anna Nowak",
+            "seat": 1,
+          },
+          {
+            "name": "Bartek Kowalski",
+            "seat": 2,
+          },
+          {
+            "name": "Celina Wiśniewska",
+            "seat": 3,
+          },
+        ],
+        "shape": "round",
+        "x": 0.2,
+        "y": 0.3,
+      },
+      {
+        "name": "Stolik 2",
+        "room": "Sala Główna",
+        "rotation": 90,
+        "seatCount": 4,
+        "seats": [
+          {
+            "name": "Darek Zieliński",
+            "seat": 2,
+          },
+        ],
+        "shape": "rectangular",
+        "x": 0.6,
+        "y": 0.3,
+      },
+      {
+        "name": "Stolik 10",
+        "room": "Ogród",
+        "rotation": 0,
+        "seatCount": 4,
+        "seats": [
+          {
+            "name": "Ewa Łukasik",
+            "seat": 1,
+          },
+        ],
+        "shape": "round",
+        "x": 0.5,
+        "y": 0.7,
+      },
+    ],
+    "version": "snapshot#2.<version>",
+  },
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > d. seating: the neighbour history pages past max_rows (7 snapshots × 150 seats) 1`] = `
+{
+  "pairCount": 185,
+  "pairs": [
+    "Gość 001 | Gość 002",
+    "Gość 001 | Gość 030",
+    "Gość 001 | Gość 150",
+    "Gość 002 | Gość 003",
+    "Gość 003 | Gość 004",
+    "Gość 004 | Gość 005",
+    "Gość 005 | Gość 006",
+    "Gość 006 | Gość 007",
+    "Gość 007 | Gość 008",
+    "Gość 008 | Gość 009",
+    "Gość 009 | Gość 010",
+    "Gość 010 | Gość 011",
+    "Gość 011 | Gość 012",
+    "Gość 012 | Gość 013",
+    "Gość 013 | Gość 014",
+    "Gość 014 | Gość 015",
+    "Gość 015 | Gość 016",
+    "Gość 016 | Gość 017",
+    "Gość 017 | Gość 018",
+    "Gość 018 | Gość 019",
+    "Gość 019 | Gość 020",
+    "Gość 020 | Gość 021",
+    "Gość 021 | Gość 022",
+    "Gość 022 | Gość 023",
+    "Gość 023 | Gość 024",
+    "Gość 024 | Gość 025",
+    "Gość 024 | Gość 145",
+    "Gość 025 | Gość 026",
+    "Gość 025 | Gość 054",
+    "Gość 025 | Gość 146",
+    "Gość 026 | Gość 027",
+    "Gość 026 | Gość 055",
+    "Gość 026 | Gość 147",
+    "Gość 027 | Gość 028",
+    "Gość 027 | Gość 056",
+    "Gość 027 | Gość 148",
+    "Gość 028 | Gość 029",
+    "Gość 028 | Gość 057",
+    "Gość 028 | Gość 149",
+    "Gość 029 | Gość 030",
+    "Gość 029 | Gość 058",
+    "Gość 029 | Gość 150",
+    "Gość 030 | Gość 031",
+    "Gość 030 | Gość 059",
+    "Gość 031 | Gość 032",
+    "Gość 031 | Gość 060",
+    "Gość 032 | Gość 033",
+    "Gość 033 | Gość 034",
+    "Gość 034 | Gość 035",
+    "Gość 035 | Gość 036",
+    "Gość 036 | Gość 037",
+    "Gość 037 | Gość 038",
+    "Gość 038 | Gość 039",
+    "Gość 039 | Gość 040",
+    "Gość 040 | Gość 041",
+    "Gość 041 | Gość 042",
+    "Gość 042 | Gość 043",
+    "Gość 043 | Gość 044",
+    "Gość 044 | Gość 045",
+    "Gość 045 | Gość 046",
+    "Gość 046 | Gość 047",
+    "Gość 047 | Gość 048",
+    "Gość 048 | Gość 049",
+    "Gość 049 | Gość 050",
+    "Gość 050 | Gość 051",
+    "Gość 051 | Gość 052",
+    "Gość 052 | Gość 053",
+    "Gość 053 | Gość 054",
+    "Gość 054 | Gość 055",
+    "Gość 055 | Gość 056",
+    "Gość 055 | Gość 084",
+    "Gość 056 | Gość 057",
+    "Gość 056 | Gość 085",
+    "Gość 057 | Gość 058",
+    "Gość 057 | Gość 086",
+    "Gość 058 | Gość 059",
+    "Gość 058 | Gość 087",
+    "Gość 059 | Gość 060",
+    "Gość 059 | Gość 088",
+    "Gość 060 | Gość 061",
+    "Gość 060 | Gość 089",
+    "Gość 061 | Gość 062",
+    "Gość 061 | Gość 090",
+    "Gość 062 | Gość 063",
+    "Gość 063 | Gość 064",
+    "Gość 064 | Gość 065",
+    "Gość 065 | Gość 066",
+    "Gość 066 | Gość 067",
+    "Gość 067 | Gość 068",
+    "Gość 068 | Gość 069",
+    "Gość 069 | Gość 070",
+    "Gość 070 | Gość 071",
+    "Gość 071 | Gość 072",
+    "Gość 072 | Gość 073",
+    "Gość 073 | Gość 074",
+    "Gość 074 | Gość 075",
+    "Gość 075 | Gość 076",
+    "Gość 076 | Gość 077",
+    "Gość 077 | Gość 078",
+    "Gość 078 | Gość 079",
+    "Gość 079 | Gość 080",
+    "Gość 080 | Gość 081",
+    "Gość 081 | Gość 082",
+    "Gość 082 | Gość 083",
+    "Gość 083 | Gość 084",
+    "Gość 084 | Gość 085",
+    "Gość 085 | Gość 086",
+    "Gość 085 | Gość 114",
+    "Gość 086 | Gość 087",
+    "Gość 086 | Gość 115",
+    "Gość 087 | Gość 088",
+    "Gość 087 | Gość 116",
+    "Gość 088 | Gość 089",
+    "Gość 088 | Gość 117",
+    "Gość 089 | Gość 090",
+    "Gość 089 | Gość 118",
+    "Gość 090 | Gość 091",
+    "Gość 090 | Gość 119",
+    "Gość 091 | Gość 092",
+    "Gość 091 | Gość 120",
+    "Gość 092 | Gość 093",
+    "Gość 093 | Gość 094",
+    "Gość 094 | Gość 095",
+    "Gość 095 | Gość 096",
+    "Gość 096 | Gość 097",
+    "Gość 097 | Gość 098",
+    "Gość 098 | Gość 099",
+    "Gość 099 | Gość 100",
+    "Gość 100 | Gość 101",
+    "Gość 101 | Gość 102",
+    "Gość 102 | Gość 103",
+    "Gość 103 | Gość 104",
+    "Gość 104 | Gość 105",
+    "Gość 105 | Gość 106",
+    "Gość 106 | Gość 107",
+    "Gość 107 | Gość 108",
+    "Gość 108 | Gość 109",
+    "Gość 109 | Gość 110",
+    "Gość 110 | Gość 111",
+    "Gość 111 | Gość 112",
+    "Gość 112 | Gość 113",
+    "Gość 113 | Gość 114",
+    "Gość 114 | Gość 115",
+    "Gość 115 | Gość 116",
+    "Gość 115 | Gość 144",
+    "Gość 116 | Gość 117",
+    "Gość 116 | Gość 145",
+    "Gość 117 | Gość 118",
+    "Gość 117 | Gość 146",
+    "Gość 118 | Gość 119",
+    "Gość 118 | Gość 147",
+    "Gość 119 | Gość 120",
+    "Gość 119 | Gość 148",
+    "Gość 120 | Gość 121",
+    "Gość 120 | Gość 149",
+    "Gość 121 | Gość 122",
+    "Gość 121 | Gość 150",
+    "Gość 122 | Gość 123",
+    "Gość 123 | Gość 124",
+    "Gość 124 | Gość 125",
+    "Gość 125 | Gość 126",
+    "Gość 126 | Gość 127",
+    "Gość 127 | Gość 128",
+    "Gość 128 | Gość 129",
+    "Gość 129 | Gość 130",
+    "Gość 130 | Gość 131",
+    "Gość 131 | Gość 132",
+    "Gość 132 | Gość 133",
+    "Gość 133 | Gość 134",
+    "Gość 134 | Gość 135",
+    "Gość 135 | Gość 136",
+    "Gość 136 | Gość 137",
+    "Gość 137 | Gość 138",
+    "Gość 138 | Gość 139",
+    "Gość 139 | Gość 140",
+    "Gość 140 | Gość 141",
+    "Gość 141 | Gość 142",
+    "Gość 142 | Gość 143",
+    "Gość 143 | Gość 144",
+    "Gość 144 | Gość 145",
+    "Gość 145 | Gość 146",
+    "Gość 146 | Gość 147",
+    "Gość 147 | Gość 148",
+    "Gość 148 | Gość 149",
+    "Gość 149 | Gość 150",
+  ],
+  "snapshotCount": 7,
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > e. orders: the lines with their pieces embedded (one-to-many), the board and the restaurant's view 1`] = `
+{
+  "board": {
+    "diets": {
+      "counts": [
+        {
+          "count": 1,
+          "tag": "vegetarian",
+        },
+        {
+          "count": 1,
+          "tag": "gluten-free",
+        },
+        {
+          "count": 1,
+          "tag": "nut-allergy",
+        },
+      ],
+      "guests": 2,
+      "tables": [
+        {
+          "name": "Stolik 1",
+          "room": "Sala Główna",
+          "seats": [
+            {
+              "diets": [
+                "vegetarian",
+              ],
+              "guestName": "Anna Nowak",
+              "note": "Bez cebuli",
+              "seat": 1,
+            },
+            {
+              "diets": [
+                "gluten-free",
+                "nut-allergy",
+              ],
+              "guestName": "Bartek Kowalski",
+              "note": null,
+              "seat": 2,
+            },
+          ],
+        },
+      ],
+      "unplaced": [],
+    },
+    "drinkTotals": {
+      "lines": 1,
+      "quantity": 4,
+      "totalGrosze": 2800,
+    },
+    "drinks": [
+      {
+        "id": "drink#1",
+        "name": "Woda",
+        "quantity": 4,
+        "unitPriceGrosze": 700,
+      },
+    ],
+    "guests": [
+      {
+        "displayName": "Anna Nowak",
+        "id": "guest#1",
+        "isAbsent": false,
+        "seat": {
+          "seat": 1,
+          "table": "Stolik 1",
+        },
+      },
+      {
+        "displayName": "Bartek Kowalski",
+        "id": "guest#2",
+        "isAbsent": false,
+        "seat": {
+          "seat": 2,
+          "table": "Stolik 1",
+        },
+      },
+      {
+        "displayName": "Celina Wiśniewska",
+        "id": "guest#3",
+        "isAbsent": false,
+        "seat": {
+          "seat": 3,
+          "table": "Stolik 1",
+        },
+      },
+      {
+        "displayName": "Darek Zieliński",
+        "id": "guest#4",
+        "isAbsent": false,
+        "seat": {
+          "seat": 2,
+          "table": "Stolik 2",
+        },
+      },
+      {
+        "displayName": "Ewa Łukasik",
+        "id": "guest#5",
+        "isAbsent": false,
+        "seat": {
+          "seat": 1,
+          "table": "Stolik 10",
+        },
+      },
+      {
+        "displayName": "Filip Żak",
+        "id": "guest#6",
+        "isAbsent": true,
+        "seat": null,
+      },
+    ],
+    "items": [
+      {
+        "course": "main",
+        "delivered": true,
+        "deliveredPieces": [
+          1,
+          2,
+        ],
+        "guestId": "guest#1",
+        "id": "item#1",
+        "marks": [
+          {
+            "by": "organizer",
+            "guestId": null,
+            "piece": 1,
+          },
+          {
+            "by": "guest",
+            "guestId": "guest#1",
+            "piece": 2,
+          },
+        ],
+        "name": "Schab",
+        "note": null,
+        "quantity": 2,
+        "tableId": null,
+        "unitPriceGrosze": 4200,
+      },
+      {
+        "course": "soup",
+        "delivered": false,
+        "deliveredPieces": [],
+        "guestId": "guest#2",
+        "id": "item#2",
+        "marks": [],
+        "name": "Rosół",
+        "note": "Bez makaronu",
+        "quantity": 1,
+        "tableId": null,
+        "unitPriceGrosze": 1800,
+      },
+      {
+        "course": null,
+        "delivered": false,
+        "deliveredPieces": [
+          1,
+        ],
+        "guestId": null,
+        "id": "item#3",
+        "marks": [
+          {
+            "by": "guest",
+            "guestId": "guest#2",
+            "piece": 1,
+          },
+        ],
+        "name": "Wino",
+        "note": null,
+        "quantity": 3,
+        "tableId": "table#1",
+        "unitPriceGrosze": 9900,
+      },
+      {
+        "course": null,
+        "delivered": false,
+        "deliveredPieces": [],
+        "guestId": null,
+        "id": "item#4",
+        "marks": [],
+        "name": "Chleb",
+        "note": null,
+        "quantity": 1,
+        "tableId": null,
+        "unitPriceGrosze": 500,
+      },
+    ],
+    "menu": {
+      "active": true,
+      "items": [
+        {
+          "course": "soup",
+          "name": "Rosół",
+          "priceGrosze": 1800,
+        },
+        {
+          "course": "main",
+          "name": "Pierogi",
+          "priceGrosze": 3500,
+        },
+        {
+          "course": "main",
+          "name": "Schab",
+          "priceGrosze": 4200,
+        },
+        {
+          "course": "dessert",
+          "name": "Sernik",
+          "priceGrosze": 1900,
+        },
+      ],
+    },
+    "placement": {
+      "tables": [
+        {
+          "name": "Stolik 1",
+          "room": "Sala Główna",
+          "seats": [
+            {
+              "guestName": "Anna Nowak",
+              "items": [
+                {
+                  "course": "main",
+                  "delivered": true,
+                  "deliveredPieces": [
+                    1,
+                    2,
+                  ],
+                  "guestId": "guest#1",
+                  "id": "item#1",
+                  "marks": [
+                    {
+                      "by": "organizer",
+                      "guestId": null,
+                      "piece": 1,
+                    },
+                    {
+                      "by": "guest",
+                      "guestId": "guest#1",
+                      "piece": 2,
+                    },
+                  ],
+                  "name": "Schab",
+                  "note": null,
+                  "quantity": 2,
+                  "tableId": null,
+                  "unitPriceGrosze": 4200,
+                },
+              ],
+              "seat": 1,
+            },
+            {
+              "guestName": "Bartek Kowalski",
+              "items": [
+                {
+                  "course": "soup",
+                  "delivered": false,
+                  "deliveredPieces": [],
+                  "guestId": "guest#2",
+                  "id": "item#2",
+                  "marks": [],
+                  "name": "Rosół",
+                  "note": "Bez makaronu",
+                  "quantity": 1,
+                  "tableId": null,
+                  "unitPriceGrosze": 1800,
+                },
+              ],
+              "seat": 2,
+            },
+          ],
+          "tableItems": [
+            {
+              "course": null,
+              "delivered": false,
+              "deliveredPieces": [
+                1,
+              ],
+              "guestId": null,
+              "id": "item#3",
+              "marks": [
+                {
+                  "by": "guest",
+                  "guestId": "guest#2",
+                  "piece": 1,
+                },
+              ],
+              "name": "Wino",
+              "note": null,
+              "quantity": 3,
+              "tableId": "table#1",
+              "unitPriceGrosze": 9900,
+            },
+          ],
+        },
+      ],
+      "unassigned": [
+        {
+          "course": null,
+          "delivered": false,
+          "deliveredPieces": [],
+          "guestId": null,
+          "id": "item#4",
+          "marks": [],
+          "name": "Chleb",
+          "note": null,
+          "quantity": 1,
+          "tableId": null,
+          "unitPriceGrosze": 500,
+        },
+      ],
+      "unplaced": [],
+    },
+    "prep": [
+      {
+        "course": "soup",
+        "name": "Rosół",
+        "notes": [
+          {
+            "note": "Bez makaronu",
+            "quantity": 1,
+          },
+        ],
+        "quantity": 1,
+        "toServe": 1,
+        "totalGrosze": 1800,
+      },
+      {
+        "course": "main",
+        "name": "Schab",
+        "notes": [],
+        "quantity": 2,
+        "toServe": 0,
+        "totalGrosze": 8400,
+      },
+      {
+        "course": null,
+        "name": "Chleb",
+        "notes": [],
+        "quantity": 1,
+        "toServe": 1,
+        "totalGrosze": 500,
+      },
+      {
+        "course": null,
+        "name": "Wino",
+        "notes": [],
+        "quantity": 3,
+        "toServe": 2,
+        "totalGrosze": 29700,
+      },
+    ],
+    "published": true,
+    "seating": {
+      "chairPitch": 0.035,
+      "planVersion": "<version>",
+      "publishedAt": "<iso>",
+      "rooms": [
+        {
+          "height": 0.4,
+          "name": "Sala Główna",
+          "width": 0.5,
+          "x": 0.1,
+          "y": 0.1,
+        },
+      ],
+      "tables": [
+        {
+          "name": "Stolik 1",
+          "room": "Sala Główna",
+          "rotation": 0,
+          "seatCount": 6,
+          "seats": [
+            {
+              "name": "Anna Nowak",
+              "seat": 1,
+            },
+            {
+              "name": "Bartek Kowalski",
+              "seat": 2,
+            },
+            {
+              "name": "Celina Wiśniewska",
+              "seat": 3,
+            },
+          ],
+          "shape": "round",
+          "x": 0.2,
+          "y": 0.3,
+        },
+        {
+          "name": "Stolik 2",
+          "room": "Sala Główna",
+          "rotation": 90,
+          "seatCount": 4,
+          "seats": [
+            {
+              "name": "Darek Zieliński",
+              "seat": 2,
+            },
+          ],
+          "shape": "rectangular",
+          "x": 0.6,
+          "y": 0.3,
+        },
+        {
+          "name": "Stolik 10",
+          "room": "Ogród",
+          "rotation": 0,
+          "seatCount": 4,
+          "seats": [
+            {
+              "name": "Ewa Łukasik",
+              "seat": 1,
+            },
+          ],
+          "shape": "round",
+          "x": 0.5,
+          "y": 0.7,
+        },
+      ],
+      "version": "snapshot#1.<version>",
+    },
+    "tables": [
+      {
+        "id": "table#1",
+        "name": "Stolik 1",
+        "published": true,
+        "room": "Sala Główna",
+      },
+      {
+        "id": "table#2",
+        "name": "Stolik 2",
+        "published": true,
+        "room": "Sala Główna",
+      },
+      {
+        "id": "table#3",
+        "name": "Stolik 10",
+        "published": true,
+        "room": "Ogród",
+      },
+    ],
+    "totals": {
+      "deliveredQuantity": 3,
+      "lines": 4,
+      "quantity": 7,
+      "totalGrosze": 40400,
+    },
+  },
+  "items": [
+    {
+      "course": "main",
+      "delivered": true,
+      "deliveredPieces": [
+        1,
+        2,
+      ],
+      "guestId": "guest#1",
+      "id": "item#1",
+      "marks": [
+        {
+          "by": "organizer",
+          "guestId": null,
+          "piece": 1,
+        },
+        {
+          "by": "guest",
+          "guestId": "guest#1",
+          "piece": 2,
+        },
+      ],
+      "name": "Schab",
+      "note": null,
+      "quantity": 2,
+      "tableId": null,
+      "unitPriceGrosze": 4200,
+    },
+    {
+      "course": "soup",
+      "delivered": false,
+      "deliveredPieces": [],
+      "guestId": "guest#2",
+      "id": "item#2",
+      "marks": [],
+      "name": "Rosół",
+      "note": "Bez makaronu",
+      "quantity": 1,
+      "tableId": null,
+      "unitPriceGrosze": 1800,
+    },
+    {
+      "course": null,
+      "delivered": false,
+      "deliveredPieces": [
+        1,
+      ],
+      "guestId": null,
+      "id": "item#3",
+      "marks": [
+        {
+          "by": "guest",
+          "guestId": "guest#2",
+          "piece": 1,
+        },
+      ],
+      "name": "Wino",
+      "note": null,
+      "quantity": 3,
+      "tableId": "table#1",
+      "unitPriceGrosze": 9900,
+    },
+    {
+      "course": null,
+      "delivered": false,
+      "deliveredPieces": [],
+      "guestId": null,
+      "id": "item#4",
+      "marks": [],
+      "name": "Chleb",
+      "note": null,
+      "quantity": 1,
+      "tableId": null,
+      "unitPriceGrosze": 500,
+    },
+  ],
+  "restaurantView": {
+    "diets": {
+      "counts": [
+        {
+          "count": 1,
+          "tag": "vegetarian",
+        },
+        {
+          "count": 1,
+          "tag": "gluten-free",
+        },
+        {
+          "count": 1,
+          "tag": "nut-allergy",
+        },
+      ],
+      "guests": 2,
+      "tables": [
+        {
+          "name": "Stolik 1",
+          "room": "Sala Główna",
+          "seats": [
+            {
+              "diets": [
+                "vegetarian",
+              ],
+              "guestName": "Anna Nowak",
+              "note": "Bez cebuli",
+              "seat": 1,
+            },
+            {
+              "diets": [
+                "gluten-free",
+                "nut-allergy",
+              ],
+              "guestName": "Bartek Kowalski",
+              "note": null,
+              "seat": 2,
+            },
+          ],
+        },
+      ],
+      "unplaced": [],
+    },
+    "placement": {
+      "tables": [
+        {
+          "name": "Stolik 1",
+          "room": "Sala Główna",
+          "seats": [
+            {
+              "guestName": "Anna Nowak",
+              "items": [
+                {
+                  "delivered": true,
+                  "deliveredPieces": [
+                    1,
+                    2,
+                  ],
+                  "name": "Schab",
+                  "note": null,
+                  "quantity": 2,
+                },
+              ],
+              "seat": 1,
+            },
+            {
+              "guestName": "Bartek Kowalski",
+              "items": [
+                {
+                  "delivered": false,
+                  "deliveredPieces": [],
+                  "name": "Rosół",
+                  "note": "Bez makaronu",
+                  "quantity": 1,
+                },
+              ],
+              "seat": 2,
+            },
+          ],
+          "tableItems": [
+            {
+              "delivered": false,
+              "deliveredPieces": [
+                1,
+              ],
+              "name": "Wino",
+              "note": null,
+              "quantity": 3,
+            },
+          ],
+        },
+      ],
+      "unassigned": [
+        {
+          "delivered": false,
+          "deliveredPieces": [],
+          "name": "Chleb",
+          "note": null,
+          "quantity": 1,
+        },
+      ],
+      "unplaced": [],
+    },
+    "prep": [
+      {
+        "course": "soup",
+        "name": "Rosół",
+        "notes": [
+          {
+            "note": "Bez makaronu",
+            "quantity": 1,
+          },
+        ],
+        "quantity": 1,
+        "toServe": 1,
+      },
+      {
+        "course": "main",
+        "name": "Schab",
+        "notes": [],
+        "quantity": 2,
+        "toServe": 0,
+      },
+      {
+        "course": null,
+        "name": "Chleb",
+        "notes": [],
+        "quantity": 1,
+        "toServe": 1,
+      },
+      {
+        "course": null,
+        "name": "Wino",
+        "notes": [],
+        "quantity": 3,
+        "toServe": 2,
+      },
+    ],
+    "rsvp": {
+      "coming": 2,
+      "dishes": [
+        {
+          "count": 1,
+          "course": "main",
+          "name": "Schab",
+        },
+      ],
+      "noDish": 1,
+    },
+    "seating": {
+      "chairPitch": 0.035,
+      "planVersion": "<version>",
+      "publishedAt": "<iso>",
+      "rooms": [
+        {
+          "height": 0.4,
+          "name": "Sala Główna",
+          "width": 0.5,
+          "x": 0.1,
+          "y": 0.1,
+        },
+      ],
+      "tables": [
+        {
+          "name": "Stolik 1",
+          "room": "Sala Główna",
+          "rotation": 0,
+          "seatCount": 6,
+          "seats": [
+            {
+              "name": "Anna Nowak",
+              "seat": 1,
+            },
+            {
+              "name": "Bartek Kowalski",
+              "seat": 2,
+            },
+            {
+              "name": "Celina Wiśniewska",
+              "seat": 3,
+            },
+          ],
+          "shape": "round",
+          "x": 0.2,
+          "y": 0.3,
+        },
+        {
+          "name": "Stolik 2",
+          "room": "Sala Główna",
+          "rotation": 90,
+          "seatCount": 4,
+          "seats": [
+            {
+              "name": "Darek Zieliński",
+              "seat": 2,
+            },
+          ],
+          "shape": "rectangular",
+          "x": 0.6,
+          "y": 0.3,
+        },
+        {
+          "name": "Stolik 10",
+          "room": "Ogród",
+          "rotation": 0,
+          "seatCount": 4,
+          "seats": [
+            {
+              "name": "Ewa Łukasik",
+              "seat": 1,
+            },
+          ],
+          "shape": "round",
+          "x": 0.5,
+          "y": 0.7,
+        },
+      ],
+      "version": "snapshot#1.<version>",
+    },
+    "totals": {
+      "quantity": 7,
+      "toServe": 4,
+    },
+    "version": "<fingerprint>",
+  },
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > f. AI topics: the bigint token sums and the cost estimate stay numbers 1`] = `
+{
+  "attempts": [
+    {
+      "status": "generated",
+      "topic": {
+        "category": "generyczne",
+        "text": "Najlepsza kolacja w twoim życiu?",
+      },
+    },
+    {
+      "status": "generated",
+      "topic": {
+        "category": "generyczne",
+        "text": "Najlepsza kolacja w twoim życiu?",
+      },
+    },
+    {
+      "status": "generated",
+      "topic": {
+        "category": "generyczne",
+        "text": "Najlepsza kolacja w twoim życiu?",
+      },
+    },
+    {
+      "status": "generated",
+      "topic": {
+        "category": "generyczne",
+        "text": "Najlepsza kolacja w twoim życiu?",
+      },
+    },
+    {
+      "kind": "refusal",
+      "status": "failed",
+    },
+  ],
+  "guestQuota": {
+    "eventExhausted": false,
+    "limit": 25,
+    "remaining": 24,
+    "used": 1,
+  },
+  "usage": {
+    "costNanoUsd": 300001450000,
+    "failed": 1,
+    "guestLimit": 25,
+    "inputTokens": 3000000250,
+    "lastFailureHint": "AI odmówiło odpowiedzi.",
+    "limit": 1000,
+    "outputTokens": 570,
+    "used": 4,
+  },
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > f. guesses: the board and the guest's own guess (the guest row with the event and the guess embedded) 1`] = `
+{
+  "anna": {
+    "amountGrosze": 150000,
+    "intakeOpen": true,
+    "maxPlace": 6,
+    "predictedPlace": 1,
+  },
+  "bartek": {
+    "amountGrosze": 99900,
+    "intakeOpen": true,
+    "maxPlace": 6,
+    "predictedPlace": null,
+  },
+  "board": {
+    "correctAmountGrosze": 140000,
+    "guests": [
+      {
+        "amountGrosze": 150000,
+        "displayName": "Anna Nowak",
+        "enteredBy": "guest",
+        "id": "guest#1",
+        "isAbsent": false,
+        "predictedPlace": 1,
+      },
+      {
+        "amountGrosze": 99900,
+        "displayName": "Bartek Kowalski",
+        "enteredBy": "guest",
+        "id": "guest#2",
+        "isAbsent": false,
+        "predictedPlace": null,
+      },
+      {
+        "amountGrosze": 123400,
+        "displayName": "Celina Wiśniewska",
+        "enteredBy": "organizer",
+        "id": "guest#3",
+        "isAbsent": false,
+        "predictedPlace": 2,
+      },
+      {
+        "amountGrosze": null,
+        "displayName": "Darek Zieliński",
+        "enteredBy": null,
+        "id": "guest#4",
+        "isAbsent": false,
+        "predictedPlace": null,
+      },
+      {
+        "amountGrosze": null,
+        "displayName": "Ewa Łukasik",
+        "enteredBy": null,
+        "id": "guest#5",
+        "isAbsent": false,
+        "predictedPlace": null,
+      },
+      {
+        "amountGrosze": null,
+        "displayName": "Filip Żak",
+        "enteredBy": null,
+        "id": "guest#6",
+        "isAbsent": true,
+        "predictedPlace": null,
+      },
+    ],
+    "intakeOpen": true,
+    "missing": [
+      {
+        "displayName": "Darek Zieliński",
+        "id": "guest#4",
+        "isAbsent": false,
+      },
+      {
+        "displayName": "Ewa Łukasik",
+        "id": "guest#5",
+        "isAbsent": false,
+      },
+      {
+        "displayName": "Filip Żak",
+        "id": "guest#6",
+        "isAbsent": true,
+      },
+    ],
+    "ranking": {
+      "correctAmountGrosze": 140000,
+      "entries": [
+        {
+          "amountGrosze": 150000,
+          "differenceGrosze": 10000,
+          "displayName": "Anna Nowak",
+          "distanceGrosze": 10000,
+          "guestId": "guest#1",
+          "isAbsent": false,
+          "place": 1,
+          "placeHit": true,
+          "predictedPlace": 1,
+          "tied": false,
+        },
+        {
+          "amountGrosze": 123400,
+          "differenceGrosze": -16600,
+          "displayName": "Celina Wiśniewska",
+          "distanceGrosze": 16600,
+          "guestId": "guest#3",
+          "isAbsent": false,
+          "place": 2,
+          "placeHit": true,
+          "predictedPlace": 2,
+          "tied": false,
+        },
+        {
+          "amountGrosze": 99900,
+          "differenceGrosze": -40100,
+          "displayName": "Bartek Kowalski",
+          "distanceGrosze": 40100,
+          "guestId": "guest#2",
+          "isAbsent": false,
+          "place": 3,
+          "placeHit": false,
+          "predictedPlace": null,
+          "tied": false,
+        },
+      ],
+    },
+  },
+  "darek": {
+    "amountGrosze": null,
+    "intakeOpen": true,
+    "maxPlace": 6,
+    "predictedPlace": null,
+  },
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > f. questions: the ignoreDuplicates inserts return only the new rows 1`] = `
+{
+  "firstPaste": {
+    "added": [
+      {
+        "category": "generyczne",
+        "id": "question#1",
+        "text": "Parytet: co jadłeś na śniadanie?",
+      },
+      {
+        "category": "generyczne",
+        "id": "question#2",
+        "text": "Parytet: ulubiony film?",
+      },
+    ],
+    "duplicates": [],
+    "status": "added",
+  },
+  "listed": {
+    "count": 93,
+    "own": [
+      {
+        "category": "generyczne",
+        "id": "question#1",
+        "text": "Parytet: co jadłeś na śniadanie?",
+      },
+      {
+        "category": "generyczne",
+        "id": "question#2",
+        "text": "Parytet: ulubiony film?",
+      },
+      {
+        "category": "refleksyjne",
+        "id": "question#3",
+        "text": "Parytet: najlepsza podróż?",
+      },
+    ],
+    "starterMissing": 0,
+  },
+  "reloadAfterDelete": {
+    "added": 1,
+  },
+  "reloadAgain": {
+    "added": 0,
+  },
+  "secondPaste": {
+    "added": [
+      {
+        "category": "refleksyjne",
+        "id": "question#3",
+        "text": "Parytet: najlepsza podróż?",
+      },
+    ],
+    "duplicates": [
+      "PARYTET: ULUBIONY FILM?",
+    ],
+    "status": "added",
+  },
+}
+`;
+
+exports[`parity golden snapshots (own-postgres) > f. the pub quiz: the client's board and a guest's own state 1`] = `
+{
+  "anna": {
+    "answer": 1,
+    "closed": 1,
+    "phase": "question",
+    "points": 1,
+    "question": {
+      "correct": null,
+      "id": "question#1",
+      "number": 2,
+      "options": [
+        "6",
+        "8",
+      ],
+      "text": "Ile nóg ma pająk?",
+    },
+    "result": null,
+    "total": 2,
+  },
+  "board": {
+    "closed": 1,
+    "guestCount": 6,
+    "maxQuestions": 50,
+    "questions": [
+      {
+        "answers": 2,
+        "askedAt": "<ts>",
+        "closedAt": "<ts>",
+        "correct": 1,
+        "counts": [
+          1,
+          1,
+          0,
+        ],
+        "id": "question#2",
+        "number": 1,
+        "options": [
+          "Kraków",
+          "Warszawa",
+          "Gdańsk",
+        ],
+        "text": "Stolica Polski?",
+      },
+      {
+        "answers": 1,
+        "askedAt": "<ts>",
+        "closedAt": null,
+        "correct": 1,
+        "counts": [
+          0,
+          1,
+        ],
+        "id": "question#1",
+        "number": 2,
+        "options": [
+          "6",
+          "8",
+        ],
+        "text": "Ile nóg ma pająk?",
+      },
+    ],
+    "run": {
+      "phase": "question",
+      "questionId": "question#1",
+    },
+    "standings": [
+      {
+        "answered": 1,
+        "guestId": "guest#1",
+        "name": "Anna Nowak",
+        "place": 1,
+        "points": 1,
+        "tied": false,
+      },
+      {
+        "answered": 1,
+        "guestId": "guest#2",
+        "name": "Bartek Kowalski",
+        "place": 2,
+        "points": 0,
+        "tied": false,
+      },
+    ],
+  },
+  "celina": {
+    "answer": null,
+    "closed": 1,
+    "phase": "question",
+    "points": 0,
+    "question": {
+      "correct": null,
+      "id": "question#1",
+      "number": 2,
+      "options": [
+        "6",
+        "8",
+      ],
+      "text": "Ile nóg ma pająk?",
+    },
+    "result": null,
+    "total": 2,
+  },
+}
+`;

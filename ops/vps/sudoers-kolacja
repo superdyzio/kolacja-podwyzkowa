@@ -1,0 +1,7 @@
+# Lets the deploy login (the user of VPS_SSH) run exactly the two systemctl commands of `npm run deploy:vps`
+# (scripts/lib/vps-deploy.mjs SUDO_COMMANDS; tests/scripts/vps-deploy.test.ts compares them), nothing else.
+# Replace `deploy` with that login. Install with a check:
+#   sudo install -m 0440 sudoers-kolacja /etc/sudoers.d/kolacja && sudo visudo -cf /etc/sudoers.d/kolacja
+
+Cmnd_Alias KOLACJA_DEPLOY = /usr/bin/systemctl restart kolacja.service, /usr/bin/systemctl start kolacja-retention-dryrun.service
+deploy ALL=(root) NOPASSWD: KOLACJA_DEPLOY

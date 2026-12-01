@@ -1,0 +1,15 @@
+# Runs kolacja-retention.service every night at 04:15 Warsaw time (a missed run is caught up after a reboot).
+# Installed as /etc/systemd/system/kolacja-retention.timer (root:root 0644); then:
+# sudo systemctl enable --now kolacja-retention.timer. Check: systemctl list-timers 'kolacja-*'.
+# A time zone in OnCalendar needs systemd >= 249 (Ubuntu 22.04+, Debian 12+).
+
+[Unit]
+Description=Kolacja: daily guest data clean-up at 04:15 Europe/Warsaw
+
+[Timer]
+OnCalendar=*-*-* 04:15 Europe/Warsaw
+Persistent=true
+Unit=kolacja-retention.service
+
+[Install]
+WantedBy=timers.target

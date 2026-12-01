@@ -1,49 +1,55 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAccessKey } from "@/lib/access/keys";
 import { AccessLookupError, decideAccess, resolveAccess } from "@/lib/access/resolve";
-import { createEvent, hasEvent, type CreateEventResult } from "@/lib/event";
+import { createEvent } from "@/lib/event";
+import { createPgClient, type DbClient } from "@/lib/postgres-client";
 import { starterQuestionRows } from "@/lib/questions/seed";
-import { createServiceClient, type DbClient } from "@/lib/supabase-client";
-import { hasLocalDb, localDb, localDbEnv, readEvent, releaseEvent, type TestEvent } from "./helpers";
+import { one } from "@/lib/sql";
+import { createTestEvent, hasLocalDb, localDb, releaseTestEvent, type TestEvent } from "./helpers";
+import { localDbUrl } from "./local-pg";
+
+// event-modules: an event created now has the new-event defaults (AI topics and the guessing game off).
+const NEW_EVENT_MODULES = {
+  questions: true,
+  aiTopics: false,
+  guessing: false,
+  seatingDraw: true,
+  tvSpotlight: true,
+  pubQuiz: false,
+};
 
 describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
   let db: DbClient;
   let event: TestEvent;
-  // Set only when the DB had no event: two concurrent creations raced for the singleton.
-  let raceOutcomes: CreateEventResult[] | null = null;
-  // The event to delete after the suite; stays null when the event existed before the tests.
-  let eventToRelease: TestEvent | null = null;
+  // A second event (multi-tenant-events): its keys open only itself.
+  let other: TestEvent;
 
   beforeAll(async () => {
     db = localDb();
-    if (await hasEvent(db)) {
-      event = { ...(await readEvent(db)), createdByTest: false };
-      return;
-    }
-    raceOutcomes = await Promise.all([createEvent(db), createEvent(db)]);
-    event = { ...(await readEvent(db)), createdByTest: true };
-    eventToRelease = event;
+    event = await createTestEvent(db, "access");
+    other = await createTestEvent(db, "access-other");
   });
 
   afterAll(async () => {
-    if (eventToRelease) {
-      await releaseEvent(db, eventToRelease);
-    }
+    await releaseTestEvent(db, event);
+    await releaseTestEvent(db, other);
   });
 
   describe("organizer key", () => {
     it("opens the organizer page with both links available", async () => {
-      const decision = await decideAccess(db, `/o/${event.organizerKey}`);
+      const decision = await decideAccess(localDb(), `/o/${event.organizerKey}`);
       expect(decision).toEqual({
         kind: "granted",
         access: {
           role: "organizer",
           event: {
-            id: 1,
+            id: event.id,
             name: event.name,
             organizerKey: event.organizerKey,
             tvKey: event.tvKey,
             restaurantKey: event.restaurantKey,
+            venueLeads: false,
+            modules: NEW_EVENT_MODULES,
           },
         },
       });
@@ -51,13 +57,13 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
 
     it("opens organizer API routes and nested pages", async () => {
       for (const path of [`/api/o/${event.organizerKey}/anything`, `/o/${event.organizerKey}/goscie`]) {
-        const decision = await decideAccess(db, path);
+        const decision = await decideAccess(localDb(), path);
         expect(decision.kind).toBe("granted");
       }
     });
 
     it("does not open the TV view", async () => {
-      expect(await decideAccess(db, `/tv/${event.organizerKey}`)).toEqual({
+      expect(await decideAccess(localDb(), `/tv/${event.organizerKey}`)).toEqual({
         kind: "denied",
         status: 404,
         isApi: false,
@@ -67,16 +73,19 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
 
   describe("TV key", () => {
     it("opens the TV view without exposing any key", async () => {
-      const decision = await decideAccess(db, `/tv/${event.tvKey}`);
-      expect(decision).toEqual({ kind: "granted", access: { role: "tv", event: { id: 1, name: event.name } } });
+      const decision = await decideAccess(localDb(), `/tv/${event.tvKey}`);
+      expect(decision).toEqual({
+        kind: "granted",
+        access: { role: "tv", event: { id: event.id, name: event.name, modules: NEW_EVENT_MODULES } },
+      });
       const serialized = JSON.stringify(decision);
       expect(serialized).not.toContain(event.organizerKey);
       expect(serialized).not.toContain(event.tvKey);
     });
 
     it("cannot reach organizer pages or organizer API routes", async () => {
-      expect(await decideAccess(db, `/o/${event.tvKey}`)).toEqual({ kind: "denied", status: 404, isApi: false });
-      expect(await decideAccess(db, `/api/o/${event.tvKey}/guests`)).toEqual({
+      expect(await decideAccess(localDb(), `/o/${event.tvKey}`)).toEqual({ kind: "denied", status: 404, isApi: false });
+      expect(await decideAccess(localDb(), `/api/o/${event.tvKey}/guests`)).toEqual({
         kind: "denied",
         status: 404,
         isApi: true,
@@ -87,10 +96,19 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
   describe("restaurant key", () => {
     it("opens the restaurant view and its API without exposing any key", async () => {
       for (const path of [`/r/${event.restaurantKey}`, `/api/r/${event.restaurantKey}/orders`]) {
-        const decision = await decideAccess(db, path);
+        const decision = await decideAccess(localDb(), path);
         expect(decision).toEqual({
           kind: "granted",
-          access: { role: "restaurant", event: { id: 1, name: event.name } },
+          access: {
+            role: "restaurant",
+            // staff-offline-readout (S-27): the event's day, for the tablet's offline copy's expiry.
+            event: {
+              id: event.id,
+              name: event.name,
+              date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) as string,
+              modules: NEW_EVENT_MODULES,
+            },
+          },
         });
         expect(JSON.stringify(decision)).not.toContain(event.restaurantKey);
       }
@@ -107,7 +125,7 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
         `/r/${event.tvKey}`,
         `/api/r/${event.organizerKey}/orders`,
       ]) {
-        expect((await decideAccess(db, path)).kind).toBe("denied");
+        expect((await decideAccess(localDb(), path)).kind).toBe("denied");
       }
     });
 
@@ -122,7 +140,7 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
       "denies the malformed key %j on every role",
       async (key) => {
         for (const prefix of ["/o/", "/tv/", "/g/", "/api/o/"]) {
-          const decision = await decideAccess(db, `${prefix}${key}`);
+          const decision = await decideAccess(localDb(), `${prefix}${key}`);
           expect(decision.kind).toBe("denied");
         }
       },
@@ -130,21 +148,21 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
 
     it("denies a well-formed key that belongs to no one", async () => {
       const unknown = generateAccessKey();
-      expect(await decideAccess(db, `/o/${unknown}`)).toEqual({ kind: "denied", status: 404, isApi: false });
-      expect(await decideAccess(db, `/tv/${unknown}`)).toEqual({ kind: "denied", status: 404, isApi: false });
+      expect(await decideAccess(localDb(), `/o/${unknown}`)).toEqual({ kind: "denied", status: 404, isApi: false });
+      expect(await decideAccess(localDb(), `/tv/${unknown}`)).toEqual({ kind: "denied", status: 404, isApi: false });
     });
 
     it("denies the organizer and TV keys on guest paths", async () => {
       for (const path of [`/g/${event.organizerKey}`, `/g/${event.tvKey}`, `/api/g/${event.organizerKey}`]) {
-        expect((await decideAccess(db, path)).kind).toBe("denied");
+        expect((await decideAccess(localDb(), path)).kind).toBe("denied");
       }
     });
   });
 
   describe("public and unconfigured", () => {
     it("treats paths without a key prefix as public", async () => {
-      expect(await decideAccess(db, "/")).toEqual({ kind: "public" });
-      expect(await decideAccess(db, "/api/event")).toEqual({ kind: "public" });
+      expect(await decideAccess(localDb(), "/")).toEqual({ kind: "public" });
+      expect(await decideAccess(localDb(), "/api/event")).toEqual({ kind: "public" });
     });
 
     it("fails keyed paths (→ 500, never the 404 denial) when the DB is not configured", async () => {
@@ -153,69 +171,74 @@ describe.skipIf(!hasLocalDb)("access matrix against the local DB", () => {
     });
   });
 
-  describe("event creation", () => {
-    it("lets exactly one of two concurrent creations win (when the DB started empty)", () => {
-      if (!raceOutcomes) {
-        return; // an event already existed before the tests; nothing to race
+  describe("event creation (multi-tenant-events)", () => {
+    it("gives every event its own id and three distinct keys from the DB", () => {
+      expect(other.id).not.toBe(event.id);
+      const keys = [
+        event.organizerKey,
+        event.tvKey,
+        event.restaurantKey,
+        other.organizerKey,
+        other.tvKey,
+        other.restaurantKey,
+      ];
+      expect(new Set(keys).size).toBe(keys.length);
+      for (const key of keys) {
+        expect(key).toMatch(/^[A-Za-z0-9_-]{24}$/);
       }
-      const statuses = raceOutcomes.map((outcome) => outcome.status).sort();
-      expect(statuses).toEqual(["already-exists", "created"]);
-      const created = raceOutcomes.find((outcome) => outcome.status === "created");
-      expect(created).toEqual({ status: "created", organizerKey: event.organizerKey, tvKey: event.tvKey });
     });
 
-    it("seeds the starter questions once, by the winner only (S-07)", async () => {
-      if (!raceOutcomes) {
-        return; // an event already existed before the tests; its question base is real data
+    it("resolves each key to its own event only", async () => {
+      for (const [path, eventId] of [
+        [`/o/${event.organizerKey}`, event.id],
+        [`/tv/${event.tvKey}`, event.id],
+        [`/r/${event.restaurantKey}`, event.id],
+        [`/o/${other.organizerKey}`, other.id],
+        [`/tv/${other.tvKey}`, other.id],
+        [`/r/${other.restaurantKey}`, other.id],
+      ] as const) {
+        const decision = await decideAccess(localDb(), path);
+        expect(decision.kind === "granted" ? decision.access.event.id : null).toBe(eventId);
       }
-      const { count, error } = await db.from("question").select("id", { count: "exact", head: true });
-      expect(error).toBeNull();
-      expect(count).toBe(starterQuestionRows().length);
     });
 
-    it("a refused creation adds no questions (S-07)", async () => {
-      const before = await db.from("question").select("id", { count: "exact", head: true });
-      expect(await createEvent(db)).toEqual({ status: "already-exists" });
-      const after = await db.from("question").select("id", { count: "exact", head: true });
-      expect(after.count).toBe(before.count);
+    it("loads the starter questions into a new event (S-07)", async () => {
+      for (const created of [event, other]) {
+        const { count } = one(
+          await db<{ count: number }[]>`select count(*) as count from public.question where event_id = ${created.id}`,
+        );
+        expect(count).toBe(starterQuestionRows().length);
+      }
     });
 
-    it("refuses a second event and reveals no key", async () => {
-      const result = await createEvent(db);
-      expect(result).toEqual({ status: "already-exists" });
-    });
-
-    it("stores distinct organizer and TV keys", () => {
-      expect(event.organizerKey).not.toBe(event.tvKey);
+    it("refuses an event of an unknown restaurant and adds nothing", async () => {
+      const countEvents = async () =>
+        one(await db<{ count: number }[]>`select count(*) as count from public.event`).count;
+      const before = await countEvents();
+      expect(await createEvent(localDb(), { restaurantId: 2_000_000_000, name: "Nikt" })).toEqual({
+        status: "restaurant-not-found",
+      });
+      const after = await countEvents();
+      expect(after).toBe(before);
     });
   });
 
-  describe("failures and the public REST API", () => {
+  describe("failures", () => {
     it("throws instead of denying when the DB rejects the service key", async () => {
-      const env = localDbEnv();
+      const env = localDbUrl();
       if (!env) {
         throw new Error("unreachable: suite is skipped without a local DB");
       }
-      const badDb = createServiceClient(env.url, "not-a-valid-service-role-key");
-      await expect(resolveAccess(badDb, "organizer", event.organizerKey)).rejects.toBeInstanceOf(AccessLookupError);
-      await expect(decideAccess(badDb, `/tv/${event.tvKey}`)).rejects.toBeInstanceOf(AccessLookupError);
-      await expect(hasEvent(badDb)).rejects.toThrow();
-    });
-
-    it("never serves the event to anonymous REST requests", async () => {
-      const env = localDbEnv();
-      if (!env) {
-        throw new Error("unreachable: suite is skipped without a local DB");
-      }
-      const requests: Record<string, string>[] = [{}, { apikey: "anything" }];
-      for (const headers of requests) {
-        const response = await fetch(`${env.url}/rest/v1/event?select=*`, { headers });
-        const body = await response.text();
-        expect(body).not.toContain(event.organizerKey);
-        expect(body).not.toContain(event.tvKey);
-        if (response.ok) {
-          expect(JSON.parse(body)).toEqual([]);
-        }
+      // own-postgres: the database refuses the client's credentials (a wrong password), as it refused the bad key.
+      const url = new URL(env);
+      url.password = "not-a-valid-password";
+      const badDb = createPgClient(url.href, { max: 1 });
+      try {
+        await expect(resolveAccess(badDb, "organizer", event.organizerKey)).rejects.toBeInstanceOf(AccessLookupError);
+        await expect(decideAccess(badDb, `/tv/${event.tvKey}`)).rejects.toBeInstanceOf(AccessLookupError);
+        await expect(createEvent(badDb, { restaurantId: event.restaurantId, name: "Nikt" })).rejects.toThrow();
+      } finally {
+        await badDb.end({ timeout: 5 });
       }
     });
   });

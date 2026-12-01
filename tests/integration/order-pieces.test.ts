@@ -9,17 +9,18 @@ import {
   markOrderPieces,
   updateOrderItem,
 } from "@/lib/orders";
+import type { DbClient } from "@/lib/postgres-client";
 import { publishSeating, seatGuest } from "@/lib/seating";
-import type { DbClient } from "@/lib/supabase-client";
+import { one } from "@/lib/sql";
 import type { OrderItemDto } from "@/types";
 import {
-  acquireTestEvent,
+  createTestEvent,
   cleanupTestSeating,
   createTestSeating,
   deleteTestSnapshots,
   hasLocalDb,
   localDb,
-  releaseEvent,
+  releaseTestEvent,
   testTag,
   type TestEvent,
   type TestSeating,
@@ -46,7 +47,7 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
   }
 
   async function item(name: string): Promise<OrderItemDto> {
-    const found = (await getOrderBoard(db)).items.find((one) => one.id === line[name]);
+    const found = (await getOrderBoard(localDb(), event.id)).items.find((one) => one.id === line[name]);
     if (!found) {
       throw new Error(`no line ${name}`);
     }
@@ -54,18 +55,16 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
   }
 
   async function deliveredColumn(name: string): Promise<boolean> {
-    const { data, error } = await db.from("order_item").select("delivered").eq("id", line[name]).single();
-    if (error) {
-      throw new Error(error.message);
-    }
-    return data.delivered;
+    return one(await db<{ delivered: boolean }[]>`select delivered from public.order_item where id = ${line[name]}`)
+      .delivered;
   }
 
   beforeAll(async () => {
     db = localDb();
-    event = await acquireTestEvent(db);
+    event = await createTestEvent(db);
     seating = await createTestSeating(
       db,
+      event.id,
       tag,
       [
         { seatCount: 4, shape: "round" },
@@ -75,17 +74,17 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
     );
     const [round, rectangular] = seating.tableIds;
     // Guests 0 and 1 at the round table, guest 2 at the rectangular one, guest 3 nowhere.
-    expect((await seatGuest(db, seating.guestIds[0], round, 1)).status).toBe("seated");
-    expect((await seatGuest(db, seating.guestIds[1], round, 2)).status).toBe("seated");
-    expect((await seatGuest(db, seating.guestIds[2], rectangular, 1)).status).toBe("seated");
-    const published = await publishSeating(db);
+    expect((await seatGuest(localDb(), event.id, seating.guestIds[0], round, 1)).status).toBe("seated");
+    expect((await seatGuest(localDb(), event.id, seating.guestIds[1], round, 2)).status).toBe("seated");
+    expect((await seatGuest(localDb(), event.id, seating.guestIds[2], rectangular, 1)).status).toBe("seated");
+    const published = await publishSeating(localDb(), event.id);
     snapshotId = published.status === "published" ? published.snapshotId : null;
     expect(snapshotId).not.toBeNull();
 
-    const add = async (key: string, assignment: Parameters<typeof addOrderItem>[1]["assignment"], quantity = 1) => {
+    const add = async (key: string, assignment: Parameters<typeof addOrderItem>[2]["assignment"], quantity = 1) => {
       const name = `${key} ${tag}`;
       expect(
-        await addOrderItem(db, {
+        await addOrderItem(localDb(), event.id, {
           name,
           note: key === "Schabowy" ? "bez cebuli" : null,
           quantity,
@@ -93,7 +92,7 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
           assignment,
         }),
       ).toEqual({ status: "added" });
-      const added = (await getOrderBoard(db)).items.find((one) => one.name === name);
+      const added = (await getOrderBoard(localDb(), event.id)).items.find((one) => one.name === name);
       if (!added) {
         throw new Error(`not added: ${name}`);
       }
@@ -107,16 +106,16 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
   });
 
   afterAll(async () => {
-    await db.from("order_item").delete().like("name", `%${tag}`);
+    await db`delete from public.order_item where name like ${`%${tag}`}`;
     if (snapshotId !== null) {
       await deleteTestSnapshots(db, [snapshotId]);
     }
     await cleanupTestSeating(db, seating);
-    await releaseEvent(db, event);
+    await releaseTestEvent(db, event);
   });
 
   it("shows a guest their own lines and their table's, without prices or anyone's lines elsewhere", async () => {
-    const lines = await getGuestOrders(db, guest(0).id);
+    const lines = await getGuestOrders(localDb(), guest(0).id);
     expect(lines.map((one) => [one.lineId, one.kind, one.quantity])).toEqual([
       [line.Schabowy, "own", 2],
       [line.Woda, "table", 1],
@@ -134,21 +133,25 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
     });
     expect(JSON.stringify(lines)).not.toMatch(/Grosze|price|guestId|tableId/i);
     // Guest 2 sits at the other table; guest 3 is not seated and sees only their own line.
-    expect((await getGuestOrders(db, guest(2).id)).map((one) => one.lineId)).toEqual([line.Wino]);
-    expect((await getGuestOrders(db, guest(3).id)).map((one) => [one.lineId, one.kind])).toEqual([[line.Tort, "own"]]);
-    expect((await getGuestState(db, guest(0))).orders).toEqual(lines);
+    expect((await getGuestOrders(localDb(), guest(2).id)).map((one) => one.lineId)).toEqual([line.Wino]);
+    expect((await getGuestOrders(localDb(), guest(3).id)).map((one) => [one.lineId, one.kind])).toEqual([
+      [line.Tort, "own"],
+    ]);
+    expect((await getGuestState(localDb(), event.id, guest(0))).orders).toEqual(lines);
   });
 
   it("marks single pieces, keeps who marked them and keeps the delivered column in step", async () => {
-    expect(await markGuestPiece(db, guest(0).id, line.Schabowy, 2, true)).toEqual({ status: "marked" });
+    expect(await markGuestPiece(localDb(), event.id, guest(0).id, line.Schabowy, 2, true)).toEqual({
+      status: "marked",
+    });
     let schabowy = await item("Schabowy");
     expect(schabowy.deliveredPieces).toEqual([2]);
     expect(schabowy.marks).toEqual([{ piece: 2, by: "guest", guestId: guest(0).id }]);
     expect(schabowy.delivered).toBe(false);
     expect(await deliveredColumn("Schabowy")).toBe(false);
-    const prep = (await getOrderBoard(db)).prep.find((one) => one.name === `Schabowy ${tag}`);
+    const prep = (await getOrderBoard(localDb(), event.id)).prep.find((one) => one.name === `Schabowy ${tag}`);
     expect(prep).toMatchObject({ quantity: 2, toServe: 1 });
-    const restaurant = await getRestaurantView(db);
+    const restaurant = await getRestaurantView(localDb(), event.id);
     const served = restaurant.placement.tables.flatMap((table) => table.seats.flatMap((seat) => seat.items));
     expect(served.find((one) => one.name === `Schabowy ${tag}`)).toMatchObject({
       delivered: false,
@@ -156,8 +159,10 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
     });
 
     // Marking an already marked piece again is a no-op (the first mark stays), the second piece completes the line.
-    expect(await markGuestPiece(db, guest(0).id, line.Schabowy, 2, true)).toEqual({ status: "marked" });
-    expect(await markOrderPieces(db, line.Schabowy, [1], true)).toEqual({ status: "marked" });
+    expect(await markGuestPiece(localDb(), event.id, guest(0).id, line.Schabowy, 2, true)).toEqual({
+      status: "marked",
+    });
+    expect(await markOrderPieces(localDb(), event.id, line.Schabowy, [1], true)).toEqual({ status: "marked" });
     schabowy = await item("Schabowy");
     expect(schabowy.marks).toEqual([
       { piece: 1, by: "organizer", guestId: null },
@@ -165,7 +170,7 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
     ]);
     expect(schabowy.delivered).toBe(true);
     expect(await deliveredColumn("Schabowy")).toBe(true);
-    expect((await getGuestOrders(db, guest(0).id))[0].pieces).toEqual([
+    expect((await getGuestOrders(localDb(), guest(0).id))[0].pieces).toEqual([
       { piece: 1, deliveredBy: "organizer" },
       { piece: 2, deliveredBy: "you" },
     ]);
@@ -173,44 +178,52 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
 
   it("lets a guest mark only their own lines and their table's", async () => {
     // A tablemate's personal dish, another table's line, an unknown line.
-    expect(await markGuestPiece(db, guest(0).id, line.Pierogi, 1, true)).toEqual({ status: "not-found" });
-    expect(await markGuestPiece(db, guest(0).id, line.Wino, 1, true)).toEqual({ status: "not-found" });
-    expect(await markGuestPiece(db, guest(3).id, line.Woda, 1, true)).toEqual({ status: "not-found" });
-    expect(await markGuestPiece(db, guest(0).id, 2_000_000_000, 1, true)).toEqual({ status: "not-found" });
+    expect(await markGuestPiece(localDb(), event.id, guest(0).id, line.Pierogi, 1, true)).toEqual({
+      status: "not-found",
+    });
+    expect(await markGuestPiece(localDb(), event.id, guest(0).id, line.Wino, 1, true)).toEqual({ status: "not-found" });
+    expect(await markGuestPiece(localDb(), event.id, guest(3).id, line.Woda, 1, true)).toEqual({ status: "not-found" });
+    expect(await markGuestPiece(localDb(), event.id, guest(0).id, 2_000_000_000, 1, true)).toEqual({
+      status: "not-found",
+    });
     expect((await item("Pierogi")).deliveredPieces).toEqual([]);
     expect((await item("Wino")).deliveredPieces).toEqual([]);
-    expect(await markGuestPiece(db, guest(0).id, line.Schabowy, 3, true)).toEqual({ status: "out-of-range" });
+    expect(await markGuestPiece(localDb(), event.id, guest(0).id, line.Schabowy, 3, true)).toEqual({
+      status: "out-of-range",
+    });
 
     // The tablemate marks the table's water; guest 0 sees "another guest", guest 1 sees "you".
-    expect(await markGuestPiece(db, guest(1).id, line.Woda, 1, true)).toEqual({ status: "marked" });
-    expect((await getGuestOrders(db, guest(0).id))[1].pieces).toEqual([{ piece: 1, deliveredBy: "guest" }]);
-    expect((await getGuestOrders(db, guest(1).id)).find((one) => one.lineId === line.Woda)?.pieces).toEqual([
+    expect(await markGuestPiece(localDb(), event.id, guest(1).id, line.Woda, 1, true)).toEqual({ status: "marked" });
+    expect((await getGuestOrders(localDb(), guest(0).id))[1].pieces).toEqual([{ piece: 1, deliveredBy: "guest" }]);
+    expect((await getGuestOrders(localDb(), guest(1).id)).find((one) => one.lineId === line.Woda)?.pieces).toEqual([
       { piece: 1, deliveredBy: "you" },
     ]);
     // Any guest at the table may undo a guest's mark.
-    expect(await markGuestPiece(db, guest(0).id, line.Woda, 1, false)).toEqual({ status: "marked" });
+    expect(await markGuestPiece(localDb(), event.id, guest(0).id, line.Woda, 1, false)).toEqual({ status: "marked" });
     expect((await item("Woda")).deliveredPieces).toEqual([]);
   });
 
   it("never lets a guest undo the organizer's mark, while the organizer may undo anyone's", async () => {
-    expect(await markOrderPieces(db, line.Wino, [1], true)).toEqual({ status: "marked" });
-    expect((await getGuestOrders(db, guest(2).id))[0].pieces).toEqual([{ piece: 1, deliveredBy: "organizer" }]);
-    expect(await markGuestPiece(db, guest(2).id, line.Wino, 1, false)).toEqual({ status: "marked-by-organizer" });
+    expect(await markOrderPieces(localDb(), event.id, line.Wino, [1], true)).toEqual({ status: "marked" });
+    expect((await getGuestOrders(localDb(), guest(2).id))[0].pieces).toEqual([{ piece: 1, deliveredBy: "organizer" }]);
+    expect(await markGuestPiece(localDb(), event.id, guest(2).id, line.Wino, 1, false)).toEqual({
+      status: "marked-by-organizer",
+    });
     expect((await item("Wino")).delivered).toBe(true);
 
-    expect(await markGuestPiece(db, guest(1).id, line.Pierogi, 1, true)).toEqual({ status: "marked" });
-    expect(await markOrderPieces(db, line.Pierogi, [1], false)).toEqual({ status: "marked" });
+    expect(await markGuestPiece(localDb(), event.id, guest(1).id, line.Pierogi, 1, true)).toEqual({ status: "marked" });
+    expect(await markOrderPieces(localDb(), event.id, line.Pierogi, [1], false)).toEqual({ status: "marked" });
     expect((await item("Pierogi")).deliveredPieces).toEqual([]);
-    expect(await markOrderPieces(db, 2_000_000_000, null, true)).toEqual({ status: "not-found" });
+    expect(await markOrderPieces(localDb(), event.id, 2_000_000_000, null, true)).toEqual({ status: "not-found" });
   });
 
   it("drops marks above a lowered quantity and recomputes delivered when the quantity changes", async () => {
     // Schabowy: both pieces marked (piece 1 by the organizer, piece 2 by guest 0).
-    expect(await updateOrderItem(db, line.Schabowy, { quantity: 1 })).toEqual({ status: "updated" });
+    expect(await updateOrderItem(localDb(), event.id, line.Schabowy, { quantity: 1 })).toEqual({ status: "updated" });
     let schabowy = await item("Schabowy");
     expect(schabowy.marks).toEqual([{ piece: 1, by: "organizer", guestId: null }]);
     expect(schabowy.delivered).toBe(true);
-    expect(await updateOrderItem(db, line.Schabowy, { quantity: 3 })).toEqual({ status: "updated" });
+    expect(await updateOrderItem(localDb(), event.id, line.Schabowy, { quantity: 3 })).toEqual({ status: "updated" });
     schabowy = await item("Schabowy");
     expect(schabowy.deliveredPieces).toEqual([1]);
     expect(schabowy.delivered).toBe(false);
@@ -218,8 +231,12 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
   });
 
   it("ticks and unticks the whole line („Wydane”) without overwriting earlier marks", async () => {
-    expect(await markGuestPiece(db, guest(0).id, line.Schabowy, 3, true)).toEqual({ status: "marked" });
-    expect(await updateOrderItem(db, line.Schabowy, { delivered: true })).toEqual({ status: "updated" });
+    expect(await markGuestPiece(localDb(), event.id, guest(0).id, line.Schabowy, 3, true)).toEqual({
+      status: "marked",
+    });
+    expect(await updateOrderItem(localDb(), event.id, line.Schabowy, { delivered: true })).toEqual({
+      status: "updated",
+    });
     let schabowy = await item("Schabowy");
     expect(schabowy.marks).toEqual([
       { piece: 1, by: "organizer", guestId: null },
@@ -228,7 +245,9 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
     ]);
     expect(schabowy.delivered).toBe(true);
     expect(await deliveredColumn("Schabowy")).toBe(true);
-    expect(await updateOrderItem(db, line.Schabowy, { delivered: false })).toEqual({ status: "updated" });
+    expect(await updateOrderItem(localDb(), event.id, line.Schabowy, { delivered: false })).toEqual({
+      status: "updated",
+    });
     schabowy = await item("Schabowy");
     expect(schabowy.marks).toEqual([]);
     expect(await deliveredColumn("Schabowy")).toBe(false);
@@ -236,16 +255,18 @@ describe.skipIf(!hasLocalDb)("delivered order pieces", () => {
 
   it("gives the same polling token on the 204 and the 200 path, and a new one when a tablemate marks a piece", async () => {
     for (const index of [0, 1, 2, 3]) {
-      expect(await getGuestStateVersion(db, guest(index))).toBe((await getGuestState(db, guest(index))).version);
+      expect(await getGuestStateVersion(localDb(), event.id, guest(index))).toBe(
+        (await getGuestState(localDb(), event.id, guest(index))).version,
+      );
     }
-    const before = await getGuestStateVersion(db, guest(0));
-    expect(await markGuestPiece(db, guest(1).id, line.Woda, 1, true)).toEqual({ status: "marked" });
-    const after = await getGuestStateVersion(db, guest(0));
+    const before = await getGuestStateVersion(localDb(), event.id, guest(0));
+    expect(await markGuestPiece(localDb(), event.id, guest(1).id, line.Woda, 1, true)).toEqual({ status: "marked" });
+    const after = await getGuestStateVersion(localDb(), event.id, guest(0));
     expect(after).not.toBe(before);
-    expect(after).toBe((await getGuestState(db, guest(0))).version);
+    expect(after).toBe((await getGuestState(localDb(), event.id, guest(0))).version);
     expect(after.length).toBeLessThanOrEqual(64);
     // A mark on another table's line does not touch this guest's token.
-    expect(await markOrderPieces(db, line.Wino, [1], false)).toEqual({ status: "marked" });
-    expect(await getGuestStateVersion(db, guest(0))).toBe(after);
+    expect(await markOrderPieces(localDb(), event.id, line.Wino, [1], false)).toEqual({ status: "marked" });
+    expect(await getGuestStateVersion(localDb(), event.id, guest(0))).toBe(after);
   });
 });

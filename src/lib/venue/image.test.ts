@@ -73,11 +73,10 @@ describe("base64 codec", () => {
 });
 
 describe("MAX_PLAN_BYTES", () => {
-  it("fits a base64-encoded plan into the 6 MB AWS Lambda payload with room for the headers", () => {
-    const lambdaPayloadLimit = 6 * 1024 * 1024;
-    const base64Length = Math.ceil(MAX_PLAN_BYTES / 3) * 4;
+  it("fits a plan into the proxy's 5 MB request body cap with room to spare", () => {
+    const proxyBodyLimit = 5_000_000;
     expect(MAX_PLAN_BYTES).toBe(4_194_304);
-    expect(lambdaPayloadLimit - base64Length).toBeGreaterThan(512 * 1024);
+    expect(proxyBodyLimit - MAX_PLAN_BYTES).toBeGreaterThan(512 * 1024);
   });
 });
 

@@ -6,7 +6,7 @@ import type { VenueLayoutProposalAnswerDto } from "@/types";
 import { networkFailure, readJson, toFailure } from "./api-failure";
 
 // „Zaproponuj układ ze zdjęcia (AI)” (venue-drawing): the browser redraws the uploaded plan into a JPEG whose long
-// edge is at most 1568 px (what Claude reads without resizing, and well under the Lambda's payload limit), posts it,
+// edge is at most 1568 px (what Claude reads without resizing, and well under the proxy's 5 MB body cap), posts it,
 // and keeps the proposal until the organizer applies or drops it. Nothing is saved by the read itself.
 
 export type LayoutProposalState =

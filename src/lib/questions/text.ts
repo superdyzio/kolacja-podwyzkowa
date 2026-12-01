@@ -12,7 +12,7 @@ import { questionMessages } from "./messages";
 export const MIN_QUESTION_LENGTH = 5;
 export const MAX_QUESTION_LENGTH = 300;
 // The base may grow to this many questions through pastes (the starter load is never refused). Together with the
-// ~90 starter questions it stays well under PostgREST's max_rows (1000), so a draw reads a category in one request.
+// ~90 starter questions it keeps a category small enough for a draw to read it in one query.
 export const MAX_QUESTIONS = 500;
 // Request body cap for one paste.
 export const MAX_PASTE_CHARS = 100_000;

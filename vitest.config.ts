@@ -9,11 +9,14 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
-    // Loads .env (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) so integration tests can reach the local DB.
+    // Loads .env (DATABASE_URL) so integration tests can reach the local DB.
     env: loadEnv(mode, process.cwd(), ""),
-    // Blocks every request to the Anthropic API: tests never make a paid AI call (S-08).
-    setupFiles: ["./tests/setup/no-ai-network.ts"],
-    // Integration tests share the singleton event row; run files one after another.
+    // database-guard: connects once with DATABASE_URL; the DB tests run only when current_database() ends in _local.
+    globalSetup: ["./tests/setup/database-guard.ts"],
+    // no-ai-network: blocks every request to the Anthropic API, tests never make a paid AI call (S-08).
+    // local-pg: ends the file's postgres.js pool (localDb()) after each test file.
+    setupFiles: ["./tests/setup/no-ai-network.ts", "./tests/setup/local-pg.ts"],
+    // Integration tests share one local database (some of them count platform-wide rows); run files one after another.
     fileParallelism: false,
   },
 }));

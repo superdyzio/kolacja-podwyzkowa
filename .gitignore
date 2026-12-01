@@ -1,7 +1,5 @@
 # build output
 dist/
-# AWS Lambda package (npm run package:lambda)
-dist-lambda/
 
 # generated types
 .astro/
@@ -18,10 +16,14 @@ pnpm-debug.log*
 # environment variables
 .env
 .env.production
-# production secrets for the AWS deploy (Supabase + AI keys); never commit
-.env.aws
+# the VPS deploy's config (npm run deploy:vps: ssh alias, kp_owner URL through the tunnel); never commit
+.env.vps
 
-# legacy Cloudflare files (the app ran on Workers before AWS Lambda); may still hold secrets locally
+# legacy files of the earlier hosting (Cloudflare Workers, then AWS): may still hold secrets or old packages locally;
+# keep them ignored until deleted by hand
+.env.aws
+/dist-*/
+# legacy Cloudflare files
 .dev.vars
 .wrangler/
 
