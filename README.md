@@ -6,7 +6,7 @@ Dokumentacja produktu (PRD, roadmapa, stack) jest w `context/foundation/`.
 
 ## Stack
 
-Astro 7 (SSR) + React 19 + TypeScript + Tailwind 4 + shadcn/ui, Supabase (Postgres), serwer Node (`@astrojs/node`) na AWS Lambda, Vitest.
+Astro 7 (SSR) + React 19 + TypeScript + Tailwind 4 + shadcn/ui, PostgreSQL 17 (sterownik postgres.js), serwer Node (`@astrojs/node`) na VPS (seohost) za proxy (Caddy albo nginx), Vitest.
 
 ## Uruchomienie lokalne
 
@@ -14,11 +14,12 @@ Wymagania: Node.js 22 (`.nvmrc`) i Docker.
 
 ```bash
 npm install
-npx supabase start -x gotrue,realtime,storage-api,imgproxy,studio,postgres-meta,mailpit,edge-runtime,logflare,vector,supavisor
-npx supabase migration up
-npm run env:local   # zapisuje SUPABASE_URL i SUPABASE_SERVICE_ROLE_KEY do .env
+npm run db:up      # PostgreSQL 17 w Docker Compose na 127.0.0.1:55432
+npm run db:setup   # baza kp_local, role kp_owner / kp_app, migracje; wypisuje linie do .env
 npm run dev
 ```
+
+`npm run db:setup` wypisuje `DATABASE_URL` (rola aplikacji `kp_app`) i `MIGRATION_DATABASE_URL` (właściciel schematu `kp_owner`, tylko dla `db:migrate` / `db:status`) — wklej je do `.env` (jedyny plik ze zmiennymi, w `.gitignore`). Nowe migracje z `db/migrations/`: `npm run db:migrate`. Od zera: `npm run db:reset` (tylko bazy `*_local`).
 
 Załóż restaurację i wydarzenie: `npm run event:create -- --restaurant "Pod Lipą" --name "Kolacja firmowa"` (z bazą startową pytań). Skrypt wypisze link organizatora, adres TV i link restauracji — link organizatora od razu dodaj do zakładek. Kolejne wydarzenie tej samej restauracji: `--restaurant-id <id>`. Zwykle wydarzenia zakłada jednak właściciel albo menedżer w panelu lokalu (patrz „Wydarzenia lokalu”); strona `/` to strona produktu z „Zaloguj się” (panel) i szkicami regulaminu (`/regulamin`) i polityki prywatności (`/polityka-prywatnosci`) do przeglądu prawnika — linki do wydarzeń otwiera się bezpośrednio. Jeśli zgubisz link, `npm run links` wypisze linki wszystkich wydarzeń.
 
@@ -147,7 +148,7 @@ Domyślnie działa atrapa AI (`AI_PROVIDER=mock` albo brak zmiennej): przykłado
 Żeby używać Claude:
 
 1. W konsoli Anthropic utwórz klucz API i ustaw limit wydatków.
-2. Dopisz do `.env` (lokalnie; `npm run env:local` zostawia te linie):
+2. Dopisz do `.env` (lokalnie; obok linii z `npm run db:setup`):
 
    ```bash
    AI_PROVIDER=anthropic
@@ -155,7 +156,7 @@ Domyślnie działa atrapa AI (`AI_PROVIDER=mock` albo brak zmiennej): przykłado
    # AI_MODEL=claude-haiku-5-5   # opcjonalnie; inny model działa na swoich domyślnych ustawieniach
    ```
 
-   Na AWS: te same zmienne w `.env.aws` (patrz „Wdrożenie na AWS”).
+   Na serwerze: te same zmienne w `/etc/kolacja/app.env` (patrz „Wdrożenie na VPS”).
 
 3. Uruchom ponownie podgląd (`npx astro preview stop`, potem `npm run preview`; build nie jest potrzebny, sekrety są czytane przy starcie serwera) i wygeneruj jeden temat na `/o/<klucz>/pytania`. Sekcja „Koszty AI” na karcie wydarzenia w panelu lokalu pokazuje aktywnego dostawcę, przy błędzie przyczynę (np. odrzucony klucz) i szacowany koszt; klient widzi tylko licznik tematów.
 
@@ -172,7 +173,7 @@ TV i telefony gości nie pokazują zdjęcia planu, tylko rysunek: kontury sal z 
 
 Na telefonie gość widzi najpierw swój stolik z imionami przy krzesłach. Przycisk „Pokaż plan sali ze wszystkimi” rozwija całą salę z imieniem każdego gościa przy jego krześle (to samo, co na TV); jego stolik i miejsce są na czerwono. Plan jest szerszy niż ekran: otwiera się w powiększeniu, w którym imiona da się przeczytać, przewinięty do stolika gościa. Przesuwa się go palcem, „−” i „+” zmieniają powiększenie, „Mój stolik” wraca do własnego stolika.
 
-Na produkcji: przed `npx supabase db push` zrób kopię danych (`npx supabase db dump --data-only -f ~/kolacja-backup-<data>.sql`), potem `db push`, potem `npm run deploy:aws` (podnosi limit czasu Lambdy do 30 s). Do czasu przerysowania TV rysuje dotychczasowy układ z domyślnymi wartościami.
+Na bazie z danymi: kopia (`sudo systemctl start kolacja-backup.service`), migracje (`npm run db:migrate -- --remote` przez tunel), potem `npm run deploy:vps`. Do czasu przerysowania TV rysuje dotychczasowy układ z domyślnymi wartościami.
 
 ## Zamówienia i restauracja
 
@@ -182,19 +183,19 @@ Link dla restauracji (`/r/<klucz>`, na karcie wydarzenia w panelu lokalu i w `np
 
 Na obu stronach (u organizatora i w restauracji) obok list jest plan sali. Kliknięcie dania na liście „Do przygotowania” zapala na planie wszystkie miejsca, gdzie ma trafić — krzesła gości albo środek stołu, z numerami sztuk — i rozwija listę sztuk: każdą sztukę (np. „3 · Dąb · m. 7 · Darek”) można wybrać osobno, wtedy świeci tylko jej miejsce. Kliknięcie pojedynczej pozycji przy stoliku zapala jej miejsce. Nad planem jest podpis słowami („Rosół 3/9 → Stolik Dąb · miejsce 7 · Darek”), wydane sztuki są szare, a „Wyczyść” albo Esc gasi zaznaczenie. Na wąskim ekranie plan jest nad listami i przypina się u góry, dopóki coś jest zaznaczone.
 
-Na produkcji ta zmiana wymaga migracji bazy **przed** wdrożeniem kodu: bez niej każda strona organizatora kończy się błędem 500 (panel czyta link restauracji). Kolejność: kopia danych (`npx supabase db dump --data-only -f ~/kolacja-backup-<data>.sql`), `npx supabase db push` (wgrywa też migrację planu sali, jeśli jeszcze jej nie było), potem `npm run deploy:aws`. Migracja tylko dodaje: istniejące linki organizatora, TV i gości się nie zmieniają.
+Na bazie z danymi ta zmiana wymaga migracji **przed** wdrożeniem kodu: bez niej każda strona organizatora kończy się błędem 500 (panel czyta link restauracji). Kolejność: kopia (`sudo systemctl start kolacja-backup.service`), `npm run db:migrate -- --remote` (wgrywa też migrację planu sali, jeśli jeszcze jej nie było), potem `npm run deploy:vps`. Migracja tylko dodaje: istniejące linki organizatora, TV i gości się nie zmieniają.
 
 ## Co dotarło na stół
 
 Gość widzi na swoim telefonie sekcję „Twoje zamówienie”: swoje dania i dania na środek swojego stolika (z opublikowanego rozsadzenia), bez cen. Każdą sztukę zaznacza osobno przyciskiem „Dotarło” (dzbanek × 2 to dwa przyciski) i może to cofnąć. Zaznaczenie organizatora może cofnąć tylko organizator. Przy każdej sztuce widać, kto ją zaznaczył: gość widzi „Ty”, „gość” albo „organizator”, organizator widzi imię gościa. U organizatora (`/o/<klucz>/zamowienia`) „Wydane” dalej zaznacza całą pozycję, a przy pozycjach z kilkoma sztukami są osobne przyciski sztuk („✓ 2 · Basia”); strona odświeża się sama co 5 s. Restauracja widzi „wydane 1 z 2”, a na planie wydane sztuki są szare.
 
-Na produkcji ta zmiana wymaga migracji bazy **przed** wdrożeniem kodu (bez niej telefony gości przestają się odświeżać): kopia danych, `npx supabase db push`, potem `npm run deploy:aws`. Między `db push` a wdrożeniem nie odhaczaj „Wydane”. Migracja tylko dodaje tabelę i funkcje; już odhaczone pozycje zostają wydane (wszystkie sztuki, przez organizatora). Telefony otwarte przed wdrożeniem pokażą nową sekcję dopiero po odświeżeniu strony.
+Na bazie z danymi ta zmiana wymaga migracji **przed** wdrożeniem kodu (bez niej telefony gości przestają się odświeżać): kopia, `npm run db:migrate -- --remote`, potem `npm run deploy:vps`. Między migracją a wdrożeniem nie odhaczaj „Wydane”. Migracja tylko dodaje tabelę i funkcje; już odhaczone pozycje zostają wydane (wszystkie sztuki, przez organizatora). Telefony otwarte przed wdrożeniem pokażą nową sekcję dopiero po odświeżeniu strony.
 
 ### Napoje do rachunku
 
 Na dole `/o/<klucz>/zamowienia` jest sekcja „Napoje do rachunku” — tylko dla organizatora, do sprawdzenia rachunku przy rozliczeniu z restauracją. Każdy napój to nazwa (podpowiedzi z napojów już wpisanych) i ilość (do 999) — cenę za sztukę ustawia lokal w „Cenniku wydarzenia”, bez przypisania do osób; da się go poprawić albo usunąć. Goście, TV i restauracja napojów nie widzą. Karta z sumą na górze strony pokazuje „Rachunek razem” (dania + napoje) oraz osobno „Dania” i „Napoje”. Reset „Zamówienia i napoje” usuwa też napoje.
 
-Na produkcji ta zmiana wymaga migracji bazy **przed** wdrożeniem kodu (bez niej strona zamówień kończy się błędem 500): kopia danych, `npx supabase db push`, potem `npm run deploy:aws`. Migracja tylko dodaje tabelę i podmienia dwie funkcje resetu; nic z istniejących danych się nie zmienia.
+Na bazie z danymi ta zmiana wymaga migracji **przed** wdrożeniem kodu (bez niej strona zamówień kończy się błędem 500): kopia, `npm run db:migrate -- --remote`, potem `npm run deploy:vps`. Migracja tylko dodaje tabelę i podmienia dwie funkcje resetu; nic z istniejących danych się nie zmienia.
 
 ## Typ miejsca w konkursie strzałów
 
@@ -202,115 +203,99 @@ Obok kwoty gość może (nie musi) wpisać, które miejsce zajmie w rankingu: od
 
 W rankingu organizatora podium jest na złoto, srebrno i brązowo (z medalem), a na zielono każdy, kto trafił swoje miejsce. Pod rankingiem jest lista „Trafione miejsca” — do nagrody pocieszenia. Remis zajmuje wszystkie swoje miejsca: gdy dwie osoby dzielą 2. miejsce, trafiają, typując 2 albo 3. „Czytaj od końca” i odczyt bez sieci pokazują typ i trafienie przy każdej osobie. Gość widzi tylko swój typ, nigdy cudzych i nie wie, czy trafił.
 
-Na produkcji ta zmiana wymaga migracji bazy **przed** wdrożeniem kodu (bez niej strona gościa i `/strzaly` kończą się błędem): kopia danych (`npx supabase db dump --data-only -f ~/kolacja-backup-<data>.sql`), `npx supabase db push`, potem `npm run deploy:aws`. Migracja tylko dodaje kolumnę i funkcję; istniejące strzały, linki i klucze zostają bez zmian.
+Na bazie z danymi ta zmiana wymaga migracji **przed** wdrożeniem kodu (bez niej strona gościa i `/strzaly` kończą się błędem): kopia (`sudo systemctl start kolacja-backup.service`), `npm run db:migrate -- --remote`, potem `npm run deploy:vps`. Migracja tylko dodaje kolumnę i funkcję; istniejące strzały, linki i klucze zostają bez zmian.
 
 ## Skrypty
 
 - `npm run dev`, `npm run build`, `npm run preview`: serwer deweloperski, build produkcyjny, podgląd buildu.
-- `npm test`: testy jednostkowe i integracyjne. Integracyjne działają tylko z lokalnym Supabase (`SUPABASE_URL` na `127.0.0.1`), inaczej są pomijane.
+- `npm test`: testy jednostkowe i integracyjne. Integracyjne działają tylko wtedy, gdy baza z `DATABASE_URL` nazywa się `*_local` (sprawdza to `current_database()` serwera, nie adres — baza produkcyjna przez tunel na `127.0.0.1` nie jest lokalna), inaczej są pomijane.
 - `npm run lint`, `npx astro check`: lint i sprawdzanie typów.
-- `npm run env:local`: zapisuje dane lokalnego Supabase do `.env` (jedyny plik ze zmiennymi; stary `.dev.vars` z czasów Cloudflare nie jest już używany).
+- `npm run db:up`: lokalny PostgreSQL 17 (`compose.yaml`, 127.0.0.1:55432).
+- `npm run db:setup`: zakłada bazę `kp_local` (`db/provision.sql`), ustawia hasła ról lokalnych, wgrywa migracje i wypisuje linie do `.env` (jedyny plik ze zmiennymi; stary `.dev.vars` z czasów Cloudflare nie jest już używany). `npm run db:reset`: usuwa i zakłada `kp_local` od nowa (tylko bazy `*_local`).
+- `npm run db:migrate -- [--dry-run] [--remote]`: wgrywa brakujące migracje z `db/migrations/` jako `kp_owner` (`MIGRATION_DATABASE_URL`; rejestr `kp_meta.migration`, każda w osobnej transakcji). Baza o nazwie innej niż `*_local` wymaga `--remote`. `npm run db:status`: wgrane, brakujące i niezgodne migracje; kod 1, gdy baza nie jest zgodna z repozytorium.
 - `npm run event:create`: zakłada wydarzenie (z nową restauracją albo w istniejącej: `--restaurant-id`) z bazą startową pytań w bazie z `.env` i wypisuje jego linki; najpierw podaje, do jakiej bazy pisze.
 - `npm run links`: wypisuje wszystkie wydarzenia (restauracja · nazwa, id) z linkiem organizatora, adresem TV i linkiem restauracji.
-- `npm run platform:admin -- <email> [--name "<imię>"] [--remote]`: zakłada (albo znajduje) konto administratora platformy i wypisuje jednorazowy link do ustawienia hasła; najpierw podaje host bazy, a baza inna niż lokalna wymaga `--remote`. Link jest sekretny.
-- `npm run smoke`: test HTTP macierzy dostępu na działającym serwerze (`BASE_URL`, domyślnie `http://localhost:4321`). Działa tylko z lokalnym Supabase w `.env` (tym samym co serwer): przy każdym uruchomieniu zakłada w nim własne dwie restauracje z wydarzeniami (A do wszystkich sprawdzeń, B do sprawdzenia, że linki A nie sięgają do B) i własne konta personelu (logowanie, limit prób, sesje, panel, panel platformy z trzecią restauracją, wydarzenia lokalu z menedżerem, zespół lokalu, tryb wsparcia administratora z dziennikiem) i nie rusza innych wydarzeń ani kont, więc można go puszczać wielokrotnie na tej samej bazie. `npm run preview` czyta `.env` przy starcie, więc po zmianie `.env` uruchom podgląd ponownie.
-- `npm run package:lambda`: build do `dist-lambda/build` (nie rusza `dist/` podglądu) i paczka `dist-lambda/function.zip` dla AWS Lambda, ze sprawdzeniem (bez plików env i sekretów, bez modułów natywnych, zip < 50 MB, rozpakowany zip startuje poza repozytorium).
-- `npm run deploy:aws`: wdrożenie na AWS Lambda (patrz niżej); `-- --dry-run` tylko wypisuje plan.
-- `npm run demo -- [--name "<nazwa>"] [--plan <obraz>] [--venue <json>] [--menu <csv>] [--reset]`: przygotowuje w LOKALNEJ bazie restaurację demo do pokazu przepływu 1–7 (scenariusz: `docs/scenariusz-pokazu.md`) przez API działającego serwera (`BASE_URL`; uruchom najpierw `AI_PROVIDER=mock npm run preview`). Jedna stała „Restauracja demo” (znajdowana po właścicielu `wlasciciel@demo.stolik`) przygotowana jak w aplikacji: administrator platformy (`admin@demo.stolik` / `demo-admin-1` — jedyne konto zakładane w bazie) zakłada ją z zaproszeniem właściciela (`demo-wlasciciel-1`), właściciel zaprasza menedżera (`menedzer@demo.stolik` / `demo-menedzer-1`) i kelnera (`kelner@demo.stolik` / `demo-kelner-1`) i ustawia markę i retencję, menedżer wprowadza menu lokalu i szablon sali „Cały lokal (szablon demo)” (domyślnie z `scripts/demo-data/menu.csv`, `scripts/demo-data/sala.json` i wygenerowanego planu: 3 sale, 14 stolików, 98 miejsc) i tworzy z niego pięć wydarzeń: „Impreza firmowa Acme (demo)” dziś (80 gości: 30 wklejonych, 50 z CSV z dietami, grupy, nieobecna, przypięta, opublikowany rozkład, strzały, zamówienia z menu, potwierdzenia z wyborem dania, dokładka kelnera, kelner na imprezę, pub quiz, marka klienta), „Wigilia firmowa (demo)” (lokal prowadzi), „Rocznica firmy (demo)”, „Urodziny Ani (demo)” (minione) i „Komunia Zosi (demo)” (archiwum, dane gości usunięte po terminie); płatne moduły odblokowuje administrator w zalogowanej wizycie wsparcia. Każde uruchomienie odświeża wydarzenia (nowe linki); szablon i menu zostają, gdy istnieją (prawdziwy plan i menu poprawione w aplikacji przetrwają), a `--plan`, `--venue`, `--menu` i `--reset` budują je od nowa z plików; `--name` zmienia nazwę restauracji. Konto ze zmienionym hasłem wraca przez „Nowy link” w aplikacji. Wypisuje konta i linki pogrupowane według kroków 1–7. Na hostowanej platformie nie działa (stałe hasła demo) — tam restaurację demo przygotowuje się ręcznie według scenariusza.
-- `npm run load:local -- [--phones 200] [--events 1] [--seconds 25] [--keep]`: lokalny pomiar obciążenia przy pełnej skali (150 gości, 60 stolików, cztery po 30 miejsc). Zakłada własne wydarzenie(a), odpytuje je jak 200 telefonów i TV, publikuje zmieniony rozkład i wypisuje czasy odpowiedzi, rozmiary, czas dotarcia publikacji (cel ≤ 5 s) i szacunek instancji Lambdy. Działa tylko z lokalnym serwerem i lokalnym Supabase (uruchom `AI_PROVIDER=mock npm run preview`); `--keep` zostawia duże wydarzenie do obejrzenia i wypisuje jego linki.
+- `npm run platform:admin -- <email> [--name "<imię>"] [--remote]`: zakłada (albo znajduje) konto administratora platformy i wypisuje jednorazowy link do ustawienia hasła; najpierw podaje host bazy, a baza o nazwie innej niż `*_local` wymaga `--remote` (tak samo `npm run retention`). Link jest sekretny.
+- `npm run smoke`: test HTTP macierzy dostępu na działającym serwerze (`BASE_URL`, domyślnie `http://localhost:4321`). Działa tylko z lokalną bazą (`*_local`) w `.env` (tą samą co serwer): przy każdym uruchomieniu zakłada w nim własne dwie restauracje z wydarzeniami (A do wszystkich sprawdzeń, B do sprawdzenia, że linki A nie sięgają do B) i własne konta personelu (logowanie, limit prób, sesje, panel, panel platformy z trzecią restauracją, wydarzenia lokalu z menedżerem, zespół lokalu, tryb wsparcia administratora z dziennikiem) i nie rusza innych wydarzeń ani kont, więc można go puszczać wielokrotnie na tej samej bazie. `npm run preview` czyta `.env` przy starcie, więc po zmianie `.env` uruchom podgląd ponownie.
+- `npm run deploy:vps -- [--dry-run] [--rollback] [--allow-branch]`: wdrożenie na VPS (patrz niżej) — uruchamia je tylko właściciel projektu; `--dry-run` tylko wypisuje kroki.
+- `npm run demo -- [--name "<nazwa>"] [--plan <obraz>] [--venue <json>] [--menu <csv>] [--reset]`: przygotowuje w LOKALNEJ bazie restaurację demo do pokazu przepływu 1–7 (scenariusz: `docs/scenariusz-pokazu.md`) przez API działającego serwera (`BASE_URL`; uruchom najpierw `AI_PROVIDER=mock npm run preview`). Jedna stała „Restauracja demo” (znajdowana po właścicielu `wlasciciel@demo.stolik`) przygotowana jak w aplikacji: administrator platformy (`admin@demo.stolik` / `demo-admin-1` — jedyne konto zakładane w bazie) zakłada ją z zaproszeniem właściciela (`demo-wlasciciel-1`), właściciel zaprasza menedżera (`menedzer@demo.stolik` / `demo-menedzer-1`) i kelnera (`kelner@demo.stolik` / `demo-kelner-1`) i ustawia markę i retencję, menedżer wprowadza menu lokalu i szablon sali „Cały lokal (szablon demo)” (domyślnie z `scripts/demo-data/menu.csv`, `scripts/demo-data/sala.json` i wygenerowanego planu: 3 sale, 14 stolików, 98 miejsc) i tworzy z niego pięć wydarzeń: „Impreza firmowa Acme (demo)” dziś (80 gości: 30 wklejonych, 50 z CSV z dietami, grupy, nieobecna, przypięta, opublikowany rozkład, strzały, zamówienia z menu, potwierdzenia z wyborem dania, dokładka kelnera, kelner na imprezę, pub quiz, marka klienta), „Wigilia firmowa (demo)” (lokal prowadzi), „Rocznica firmy (demo)”, „Urodziny Ani (demo)” (minione) i „Komunia Zosi (demo)” (archiwum, dane gości usunięte po terminie); płatne moduły odblokowuje administrator w zalogowanej wizycie wsparcia. Każde uruchomienie odświeża wydarzenia (nowe linki); szablon i menu zostają, gdy istnieją (prawdziwy plan i menu poprawione w aplikacji przetrwają), a `--plan`, `--venue`, `--menu` i `--reset` budują je od nowa z plików; `--name` zmienia nazwę restauracji. Konto ze zmienionym hasłem wraca przez „Nowy link” w aplikacji. Wypisuje konta i linki pogrupowane według kroków 1–7. Na bazie innej niż `*_local` nie działa (stałe hasła demo) — tam restaurację demo przygotowuje się ręcznie według scenariusza.
+- `npm run load:local -- [--phones 200] [--events 1] [--seconds 25] [--keep]`: lokalny pomiar obciążenia przy pełnej skali (150 gości, 60 stolików, cztery po 30 miejsc). Zakłada własne wydarzenie(a), odpytuje je jak 200 telefonów i TV, publikuje zmieniony rozkład i wypisuje czasy odpowiedzi, rozmiary, czas dotarcia publikacji (cel ≤ 5 s). Działa tylko z bazą `*_local` (uruchom `AI_PROVIDER=mock npm run preview`; na VPS — baza `kp_load_local`, patrz `docs/ops/vps.md`); `--keep` zostawia duże wydarzenie do obejrzenia i wypisuje jego linki.
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) na gałęzi `main`:
+GitHub Actions (`.github/workflows/ci.yml`) na każdym pushu i PR do `main`:
 
 - `ci`: lint, `astro check`, `npm test` (bez testów bazy) i build.
-- `smoke`: lokalny Supabase, `npm test` z testami bazy, build, podgląd produkcyjny i `npm run smoke`.
+- `smoke`: kontener usługi `postgres:17` przygotowany przez `db/provision.sql`, `npm run db:migrate` i `npm run db:status`, `npm test` z testami bazy, build, podgląd produkcyjny i `npm run smoke` z jednorazowym `RETENTION_TOKEN` (`openssl rand -hex 32` w trakcie przebiegu, nie sekret repozytorium).
 
-CI niczego nie wdraża i nie ma dostępu do AWS: wdrożenie uruchamiasz sam (`npm run deploy:aws`).
+CI niczego nie wdraża i nie ma dostępu do serwera: wdrożenie uruchamiasz sam (`npm run deploy:vps`).
 
-## Wdrożenie na AWS
+## Wdrożenie na VPS
 
-Aplikacja działa jako jedna funkcja AWS Lambda (arm64, Node.js 24, 1024 MB, 30 s) pod stałym adresem Function URL (`https://<id>.lambda-url.<region>.on.aws/`, bez logowania — dostęp dają klucze w linkach). Warstwa AWS Lambda Web Adapter (v1.1.0, wersja warstwy 30) przekazuje żądania do serwera Node z paczki. Baza to hostowany projekt Supabase (plan Free). Tylko darmowe usługi: bez API Gateway, CloudFront, S3, ECR i VPC. Klucz service role omija RLS, więc nigdy nie trafia do przeglądarki ani do repozytorium.
+Aplikacja i jej baza działają na jednym VPS w seohost (serwery w Polsce):
+
+- serwer Node 24 jako usługa systemd `kolacja.service` (użytkownik `kolacja`, `HOST=127.0.0.1`, `PORT=4321`, wydanie w `/srv/kolacja/current`); zmienne w `/etc/kolacja/app.env` (0600): `DATABASE_URL`, `RETENTION_TOKEN` (≥ 32 znaki, `openssl rand -hex 32` uruchomione na serwerze), `AI_PROVIDER`, opcjonalnie `ANTHROPIC_API_KEY` i `AI_MODEL`;
+- PostgreSQL 17 na tym samym serwerze: słucha tylko na localhost, strefa UTC, baza `kp_prod`, role `kp_owner` (migracje) i `kp_app` (aplikacja);
+- proxy Caddy (albo vhost nginx, jeśli serwer już go używa) z TLS dla jednej domeny: przekazuje ruch na `127.0.0.1:4321`, sam ustawia `Host`, `X-Forwarded-Proto` i `X-Forwarded-Host` (nadpisuje to, co przysłał klient), przepuszcza treść do 5 MB i nie prowadzi access logu (ścieżki zawierają klucze).
+
+Pliki serwera (jednostki systemd, skrypty, konfiguracja proxy, journald i Postgresa, reguła sudoers) są w `ops/vps/`; pełna instrukcja: `docs/ops/vps.md`, kolejność uruchomienia: `context/changes/own-postgres/launch-checklist.md`. Poprzedni hosting (funkcja AWS Lambda i projekt Supabase) został jako nietykalne archiwum kolacji z 2026-11-08 — wydrukowane wtedy karteczki QR prowadzą na jego stary adres.
 
 ### Przygotowanie (raz)
 
-1. AWS CLI v2 (aktualne — skrypt używa `--invoked-via-function-url`) i logowanie: `aws login --profile mikusia` (inny profil: zmienna `AWS_PROFILE`).
-2. Projekt Supabase (Free) w **tym samym regionie**, w którym ma działać Lambda (np. Frankfurt = `eu-central-1`); inny region to wolniejsze zapytania przy każdym odświeżeniu telefonów.
-3. Schemat bazy (sam, ze swojego komputera): `npx supabase login`, `npx supabase link --project-ref <ref projektu>`, `npx supabase db push`.
-4. Plik `.env.aws` w katalogu projektu (jest w `.gitignore`; dane z panelu Supabase → Project Settings → API):
+1. Na serwerze: `sudo -u postgres psql -v ON_ERROR_STOP=1 -v db=kp_prod -f provision.sql` (kopia `db/provision.sql`; zakłada role, bazę i rozszerzenia, można go puszczać wielokrotnie). Hasła ról ustaw interaktywnie (`sudo -u postgres psql -c '\password kp_owner'`, tak samo `kp_app`), nigdy w pliku.
+2. Na swoim komputerze tunel do bazy i migracje (hasło wpisujesz do zmiennej, nigdy do adresu ani do pliku):
 
    ```bash
-   SUPABASE_URL=https://<ref projektu>.supabase.co
-   SUPABASE_SERVICE_ROLE_KEY=<klucz service_role>
-   AI_PROVIDER=mock
-   # ANTHROPIC_API_KEY=<klucz>          # wymagany przy AI_PROVIDER=anthropic
-   # AI_MODEL=claude-haiku-5-5          # opcjonalnie
-   RETENTION_TOKEN=<wynik: openssl rand -hex 32>   # codzienne usuwanie danych gości po terminie (wymagany)
+   ssh -N -L 55433:127.0.0.1:5432 <host>   # w osobnym terminalu
+   read -rs PGPASSWORD; export PGPASSWORD
+   MIGRATION_DATABASE_URL=postgres://kp_owner@127.0.0.1:55433/kp_prod npm run db:migrate -- --remote
    ```
 
-   Skrypt przyjmuje tylko te nazwy i odmawia lokalnego albo nie-https `SUPABASE_URL` oraz brakującego albo krótszego niż 32 znaki `RETENTION_TOKEN` (strona restauracji i informacja dla gości obiecują codzienne usuwanie danych po terminie, więc wdrożenie bez niego się nie zaczyna; `--dry-run` zgłasza brak tak samo). Token wygeneruj raz (`openssl rand -hex 32`) i trzymaj tylko w `.env.aws`. Lokalnie (`npm run preview`) token jest opcjonalny: bez niego ścieżka sprzątania odpowiada 404.
+   Skrypt wypisuje bazę docelową (`kp_prod` na 127.0.0.1:55433) przed wgraniem. Pusta baza dostaje od razu wszystkie migracje; `npm run db:status` sprawdza zgodność z repozytorium.
+
+3. Plik `/etc/kolacja/app.env` (0600) ze zmiennymi wyżej i jednostki z `ops/vps/` według `docs/ops/vps.md`.
 
 ### Wdrożenie
 
+Plik `.env.vps` w katalogu projektu (jest w `.gitignore`):
+
 ```bash
-AWS_REGION=eu-central-1 npm run deploy:aws -- --dry-run   # sam plan komend aws, nic nie wywołuje
-AWS_REGION=eu-central-1 npm run deploy:aws
+VPS_SSH=<alias ssh serwera>
+MIGRATION_DATABASE_URL=postgres://kp_owner@127.0.0.1:55433/kp_prod   # przez tunel; hasło tylko w PGPASSWORD
+# VPS_PUBLIC_URL=https://<domena>                                     # opcjonalnie: sprawdzenie adresu publicznego
 ```
 
-`AWS_REGION` jest wymagany (bez wartości domyślnej). Skrypt buduje paczkę (`npm run package:lambda`), a potem tworzy brakujące albo aktualizuje istniejące: rolę IAM `kolacja-podwyzkowa-lambda` (tylko logi), funkcję `kolacja-podwyzkowa`, Function URL z publicznym dostępem i grupę logów `/aws/lambda/kolacja-podwyzkowa` (7 dni), rolę `kolacja-podwyzkowa-scheduler` i harmonogram `kolacja-podwyzkowa-retention` (niżej, „Codzienne usuwanie danych gości”). Potem raz sprawdza ścieżkę harmonogramu: wywołuje funkcję tak jak harmonogram, z dopiskiem `dryRun` (nic nie usuwa; niżej, „Samosprawdzenie”). Niczego nie usuwa, więc adres się nie zmienia i wydrukowane karteczki QR działają po każdym kolejnym wdrożeniu. Sekrety idą do AWS przez pliki tymczasowe (0600, usuwane) i nie są wypisywane. Na końcu skrypt podaje adres, sprawdza, czy odpowiada, i wypisuje dalsze kroki; gdy samosprawdzenie nie przeszło, pod nimi wyjaśnia, co się stało, i kończy się kodem 1.
+```bash
+npm run deploy:vps -- --dry-run   # same kroki, nic nie zmienia na serwerze
+npm run deploy:vps
+```
+
+Skrypt odmawia przy niezatwierdzonych zmianach i na gałęzi innej niż `main` (bez `--allow-branch`). Potem: build, sprawdzenie rejestru migracji (kod 1, jeśli baza nie ma którejś migracji z repozytorium albo jej suma się nie zgadza), `rsync` do `/srv/kolacja/releases/<git-sha>/`, atomowe przełączenie `/srv/kolacja/current`, restart `kolacja.service`, sprawdzenie `http://127.0.0.1:4321/` na serwerze, samosprawdzenie usuwania danych gości (`kolacja-retention-dryrun.service`, niżej) i — gdy jest `VPS_PUBLIC_URL` — odpowiedź 200 przez https. Zostaje 5 ostatnich wydań; `npm run deploy:vps -- --rollback` wraca do poprzedniego i restartuje usługę. Migracje zawsze idą **przed** kodem, który z nich korzysta.
 
 ### Pierwsze uruchomienie
 
-Baza produkcyjna trzyma wszystkie restauracje platformy: nie usuwaj w niej niczego poleceniami SQL (SQL Editor) — `public.event` to wydarzenia wszystkich restauracji, a z wydarzeniem kaskadowo znikają jego goście, linki i reszta danych. Wydarzenie usuwa się w panelu; dane gości po terminie usuwa codzienny harmonogram (niżej), a ręcznie `npm run retention -- --remote`. `npm run smoke`, `npm run demo` i `npm run load:local` odmawiają nielokalnej bazy.
+Baza produkcyjna trzyma wszystkie restauracje platformy: nie usuwaj w niej niczego poleceniami SQL — `public.event` to wydarzenia wszystkich restauracji, a z wydarzeniem kaskadowo znikają jego goście, linki i reszta danych. Wydarzenie usuwa się w panelu; dane gości po terminie usuwa codzienne zadanie (niżej), a ręcznie `npm run retention -- --remote`. `npm run smoke`, `npm run demo` i `npm run load:local` odmawiają bazy o nazwie innej niż `*_local`.
 
-1. Pierwsze wdrożenie na `AI_PROVIDER=mock` (pusta baza po `npx supabase db push`).
-2. Pierwszy administrator platformy: `BASE_URL=https://<id>.lambda-url.<region>.on.aws SUPABASE_URL=<z .env.aws> SUPABASE_SERVICE_ROLE_KEY=<z .env.aws> npm run platform:admin -- <twój e-mail> --remote` (zmienne z wiersza poleceń mają pierwszeństwo przed `.env`). Skrypt wypisuje host bazy (sprawdź, że to projekt platformy, nie archiwum kolacji) i link `https://…/haslo/<token>`; otwórz go, ustaw hasło i zaloguj się na `/logowanie`. Link jest sekretny i działa raz.
+1. Pierwsze wdrożenie na `AI_PROVIDER=mock`.
+2. Pierwszy administrator platformy, przez tunel: `DATABASE_URL=postgres://kp_app@127.0.0.1:55433/kp_prod BASE_URL=https://<domena> npm run platform:admin -- <twój e-mail> --remote` (hasło `kp_app` w `PGPASSWORD`). Skrypt wypisuje host bazy i link `https://…/haslo/<token>`; otwórz go, ustaw hasło i zaloguj się na `/logowanie`. Link jest sekretny i działa raz.
 3. Sprawdzenie ręczne (smoke działa tylko lokalnie): w `/panel/platforma` „Nowa restauracja” z Twoim e-mailem jako właściciela (restauracja testowa; konto z hasłem nie dostaje zaproszenia, restauracja jest od razu w `/panel`). Na jej stronie „Nowe wydarzenie”, na karcie wydarzenia otwórz linki klienta, TV i tabletu; po dodaniu gościa i włączeniu linków gości na `/o/<klucz>/linki` także jego link (linki i karteczki są `https://`). Potem „Usuń trwale” na karcie wydarzenia (znika z danymi gości i linkami) i „Wyłącz” restaurację testową na liście platformy (restauracji nie da się usunąć).
-4. AI: w `.env.aws` ustaw `AI_PROVIDER=anthropic` i `ANTHROPIC_API_KEY` (z limitem wydatków w konsoli Anthropic) i wdroż ponownie tą samą komendą.
-5. Restauracje: „Nowa restauracja” w `/panel/platforma` z e-mailem właściciela; jednorazowy link zaproszenia przekazujesz mu sam (aplikacja nie wysyła e-maili). Właściciel zakłada wydarzenia w swoim panelu („Nowe wydarzenie”) i zaprasza zespół; linki gości i karteczki drukuje się z adresu produkcyjnego.
+4. AI: w `/etc/kolacja/app.env` ustaw `AI_PROVIDER=anthropic` i `ANTHROPIC_API_KEY` (z limitem wydatków w konsoli Anthropic), potem `sudo systemctl restart kolacja.service`.
+5. Restauracje: „Nowa restauracja” w `/panel/platforma` z e-mailem właściciela; jednorazowy link zaproszenia przekazujesz mu sam (aplikacja nie wysyła e-maili). Właściciel zakłada wydarzenia w swoim panelu („Nowe wydarzenie”) i zaprasza zespół. Karteczek QR i linków nie drukuj, dopóki docelowa domena nie działa: adres jest w każdym linku i kodzie QR.
 
 ### Codzienne usuwanie danych gości
 
-Restauracja ustawia, ile dni po wydarzeniu przechowywać dane gości (domyślnie 30). Po tym terminie aplikacja usuwa je przed każdym otwarciem wydarzenia, ale wydarzenia, których nikt już nie otwiera, czyści dopiero codzienne zadanie: harmonogram EventBridge Scheduler `kolacja-podwyzkowa-retention` uruchamia funkcję codziennie o 4:15 czasu polskiego (`cron(15 4 * * ? *)`, strefa `Europe/Warsaw`, bez okna elastycznego). Wysyła jej `{"job":"guest-data-retention","token":"<RETENTION_TOKEN>"}`; Lambda Web Adapter przekazuje takie zdarzenie jako `POST` z treścią JSON na ścieżkę z `AWS_LWA_PASS_THROUGH_PATH` (`npm run deploy:aws` ustawia ją na `/api/jobs/retention`), a aplikacja usuwa dane gości wszystkich wydarzeń po terminie (do 20 s na przebieg; resztę bierze kolejna noc) i odpowiada samymi liczbami. Function URL jest publiczny, więc bez właściwego tokenu ta ścieżka odpowiada 404 jak każdy zły link. Harmonogram jest bezpłatny (darmowy próg EventBridge Scheduler to 14 mln wywołań miesięcznie, tu jedno dziennie); rola `kolacja-podwyzkowa-scheduler` może tylko wywołać tę jedną funkcję. Token jest zapisany w funkcji i w celu harmonogramu (widzą go osoby z dostępem do konta AWS); nowy token = zmiana w `.env.aws` i ponowne wdrożenie (podmienia oba naraz).
+Restauracja ustawia, ile dni po wydarzeniu przechowywać dane gości (domyślnie 30). Po tym terminie aplikacja usuwa je przed każdym otwarciem wydarzenia, ale wydarzenia, których nikt już nie otwiera, czyści dopiero codzienne zadanie: timer `kolacja-retention.timer` codziennie o 4:15 czasu polskiego (`Europe/Warsaw`, `Persistent=true` — przebieg pominięty przy wyłączonym serwerze nadrabia po starcie) uruchamia `retention-call.sh`. Skrypt czyta `RETENTION_TOKEN` z `/etc/kolacja/app.env` i wysyła `{"job":"guest-data-retention","token":…}` przez standardowe wejście `curl` (nigdy w argumentach) jako `POST` na `http://127.0.0.1:4321/api/jobs/retention`; aplikacja usuwa dane gości wszystkich wydarzeń po terminie i odpowiada samymi liczbami. Bez właściwego tokenu ta ścieżka odpowiada 404 jak każdy zły link. Token nie opuszcza serwera; nowy token = zmiana w `app.env` i `sudo systemctl restart kolacja.service`.
 
-Rola harmonogramu ufa tylko EventBridge Scheduler tego konta i grupie harmonogramów `default` w tym regionie (`aws:SourceAccount` i `aws:SourceArn` w zasadzie zaufania — AWS każe zawężać `aws:SourceArn` do grupy, nie do pojedynczego harmonogramu); każde wdrożenie nadpisuje tę zasadę, więc rola z wcześniejszego wdrożenia też ją dostaje.
+Każde `npm run deploy:vps` uruchamia `kolacja-retention-dryrun.service`: to samo wywołanie z `"dryRun":true` (nic nie usuwa, tylko liczy) — gdy się nie uda, wdrożenie kończy się kodem 1. Wynik: `journalctl --namespace=kolacja -u kolacja-retention --since yesterday` (same liczby, bez imion). Dopóki zadanie nie działa, dane po terminie dalej usuwa otwarcie wydarzenia, przeglądanie panelu (co 10 minut, do 25 wydarzeń) i ręcznie `npm run retention -- --remote`.
 
-#### Samosprawdzenie przy każdym wdrożeniu
+### Kopie zapasowe
 
-Ścieżka harmonogramu stoi na zachowaniu Lambda Web Adapter: zdarzenie spoza HTTP przekazuje on jako `POST` z nagłówkiem `Content-Type: application/json` (bez niego Astro odrzuca `POST` bez nagłówka `Origin` jako „Cross-site POST form submissions are forbidden”), a treść odpowiedzi aplikacji oddaje jako wynik wywołania (JSON; odpowiedź, która nie jest JSON-em, zamienia na `null`, status odrzuca). Tak wynika z kodu adaptera (`lambda_http`, tryb `pass_through`), ale sprawdzić da się to tylko na AWS — dlatego robi to każde wdrożenie: gdy funkcja jest już zaktualizowana, a harmonogram zapisany, skrypt raz wywołuje funkcję (`aws lambda invoke`, nigdy przez Function URL) z wejściem harmonogramu i dopiskiem `"dryRun":true` (z pliku tymczasowego 0600, token nigdy nie trafia do wiersza poleceń). Aplikacja wtedy tylko liczy wydarzenia po terminie i nic nie usuwa; w logach zostaje linia „Retencja danych gości (sprawdzenie bez usuwania, dryRun): …”.
+Timer `kolacja-backup.timer` codziennie o 4:45 (`Europe/Warsaw`) uruchamia `backup.sh`: `pg_dump` bazy `kp_prod` zaszyfrowany kluczem publicznym `age` (klucz prywatny jest tylko offline), 7 ostatnich kopii na serwerze (`/var/backups/kolacja/`) i wysyłka do S3 w regionie eu-central-1 (Frankfurt), gdzie kopie wygasają po 14 dniach. Nieudana wysyłka kończy usługę błędem i zostawia kopię lokalną. Przed każdym wydarzeniem i przed migracją na bazie z danymi: `sudo systemctl start kolacja-backup.service`. Próbne odtworzenie: `docs/ops/vps.md`.
 
-- Poprawnie: odpowiedź to `{"dryRun":true,"events":<liczba>,"complete":true}` — skrypt pisze „samosprawdzenie usuwania danych gości: OK”, a w dalszych krokach podaje, jak po pierwszej nocy znaleźć w logach linię „Retencja danych gości (codzienne sprzątanie): wydarzenia …” (bez imion i identyfikatorów).
-- Każda inna odpowiedź: na końcu, pod dalszymi krokami, skrypt wypisuje głośne wyjaśnienie i kończy się kodem 1 (funkcja, URL i harmonogram są już wdrożone). Najważniejsze przypadki:
-  - `null`: aplikacja nie odpowiedziała JSON-em — najpewniej adapter wysłał zdarzenie bez `Content-Type: application/json` i Astro je odrzucił (403); wtedy harmonogram nie działa i potrzebna jest zmiana w kodzie. Rzadziej: `AWS_LWA_PASS_THROUGH_PATH` nie wskazuje `/api/jobs/retention` albo serwer odpowiedział błędem 5xx (logi).
-  - `{"error":"Brak dostępu"}`: funkcja nie ma tego samego tokenu co wywołanie (albo działa na niej starszy kod bez `dryRun`) — sprawdź `RETENTION_TOKEN` w `.env.aws` i wdroż ponownie.
-  - błąd funkcji (`FunctionError`) albo nieudane wywołanie (np. profil bez `lambda:InvokeFunction`).
-- Dopóki samosprawdzenie nie przechodzi, nocny harmonogram nie usuwa danych gości. Dane po terminie dalej usuwa: otwarcie wydarzenia (każdy jego link i panel), przeglądanie panelu (sprzątanie co 10 minut, do 25 wydarzeń) i ręcznie `npm run retention -- --remote`.
+Po każdym prawdziwym odtworzeniu: `npm run retention -- --remote` i ponowne usunięcie gości, których usunięto po czasie kopii (zapytaj organizatorów) — inaczej usunięte dane wracają.
 
-To samo sprawdzenie ręcznie (profil i region jak przy wdrożeniu; po nieudanym samosprawdzeniu skrypt wypisuje te komendy):
+### Logi i limity
 
-```bash
-# 1. Harmonogram istnieje i jest włączony:
-aws scheduler get-schedule --name kolacja-podwyzkowa-retention --profile mikusia --region eu-central-1 \
-  --query '{State:State,Expression:ScheduleExpression,TimeZone:ScheduleExpressionTimezone}'
-# 2. Jedno wywołanie z wejściem samego harmonogramu i dopiskiem dryRun (nic nie usuwa; token trafia tylko do prywatnego katalogu tymczasowego):
-d="$(mktemp -d)"
-aws scheduler get-schedule --name kolacja-podwyzkowa-retention --group-name default --query Target.Input --output text --profile mikusia --region eu-central-1 > "$d/input.json"
-sed 's/}$/,"dryRun":true}/' "$d/input.json" > "$d/check.json"
-aws lambda invoke --function-name kolacja-podwyzkowa --payload "fileb://$d/check.json" --profile mikusia --region eu-central-1 "$d/output.json"
-cat "$d/output.json"; echo; rm -r "$d"
-# 3. Linia w logach:
-aws logs tail /aws/lambda/kolacja-podwyzkowa --since 15m --filter-pattern Retencja --profile mikusia --region eu-central-1
-```
-
-- Poprawnie: `get-schedule` pokazuje `ENABLED`, `cron(15 4 * * ? *)`, `Europe/Warsaw`; odpowiedź to `{"dryRun":true,"events":…,"complete":true}`; w logach jest linia „Retencja danych gości (sprawdzenie bez usuwania, dryRun): …”. Kolejne noce: linia „Retencja danych gości (codzienne sprzątanie): wydarzenia …” około 4:15.
-- Prawdziwe sprzątanie od razu (usuwa to samo, co usunęłaby najbliższa noc): to samo wywołanie z `"fileb://$d/input.json"` zamiast `check.json` (bez linii `sed`) — odpowiedź to same liczby, np. `{"events":0,"guests":0,…,"skipped":0,"complete":true}`.
-- `null` albo `{"error":"Brak dostępu"}`: jak wyżej przy samosprawdzeniu.
-
-### Koszty i limity
-
-- Darmowy próg Lambdy (1 mln żądań i 400 000 GB-s miesięcznie) z zapasem wystarcza na wieczór: 40 telefonów odpytujących co 2,5 s to ok. 16 żądań/s, czyli ok. 60 tys. na godzinę. Przy pełnej skali (150 gości, 200 telefonów i TV) to ok. 80 żądań/s, czyli ok. 290 tys. na godzinę i ok. 870 tys. za trzygodzinny wieczór — prawie cały miesięczny darmowy próg (telefony z wygaszonym ekranem nie odpytują, więc w praktyce mniej). Szczegóły pomiaru i co sprawdzić po wdrożeniu: `docs/architecture/scale-and-deploy.md`. Mimo to ustaw alert budżetu: Billing → Budgets → „Zero spend budget” (albo 1 USD).
-- Współbieżność: każda instancja Lambdy obsługuje jedno żądanie naraz. Sprawdź limit konta: `aws lambda get-account-settings --profile mikusia --region <region>` (`AccountLimit.ConcurrentExecutions`). Nowe konta mają czasem tylko 10 — wtedy przed imprezą poproś o więcej w Service Quotas.
-- Plan sali: najwyżej 4 MB (Function URL koduje plik w base64 w ładunku ≤ 6 MB). Odczyt układu przez AI wysyła zdjęcie zmniejszone w przeglądarce (≤ 1,5 MB) i trwa do 25 s; Lambda ma limit 30 s.
-- Po dłuższej przerwie pierwsze żądanie startuje funkcję (ok. 1 s). Otwórz TV i panel organizatora przed przyjściem gości.
-- Supabase Free usypia projekt po tygodniu bez ruchu — kilka dni przed imprezą otwórz aplikację (albo wznów projekt w panelu).
-- Logi: CloudWatch, grupa `/aws/lambda/kolacja-podwyzkowa`. Wersja warstwy Lambda Web Adapter jest przypięta w `scripts/lib/aws-deploy.mjs`.
+- Logi: journald w osobnej przestrzeni `kolacja`, trzymane 14 dni (`journalctl --namespace=kolacja -u kolacja -f`). W czasie wieczoru patrz też na `top` i `free -m`.
+- Serwer ma jeden współdzielony vCPU; wynik testu obciążenia (200 telefonów, publikacja widoczna ≤ 5 s) i co sprawdzić po wdrożeniu: `docs/architecture/scale-and-deploy.md`.
+- Plan sali: najwyżej 4 MB (proxy przepuszcza do 5 MB). Odczyt układu przez AI wysyła zdjęcie zmniejszone w przeglądarce (≤ 1,5 MB) i trwa do 25 s.

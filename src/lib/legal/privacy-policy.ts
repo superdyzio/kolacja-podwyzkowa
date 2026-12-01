@@ -56,7 +56,7 @@ export const privacyPolicyMessages = defineMessages<LegalDocument>(
         paragraphs: [
           "Strona produktu i te dokumenty niczego nie zapisują ani nie odczytują z bazy danych. Nie używają analityki, reklam, zewnętrznych czcionek ani skryptów.",
           `Jeśli wybierzesz język, przeglądarka zapamięta go w pliku cookie ${LANGUAGE_COOKIE} (patrz „Pliki cookie”).`,
-          "Dostawca hostingu może prowadzić techniczne logi żądań [zakres i okres przechowywania logów technicznych — do potwierdzenia]. Sama aplikacja nie zapisuje adresów IP.",
+          "Techniczne logi serwera przechowujemy 14 dni. Sama aplikacja nie zapisuje adresów IP. [logi prowadzone przez dostawcę serwera — do potwierdzenia].",
         ],
       },
       {
@@ -107,7 +107,7 @@ export const privacyPolicyMessages = defineMessages<LegalDocument>(
         closing: [
           "Diety i alergie widzą klient i personel restauracji. Administrator platformy nie widzi ich także podczas zapisanej w dzienniku wizyty wsparcia. Nigdy nie trafiają do innych gości, na ekran TV ani do usług AI.",
           `Restauracja ustawia termin usunięcia danych gości: ${retentionRange} dni po imprezie, domyślnie ${String(DEFAULT_GUEST_RETENTION_DAYS)}. Po terminie usuwamy gości z ich dietami, odpowiedziami, miejscami, strzałami i linkami, grupy, opublikowane rozsadzenia, imiona pokazane na ekranie TV, kelnerów „na imprezę” i notatki zamówień; zostaje rachunek bez imion i uwag.`,
-          "Dane po terminie usuwa automatycznie codzienne zadanie (w nocy, czasu polskiego); najpóźniej są usuwane przy najbliższym otwarciu wydarzenia (otwarcie panelu restauracji też uruchamia to usuwanie). Kopie zapasowe bazy: [okres przechowywania kopii zapasowych — do potwierdzenia].",
+          "Dane po terminie usuwa automatycznie codzienne zadanie (w nocy, czasu polskiego); najpóźniej są usuwane przy najbliższym otwarciu wydarzenia (otwarcie panelu restauracji też uruchamia to usuwanie). Kopie zapasowe bazy są szyfrowane i przechowywane do 14 dni w usłudze Amazon S3 oraz do 7 dni na serwerze.",
           "Przed usunięciem właściciel albo menedżer może wyeksportować dane wydarzenia; eksport nie zawiera linków ani kluczy.",
           "Gość usunięty z listy wcześniej znika od razu także z opublikowanych rozsadzeń i z ekranu TV — bez ponownej publikacji.",
         ],
@@ -128,12 +128,12 @@ export const privacyPolicyMessages = defineMessages<LegalDocument>(
           "Dane przetwarzają w imieniu Operatora dostawcy infrastruktury [lista podmiotów przetwarzających — do potwierdzenia przy wdrożeniu]. Obecna architektura korzysta z:",
         ],
         items: [
-          "hostingu aplikacji w chmurze Amazon Web Services (AWS Lambda) [region];",
-          "bazy danych PostgreSQL w usłudze Supabase [region];",
+          "serwera VPS dostawcy seohost, na którym działają aplikacja i baza danych PostgreSQL (serwery w Polsce) [nazwa prawna i adres dostawcy];",
+          "przechowywania zaszyfrowanych kopii zapasowych bazy w usłudze Amazon S3 (Amazon Web Services), region eu-central-1 (Frankfurt) [podmiot AWS, z którym zawarta jest umowa];",
           "usługi AI Anthropic (Claude API) — tylko gdy funkcje AI są włączone [region].",
         ],
         closing: [
-          "[przekazywanie danych poza Europejski Obszar Gospodarczy — do ustalenia po wyborze regionów].",
+          "Serwer i kopie zapasowe znajdują się w Europejskim Obszarze Gospodarczym (Polska, Niemcy). [przekazywanie danych poza Europejski Obszar Gospodarczy — do ustalenia].",
           "Nie sprzedajemy danych i nie przekazujemy ich do celów marketingowych.",
         ],
       },
@@ -221,7 +221,7 @@ export const privacyPolicyMessages = defineMessages<LegalDocument>(
         paragraphs: [
           "The product page and these documents store nothing and read nothing from the database. They use no analytics, ads, external fonts or scripts.",
           `If you choose a language, your browser keeps it in the ${LANGUAGE_COOKIE} cookie (see “Cookies”).`,
-          "The hosting provider may keep technical request logs [extent and retention of technical logs — to be confirmed]. The app itself stores no IP addresses.",
+          "We keep the server's technical logs for 14 days. The app itself stores no IP addresses. [logs kept by the server provider — to be confirmed].",
         ],
       },
       {
@@ -272,7 +272,7 @@ export const privacyPolicyMessages = defineMessages<LegalDocument>(
         closing: [
           "Diets and allergies are seen by the client and the restaurant's staff. The platform administrator does not see them, not even during a logged support visit. They never reach other guests, the TV screen or AI services.",
           `The restaurant sets the term after which guests' data is deleted: ${retentionRange} days after the event, by default ${String(DEFAULT_GUEST_RETENTION_DAYS)}. After the term we delete the guests with their diets, replies, seats, guesses and links, the groups, the published seatings, names shown on the TV screen, event waiters and the notes on orders; the bill remains, without names or notes.`,
-          "A daily automatic job deletes the data after the term (at night, Polish time); at the latest it is deleted the next time the event is opened (opening the restaurant's panel also starts the deletion). Database backups: [backup retention period — to be confirmed].",
+          "A daily automatic job deletes the data after the term (at night, Polish time); at the latest it is deleted the next time the event is opened (opening the restaurant's panel also starts the deletion). Database backups are encrypted and kept for up to 14 days in Amazon S3 and up to 7 days on the server.",
           "Before the deletion the owner or a manager can export the event's data; the export contains no links or keys.",
           "A guest removed from the list earlier also disappears at once from the published seatings and the TV screen — no new publication needed.",
         ],
@@ -293,12 +293,12 @@ export const privacyPolicyMessages = defineMessages<LegalDocument>(
           "The data is processed on the Operator's behalf by infrastructure providers [list of processors — to be confirmed at deployment]. The current architecture uses:",
         ],
         items: [
-          "application hosting in the Amazon Web Services cloud (AWS Lambda) [region];",
-          "a PostgreSQL database in the Supabase service [region];",
+          "a VPS of the provider seohost, which runs the application and the PostgreSQL database (servers in Poland) [the provider's legal name and address];",
+          "storage of the encrypted database backups in Amazon S3 (Amazon Web Services), region eu-central-1 (Frankfurt) [the AWS entity the contract is with];",
           "the Anthropic AI service (Claude API) — only while AI features are on [region].",
         ],
         closing: [
-          "[transfers of data outside the European Economic Area — to be decided once the regions are chosen].",
+          "The server and the backups are in the European Economic Area (Poland, Germany). [transfers of data outside the European Economic Area — to be decided].",
           "We do not sell data and do not pass it on for marketing.",
         ],
       },

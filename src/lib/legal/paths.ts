@@ -6,7 +6,7 @@ export const TERMS_PATH = "/regulamin";
 export const PRIVACY_POLICY_PATH = "/polityka-prywatnosci";
 
 // The day the drafts describe the app as it is (shown as „Stan na …” on both documents).
-export const LEGAL_DRAFT_DATE = "2026-11-10";
+export const LEGAL_DRAFT_DATE = "2026-12-01";
 
 // Headers of both drafts until the legal review: never cached (the language comes from a cookie) and never indexed
 // (every page also carries the Layout's `noindex` meta; the header says it for non-HTML-aware crawlers too).

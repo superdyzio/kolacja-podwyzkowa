@@ -35,15 +35,15 @@ When adding code:
 - New live guest state is a field of `GuestStateDto` folded into the token's HASHED part — never a new token part, never a second poll; the 204 and 200 paths build the version from the same reads. The phone's islands share the one poll (`useGuestState`).
 - A new `RestaurantViewDto` field reaches the staff offline copy only through both projections and `isStaffReadout` (make it optional or bump `STAFF_READOUT_VERSION`).
 - A new limit goes into the constant AND the DB CHECK; tests read the constant. A new one-time link issuer sets `staff_token.created_by`.
-- Money is integer grosze end to end (`parseAmount` / `formatAmount`), never floats. „Today” comes from `platformToday(now)` / `eventTiming` (Europe/Warsaw; Lambda and Postgres run in UTC), never `toISOString()`. Never write `order_item.delivered` directly (pieces go through `set_order_pieces`). A new organizer page adds `<OfflineSync client:load apiBase=… />`.
+- Money is integer grosze end to end (`parseAmount` / `formatAmount`), never floats. „Today” comes from `platformToday(now)` / `eventTiming` (Europe/Warsaw; the server and Postgres run in UTC), never `toISOString()`. Never write `order_item.delivered` directly (pieces go through `set_order_pieces`). A new organizer page adds `<OfflineSync client:load apiBase=… />`.
 - Never import `src/lib/guest-links/qr.ts` from server code (`dist/server` must not contain `qrcode`).
 
 Database and deploy:
 
 - New table: `enable row level security`, no policies, `revoke all … from public` (kp_app's DML comes from `db/provision.sql`'s default privileges). New DB function: `set search_path = ''`, `revoke execute … from public` AND `grant execute … to kp_app`; event functions take `p_event_id` first and lock per event. Extend `src/db/database.types.ts` with every migration.
 - DELETE, never `TRUNCATE … RESTART IDENTITY` (snapshot ids must keep growing for the polling tokens).
-- A migration reaches the database BEFORE the code that reads it; keep migrations additive. Some migrations change data on deploy — read „Deploy order notes” in `docs/architecture/scale-and-deploy.md` before any deploy.
-- Only the user deploys. `npm run smoke`, `npm run demo` and `npm run load:local` refuse a non-local database; never delete data on the hosted database with SQL.
+- A migration reaches the database BEFORE the code that reads it (`deploy:vps` refuses a pending one); keep migrations additive, never edit an applied one. Some migrations change data on deploy — read „Deploy order notes” in `docs/architecture/scale-and-deploy.md` before any deploy.
+- Only the user deploys and runs `db:migrate -- --remote` / `deploy:vps`. „Local” = `current_database()` ends in `_local` (a tunnel to `kp_prod` is not local); `smoke`, `demo` and `load:local` refuse any other; never delete data on the production database with SQL.
 - Zero paid AI calls in tests (`tests/setup/no-ai-network.ts` blocks `api.anthropic.com`); fixtures use `test-key-not-real`, never a real key prefix.
 
 ## Commands
@@ -64,8 +64,7 @@ Database and deploy:
 - `npm run links` — print every event with its organizer, TV and restaurant links (recovery for a lost link)
 - `npm run platform:admin -- <email> [--name "<name>"] [--remote]` — create or find a platform admin and print a one-time `/haslo/<token>` link
 - `npm run retention -- [--dry-run] [--restaurant-id <id>] [--limit <n>] [--remote]` — delete guest data past its restaurant's term (manual fallback of the nightly job)
-- `npm run package:lambda` — build and verify `dist-lambda/function.zip` (no env files or secrets, native modules only for linux-arm64, < 50 MB, answers HTTP from the unpacked zip)
-- `AWS_REGION=<region> npm run deploy:aws [-- --dry-run]` — USER ONLY; config from `.env.aws` (`RETENTION_TOKEN` required); exits 1 when the nightly clean-up's self-check fails
+- `npm run deploy:vps -- [--dry-run] [--rollback] [--allow-branch]` — USER ONLY; `.env.vps` (`VPS_SSH`, `MIGRATION_DATABASE_URL`, optional `VPS_PUBLIC_URL`); refuses a dirty tree or a pending migration, ships a release, restarts, checks health and the retention dry run (exit 1); `ops/vps/`, `docs/ops/vps.md`
 - `npm run smoke` — HTTP smoke of the access matrix against a running preview (`BASE_URL`, local `*_local` database only, creates its own data, safe to rerun); `RETENTION_TOKEN=<t>` on both the preview and the smoke runs section 46's job branch
 - `npm run load:local -- [--phones 200] [--events 1] [--seconds 25] [--keep]` — local load test at full scale (against `AI_PROVIDER=mock npm run preview`)
 - `npm run demo -- [--name "<restaurant name>"] [--plan <image>] [--venue <json>] [--menu <csv>] [--reset]` — prepare the local demo restaurant for `docs/scenariusz-pokazu.md` (against `AI_PROVIDER=mock npm run preview`)
@@ -76,9 +75,9 @@ Pre-commit hooks: husky + lint-staged runs `eslint --fix` on `*.{ts,tsx,astro}` 
 
 ## Architecture
 
-**Astro 7 SSR app** with React 19 islands, Tailwind 4, PostgreSQL 17 (postgres.js) and shadcn/ui components. Runs as a Node standalone server (`@astrojs/node`), deployed to AWS Lambda.
+**Astro 7 SSR app** with React 19 islands, Tailwind 4, PostgreSQL 17 (postgres.js) and shadcn/ui components. Runs as a Node standalone server (`@astrojs/node`) on a VPS behind Caddy or nginx.
 
-- Full SSR (`output: "server"`); API routes export `const prerender = false`. Behind the Lambda Function URL Astro trusts `X-Forwarded-Proto: https`, so `Astro.url` is the public https URL and Astro's origin check works (`docs/architecture/access.md`).
+- Full SSR (`output: "server"`); API routes export `const prerender = false`. Behind the proxy (Node only on 127.0.0.1; the proxy overwrites the `X-Forwarded-*` headers) Astro trusts `X-Forwarded-Proto: https`, so `Astro.url` is the public https URL and Astro's origin check works (`docs/architecture/access.md`).
 
 ### Languages (i18n)
 
@@ -100,7 +99,7 @@ Identity is an unguessable key in the URL path (PRD Access Control, NFR-009): or
 - `src/lib/db.ts` — `getDb()`: the only reader of `DATABASE_URL` (`astro:env/server`), one postgres.js pool per process; returns `null` when not configured.
 - `src/lib/postgres-client.ts` — `createPgClient(url)` (values exactly as Postgres's `to_json` gives them) and the `DbClient` type; `src/lib/sql.ts` — `one` / `maybeOne`, `rpcValue` / `rpcRows` / `rpcVoid`, `json`, `sqlState` / `errorMessage`. Business logic takes a `DbClient` parameter and must not import `astro:*`, so Vitest can test it against the local DB.
 - API routes: `organizerApi(locals)` (`src/lib/organizer-api.ts`) does the organizer re-check and returns the DB client; `src/lib/http.ts` has `jsonResponse`, `jsonError`, `readJsonBody` (zod, 400 "Nieprawidłowe dane."; bodies over 1 MiB → 413 without buffering them), `readBodyBytes` (raw upload with a byte cap), `parseId`. Islands share API failure parsing via `src/components/hooks/api-failure.ts`. Validate with `import { z } from "astro/zod"` (zod ships with Astro; no separate dependency).
-- DB errors always throw; `null`/empty results mean "not found".
+- DB errors always throw (postgres.js `PostgresError`: `code`, `message`, `detail`, `hint`); `null`/empty results mean "not found". Never log a raw DB error or pass it as an Error `cause`: its `detail` carries the failing row.
 - `src/db/database.types.ts` — hand-written `Database` type (generated-types shape); extend it with every migration.
 
 ### Key conventions
@@ -122,10 +121,10 @@ Identity is an unguessable key in the URL path (PRD Access Control, NFR-009): or
 
 ### Environment
 
-- Node.js v22.14.0 locally and in CI (see `.nvmrc`); Lambda runs `nodejs24.x`
-- Env vars: `DATABASE_URL` (as kp_app), for AI topics `AI_PROVIDER` (`mock` default | `anthropic`), `ANTHROPIC_API_KEY`, `AI_MODEL` (default `claude-haiku-5-5`), and `RETENTION_TOKEN` (the daily guest data clean-up's secret, ≥ 32 characters, e.g. `openssl rand -hex 32`; optional locally — unset = `/api/jobs/retention` answers 404 —, REQUIRED in `.env.aws` for a deploy) — all server-only secrets in the `astro.config.mjs` env schema (after changing it: `npx astro sync`); `MIGRATION_DATABASE_URL` (as kp_owner) only for `db:migrate` / `db:status`. Locally both are the lines `npm run db:setup` prints, in `.env` (gitignored, the only env file; a leftover `.dev.vars` from the Cloudflare days is unused). Dev, tests and the smoke run on the mock AI provider.
+- Node.js v22.14.0 locally and in CI (see `.nvmrc`); the VPS runs Node 24
+- Env vars: `DATABASE_URL` (as kp_app), for AI topics `AI_PROVIDER` (`mock` default | `anthropic`), `ANTHROPIC_API_KEY`, `AI_MODEL` (default `claude-haiku-5-5`), and `RETENTION_TOKEN` (the daily guest data clean-up's secret, ≥ 32 characters, e.g. `openssl rand -hex 32`; optional locally — unset = `/api/jobs/retention` answers 404 —, REQUIRED in `/etc/kolacja/app.env` on the VPS) — all server-only secrets in the `astro.config.mjs` env schema (after changing it: `npx astro sync`); `MIGRATION_DATABASE_URL` (as kp_owner) only for `db:migrate` / `db:status`. Locally both are the lines `npm run db:setup` prints, in `.env` (gitignored, the only env file; a leftover `.dev.vars` from the Cloudflare days is unused). Dev, tests and the smoke run on the mock AI provider.
 - Local database: plain `postgres:17` in Docker Compose (`compose.yaml`, service `db`, 127.0.0.1:55432, ICU en-US, UTC): `npm run db:up`, then `npm run db:setup` (database `kp_local`, roles `kp_owner` / `kp_app`).
-- Deploy: one AWS Lambda (arm64, `nodejs24.x`, 30 s) behind a Function URL, free tier only (own-postgres phase 5 replaces it with a VPS and its own Postgres; the old hosted database is an untouched archive); payloads ≤ 6 MB (plan image ≤ 4 MB), `/var/task` read-only. Details: `docs/architecture/scale-and-deploy.md`, README „Wdrożenie na AWS”.
+- Deploy: one VPS (seohost, Poland): `kolacja.service` (systemd, Node 24 on 127.0.0.1:4321, env `/etc/kolacja/app.env`) behind Caddy or nginx (TLS, body ≤ 5 MB, no access log), PostgreSQL 17 on the same box (`kp_prod`, UTC), journald namespace `kolacja` (14 days). The old hosted database stays an untouched archive. Details: `docs/architecture/scale-and-deploy.md`, `docs/ops/vps.md`.
 
 ## CI
 
@@ -133,7 +132,7 @@ GitHub Actions workflow (`.github/workflows/ci.yml`) on every push and PR to `ma
 
 - `ci` — lint, `astro check`, `npm test` (DB integration tests skip) and build.
 - `smoke` — a `postgres:17` service container provisioned with `db/provision.sql`, `.env` with the local URLs, `npm run db:migrate` + `db:status`, `npm test` with DB tests as kp_app, build, a throwaway `RETENTION_TOKEN` (`openssl rand -hex 32` into `$GITHUB_ENV`, not a repository secret) for both the production preview and `npm run smoke` (it creates its own events in that database; section 46 runs its token branch instead of SKIP).
-- No deploy job and no AWS credentials in CI: deploys are run by the user (`npm run deploy:aws`).
+- No deploy job and no server or cloud credentials in CI: deploys are run by the user (`npm run deploy:vps`).
 
 ## Reference docs
 
