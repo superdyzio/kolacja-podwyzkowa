@@ -120,12 +120,12 @@ Goal: 1 event, 200 phones, no 5xx, every phone sees the publish within 5 s. Meas
 
 ## 5. Implementation P5 + P6 (CLAUDE)
 
-- [ ] P5 VPS hosting in the repo: `ops/vps/` (`kolacja.service`, the retention and backup units and timers, the Caddy site
+- [x] P5 VPS hosting in the repo: `ops/vps/` (`kolacja.service`, the retention and backup units and timers, the Caddy site
       or the nginx vhost, `journald@kolacja.conf`, the backup script) plus `npm run deploy:vps`. Lambda packaging and
       `deploy:aws` removed.
-- [ ] P6 Docs and legal: CLAUDE.md, `tech-stack.md`, the README deploy section, `docs/architecture/*`, both legal drafts
+- [x] P6 Docs and legal: CLAUDE.md, `tech-stack.md`, the README deploy section, `docs/architecture/*`, both legal drafts
       and `LEGAL_DRAFT_DATE`.
-- [ ] CLAUDE verifies: the full suite, the smoke and the build are green, and CI is green on the PR from section 1.
+- [x] CLAUDE verifies: the full suite, the smoke and the build are green, and CI is green on the PR from section 1. (2026-12-01, 3cc71b7)
       YOU merge it.
 
 ## 6. Domain (YOU buy, CLAUDE checks)
