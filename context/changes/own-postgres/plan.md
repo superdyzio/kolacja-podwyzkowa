@@ -1011,10 +1011,10 @@ drafts and bumps the date).
 
 #### Automated
 
-- [x] 5.1 vps-deploy and migrations tests green — 57402cf
-- [x] 5.2 Shell syntax and deploy dry-run pass — 57402cf
-- [x] 5.3 No Lambda left — 57402cf
-- [x] 5.4 Suite, lint, types and build green — 57402cf
+- [x] 5.1 vps-deploy and migrations tests green — 9b0cf0f
+- [x] 5.2 Shell syntax and deploy dry-run pass — 9b0cf0f
+- [x] 5.3 No Lambda left — 9b0cf0f
+- [x] 5.4 Suite, lint, types and build green — 9b0cf0f
 
 #### Manual
 
@@ -1025,9 +1025,9 @@ drafts and bumps the date).
 
 #### Automated
 
-- [x] 6.1 Legal and paths tests, lint and Prettier green — 57402cf
-- [x] 6.2 CLAUDE.md under 20 500 bytes — 57402cf
-- [x] 6.3 No stale stack words outside the allowed archive mentions — 57402cf
+- [x] 6.1 Legal and paths tests, lint and Prettier green — 2c30d99
+- [x] 6.2 CLAUDE.md under 20 500 bytes — 2c30d99
+- [x] 6.3 No stale stack words outside the allowed archive mentions — 2c30d99
 
 #### Manual
 
